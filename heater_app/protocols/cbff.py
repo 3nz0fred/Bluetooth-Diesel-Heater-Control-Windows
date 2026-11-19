@@ -1,0 +1,292 @@
+"""Sunster "CBFF" / FEAA V2.1 protocol (Sunster / Booyood apps).
+
+FFE0/FFE1 (single write+notify characteristic). Frames optionally XOR-encrypted
+with "passwordA2409PW" and the heater's MAC as ASCII.
+"""
+from __future__ import annotations
+
+import struct
+import time
+from typing import Callable, List, Optional, Tuple
+
+from . import errors
+from .base import (ALT_UNITS, LANGUAGES, PUMPS, TANKS, TEMP_UNITS, Capabilities,
+                   Protocol, SettingSpec, c_to_f, clamp, f_to_c, uuid16)
+
+KEY1 = b"passwordA2409PW"
+PIN_PROBLEM = ("The heater refused the PIN. Check it in Settings (the factory PIN is 1234), "
+               "then reconnect.")
+HANDSHAKE_MIN_GAP_S = 2.0
+MAX_LOCKED_BEACONS = 3
+FAULT_FAMILIES = {128: "XMZ", 129: "TY", 130: "JW"}
+MODES = {1: "level", 2: "temperature", 3: "ventilation", 4: "boost"}
+MODE_CODES = {v: k for k, v in MODES.items()}
+ON_STATES = {2, 5, 6}
+
+# setting key -> (index in the 13-byte 03/01 payload, status byte offset)
+SETTING_SLOTS = {
+    "altitude_unit": (0, 20), "temp_unit": (1, 17), "temp_offset": (4, 34),
+    "language": (5, 35), "tank_volume": (6, 36), "pump_type": (7, 37),
+    "backlight": (8, 38), "startup_temp_diff": (9, 39), "shutdown_temp_diff": (10, 40),
+    "wifi": (11, 41), "auto_start_stop": (12, 42),
+}
+
+
+def normalize_mac(mac: str) -> str:
+    return "".join(ch for ch in mac.upper() if ch in "0123456789ABCDEF")
+
+
+def crypt(data: bytes, mac: str) -> bytes:
+    key2 = normalize_mac(mac).encode("ascii")
+    out = bytearray(data)
+    for i in range(len(out)):
+        out[i] ^= KEY1[i % len(KEY1)]
+        if key2:
+            out[i] ^= key2[i % len(key2)]
+    return bytes(out)
+
+
+def build_feaa(cmd1: int, cmd2: int, payload: bytes = b"") -> bytes:
+    total = 8 + len(payload) + 1
+    p = bytearray([0xFE, 0xAA, 0x00, 0x00, total & 0xFF, (total >> 8) & 0xFF, cmd1, cmd2])
+    p += bytes(payload)
+    p.append(sum(p) & 0xFF)
+    return bytes(p)
+
+
+def _valid_feaa(f: bytes) -> bool:
+    return (len(f) >= 9 and f[0] == 0xFE and f[1] == 0xAA
+            and (f[4] | (f[5] << 8)) == len(f) and (sum(f[:-1]) & 0xFF) == f[-1])
+
+
+def _is_status(f: bytes) -> bool:
+    if len(f) >= 46 and f[0] == 0xCB and f[1] == 0xFF:
+        return True
+    return len(f) >= 47 and _valid_feaa(f) and f[6] == 0x80 and f[7] == 0x00
+
+
+class CBFFProtocol(Protocol):
+    family = "CBFF"
+    service_uuid = uuid16(0xFFE0)
+    write_uuid = uuid16(0xFFE1)
+    notify_uuid = uuid16(0xFFE1)
+
+    def __init__(self, pin: int = 1234, mac: Optional[str] = None,
+                 clock: Optional[Callable[[], Tuple[int, int]]] = None) -> None:
+        super().__init__()
+        self.pin = pin
+        self.mac = normalize_mac(mac) if mac else None
+        self.encrypt = bool(self.mac)
+        self.authenticated: Optional[bool] = None
+        self._clock = clock or (lambda: (time.localtime().tm_hour, time.localtime().tm_min))
+        self._raw: Optional[bytes] = None  # last decrypted status frame
+        self._locked = 0
+        self._last_handshake = float("-inf")
+        self._assume_off_until = 0.0
+
+    # -- framing ------------------------------------------------------------
+    def _out(self, frame: bytes) -> bytes:
+        return crypt(frame, self.mac) if (self.encrypt and self.mac) else frame
+
+    def status_request(self) -> bytes:
+        return self._out(build_feaa(0x00, 0x00))
+
+    def handshake(self) -> List[bytes]:
+        return [self._out(build_feaa(0x06, 0x00, bytes([self.pin % 100, (self.pin // 100) % 256])))]
+
+    # -- control ------------------------------------------------------------
+    def _run(self, power: bool, mode: str, param: int) -> List[bytes]:
+        payload = bytes([MODE_CODES.get(mode, 1), int(param) & 0xFF, 0xFF, 0xFF])
+        return [self._out(build_feaa(0x01, 0x01 if power else 0x00, payload))]
+
+    def _param_for(self, mode: str) -> int:
+        s = self.state
+        if mode == "temperature":
+            t = s.set_temp if s.set_temp is not None else 20
+            return c_to_f(t) if s.temp_unit == "F" else int(round(t))
+        return s.set_level or 5
+
+    def _current_mode(self) -> str:
+        return self.state.mode if self.state.mode in MODE_CODES else "level"
+
+    STOP_GRACE_S = 10.0
+
+    def _on(self) -> bool:
+        """Power state to put in a setpoint frame. Every frame carries it, so right after a
+        stop (before the heater has reported it) it must say 'off', or it restarts the heater."""
+        return bool(self.state.power_on) and time.monotonic() >= self._assume_off_until
+
+    def cmd_power(self, on: bool) -> List[bytes]:
+        self._assume_off_until = 0.0 if on else time.monotonic() + self.STOP_GRACE_S
+        mode = self._current_mode()
+        return self._run(on, mode, self._param_for(mode))
+
+    def cmd_mode(self, mode: str) -> List[bytes]:
+        if mode not in MODE_CODES:
+            raise ValueError(f"Unsupported mode {mode}")
+        return self._run(self._on(), mode, self._param_for(mode))
+
+    def cmd_level(self, n: int) -> List[bytes]:
+        lo, hi = self._level_range()
+        return self._run(self._on(), "level", clamp(int(n), lo, hi))
+
+    def cmd_temp(self, c: float) -> List[bytes]:
+        lo, hi = self._temp_range()
+        c = clamp(c, lo, hi)
+        value = c_to_f(c) if self.state.temp_unit == "F" else int(round(c))
+        return self._run(self._on(), "temperature", value)
+
+    def cmd_setting(self, key: str, value: int) -> List[bytes]:
+        if self._raw is None:  # settings are written read-modify-write
+            raise ValueError("Waiting for the heater to report its settings first.")
+        if key == "sync_clock":
+            return [self._out(build_feaa(0x03, 0x01, self._settings_payload()))]
+        if key not in SETTING_SLOTS:
+            return super().cmd_setting(key, value)
+        if key not in self.state.settings:
+            raise ValueError(f"The heater reports '{key}' as unsupported")
+        idx, _ = SETTING_SLOTS[key]
+        payload = bytearray(self._settings_payload())
+        payload[idx] = int(value) & 0xFF
+        return [self._out(build_feaa(0x03, 0x01, bytes(payload)))]
+
+    def _settings_payload(self) -> bytes:
+        raw = self._raw or bytes(47)
+        p = bytearray(13)
+        for idx, off in SETTING_SLOTS.values():
+            p[idx] = raw[off]
+        h, m = self._clock()
+        struct.pack_into("<H", p, 2, (60 * h + m + 0x8000) & 0xFFFF)
+        return bytes(p)
+
+    def capabilities(self) -> Capabilities:
+        st = self.state.settings
+        specs = [
+            SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
+            SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
+            SettingSpec("language", "Voice / display language", "choice", LANGUAGES),
+            SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
+            SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9,
+                        help="Calibrates the room-temperature reading (°C)."),
+            SettingSpec("auto_start_stop", "Auto start / stop", "bool",
+                        help="Heater stops when the room is warm and restarts when it cools."),
+            SettingSpec("startup_temp_diff", "Restart below target by (°C)", "int", min=1, max=10),
+            SettingSpec("shutdown_temp_diff", "Stop above target by (°C)", "int", min=1, max=10),
+            SettingSpec("backlight", "Display backlight", "int", min=0, max=10),
+            SettingSpec("wifi", "Wi-Fi module", "bool"),
+        ]
+        visible = [sp for sp in specs if sp.key in st]
+        visible.append(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
+        return Capabilities(modes=["level", "temperature"], settings=visible)
+
+    # -- parsing ------------------------------------------------------------
+    def parse(self, frame: bytes) -> bool:
+        if not frame:
+            return False
+        try:
+            return self._parse(frame)
+        except (IndexError, struct.error):
+            return False
+
+    def _parse(self, frame: bytes) -> bool:
+        candidates = [(frame, False)]
+        if self.mac:
+            candidates.append((crypt(frame, self.mac), True))
+        for f, was_enc in candidates:
+            if len(f) == 10 and f[0] == 0xAA and f[1] == 0x77:
+                self._on_locked()
+                return False
+            if _is_status(f):
+                self.encrypt = was_enc
+                self._locked, self.problem = 0, None
+                self._decode_status(f)
+                return True
+            if _valid_feaa(f):
+                self.encrypt = was_enc
+                if f[6] == 0x86 and len(f) > 9:
+                    self.authenticated = f[8] == 0x01
+                    if not self.authenticated:
+                        self.problem = PIN_PROBLEM
+                return False
+        return False
+
+    def _on_locked(self) -> None:
+        """The heater says it is locked: re-send the PIN, but never in a tight
+        loop, and give up with an explanation if it keeps refusing."""
+        self._locked += 1
+        now = time.monotonic()
+        if self._locked >= MAX_LOCKED_BEACONS:
+            self.problem = PIN_PROBLEM
+        elif now - self._last_handshake >= HANDSHAKE_MIN_GAP_S:
+            self._last_handshake = now
+            self._pending.extend(self.handshake())
+
+    def _decode_status(self, f: bytes) -> None:
+        self._raw = bytes(f)
+        s = self.state
+        version = f[2] if f[0] == 0xCB else 0
+        run_state, run_mode, run_param = f[10], f[11], f[12]
+        step = f[14]
+        s.power_on = run_state in ON_STATES and step not in (4, 5)
+        s.phase_raw = step
+        s.mode = MODES.get(run_mode, s.mode)
+        if step == 4:
+            s.phase = "cooldown"           # run_step 4 'Cooling down' (Booyood app)
+        elif step == 5:
+            s.phase = "shutting_down"
+        elif s.power_on:
+            s.phase = "ventilation" if (s.mode == "ventilation" or step in (6, 7)) else "running"
+        else:
+            s.phase = "standby"
+        s.temp_unit = "F" if (f[17] & 0x0F) == 1 else "C"
+        if s.mode == "temperature":
+            s.set_temp = f_to_c(run_param) if s.temp_unit == "F" else run_param
+        elif s.mode == "level" and run_param:
+            s.set_level = run_param
+        s.gear = f[13] or None
+        s.cabin_temp = struct.unpack_from("<h", f, 18)[0]
+        s.altitude_unit = "ft" if (f[20] & 0x0F) == 1 else "m"
+        alt = struct.unpack_from("<H", f, 21)[0]
+        s.altitude = alt if version == 1 else int(round(alt / 10))
+        s.voltage = round(struct.unpack_from("<H", f, 23)[0] / 10, 1)
+        s.case_temp = round(struct.unpack_from("<h", f, 25)[0] / 10, 1)
+        co = struct.unpack_from("<H", f, 27)[0]
+        s.co_ppm = None if co >= 6553 else round(co / 10, 1)
+        remain = struct.unpack_from("<H", f, 44)[0] if len(f) >= 46 else 65535
+        s.remaining_min = remain if remain <= 1440 else None
+
+        st = {}
+        for key, (_, off) in SETTING_SLOTS.items():
+            v = f[off]
+            if v == 255:
+                continue
+            if key in ("temp_unit", "altitude_unit"):
+                v &= 0x0F
+            elif key == "temp_offset":
+                v = struct.unpack_from("<b", f, off)[0]
+            st[key] = v
+        s.settings = st
+
+        s.info.update({
+            "Hardware version": str(struct.unpack_from("<H", f, 30)[0]),
+            "Software version": str(struct.unpack_from("<H", f, 32)[0]),
+            "Run state (raw)": str(run_state),
+            "Run step (raw)": str(f[14]),
+        })
+        self._decode_fault(f[15], f[16])
+
+    def _decode_fault(self, b15: int, b16: int) -> None:
+        s = self.state
+        if b16 >= 128:
+            table = FAULT_FAMILIES.get(b16, "TY")
+            code = b15 & 0x3F
+            if table == "JW" and code == 33:
+                s.error_code, s.error_text = 0, errors.TABLES["JW"][0]
+                s.info["Fault family"] = table
+                return
+        else:
+            table, code = "TY", b16
+        s.error_code = code
+        s.error_text = errors.describe(table, code)
+        s.info["Fault family"] = table

@@ -1,0 +1,14 @@
+.venv/
+build/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.spec
+.superpowers/
+
+build.log
+heater_app/_build.py
+build_version_info.txt
+.claude/
+

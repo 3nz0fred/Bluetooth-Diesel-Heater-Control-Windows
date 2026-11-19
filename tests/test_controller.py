@@ -1,0 +1,598 @@
+import asyncio
+import time
+
+import pytest
+
+from heater_app.controller import HeaterController
+from heater_app.protocols.aa import build
+from heater_app.protocols.base import uuid16
+from heater_app.simulator import SimTransport
+
+AA55_SAMPLE = bytes.fromhex("aa5500010303e8030108007e00c800190000")
+CFG = {"poll_interval_s": 0.05, "reconnect_min_s": 0.05, "pin": 1234}
+
+
+def wait_for(pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class FakeTransport:
+    """Speaks plain AA55 on FFE1; can be told to fail, stall or go silent."""
+
+    def __init__(self, fail_connect=None, fail_scan=None, connect_delay=0.0):
+        self.fail_connect, self.fail_scan = fail_connect, fail_scan
+        self.connect_delay = connect_delay
+        self.on_frame = self.on_disconnect = None
+        self.writes = []
+        self.connects = 0
+        self.connected = False
+        self.silent = False
+        self.block = None
+        self.sample = AA55_SAMPLE
+        self.write_delay = 0.0
+        self.fail_writes = False
+        self.fail_status = False
+        self.mac = "AA:BB:CC:DD:EE:FF"
+
+    async def scan(self, timeout=5.0):
+        if self.fail_scan:
+            raise self.fail_scan
+        return [{"address": "AA:BB:CC:DD:EE:FF", "name": "BYD-1", "rssi": -60, "heater_hint": True}]
+
+    async def connect(self, address, on_frame, on_disconnect):
+        self.connects += 1
+        if self.connect_delay:
+            await asyncio.sleep(self.connect_delay)
+        if self.fail_connect:
+            raise self.fail_connect
+        self.on_frame, self.on_disconnect = on_frame, on_disconnect
+        self.connected = True
+        return {uuid16(0xFFE1): {"write", "notify"}}
+
+    async def start_notify(self, uuid):
+        pass
+
+    async def write(self, uuid, data):
+        if self.block is not None:
+            await self.block.wait()
+        if self.write_delay:
+            await asyncio.sleep(self.write_delay)
+        if self.fail_writes or (self.fail_status and bytes(data) == build(1, 0)):
+            raise OSError("write failed")
+        self.writes.append(bytes(data))
+        if bytes(data) == build(1, 0) and not self.silent:
+            asyncio.get_running_loop().call_later(0.01, self.on_frame, self.sample)
+
+    async def disconnect(self):
+        self.connected = False
+
+
+@pytest.fixture
+def make_ctrl():
+    made = []
+
+    def _make(transport=None, cfg=None):
+        t = transport or FakeTransport()
+        c = HeaterController(dict(CFG, **(cfg or {})), transport_factory=lambda addr: t)
+        made.append(c)
+        return c, t
+
+    yield _make
+    for c in made:
+        c.shutdown()
+
+
+def test_connect_detects_aa_and_polls(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    snap = c.snapshot(0)
+    assert snap["family"] == "AA55"
+    assert snap["state"]["cabin_temp"] == 25
+    assert any(e["dir"] == "rx" for e in snap["log"])
+    assert snap["caps"]["modes"] == ["level", "temperature"]
+
+
+def test_commands_are_sent(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    assert c.power(False)["ok"] is True
+    assert build(3, 0) in t.writes
+    res = c.set_setting("not_a_setting", 1)
+    assert res["ok"] is False and "not supported" in res["error"]
+
+
+def test_commands_rejected_when_disconnected(make_ctrl):
+    c, _ = make_ctrl()
+    res = c.power(True)
+    assert res["ok"] is False and "Not connected" in res["error"]
+
+
+def test_disconnect_triggers_reconnecting(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    t.fail_connect = OSError("gone")
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot(0)["link"] == "reconnecting")
+    assert wait_for(lambda: t.connects >= 2)        # at least one failed retry
+    assert c.snapshot(0)["link"] == "reconnecting"
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    assert t.connects >= 3
+
+
+def test_scan_error_surfaces_message(make_ctrl):
+    c, _ = make_ctrl(FakeTransport(fail_scan=OSError("The radio is off")))
+    c.scan()
+    assert wait_for(lambda: c.snapshot(0)["error"])
+    assert "Bluetooth" in c.snapshot(0)["error"]
+    assert c.snapshot(0)["scanning"] is False
+
+
+def test_scan_lists_devices(make_ctrl):
+    c, _ = make_ctrl()
+    c.scan()
+    assert wait_for(lambda: c.snapshot(0)["devices"])
+    assert c.snapshot(0)["devices"][0]["name"] == "BYD-1"
+
+
+def test_connect_failure_message(make_ctrl):
+    c, _ = make_ctrl(FakeTransport(fail_connect=asyncio.TimeoutError()))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["error"])
+    snap = c.snapshot(0)
+    assert "phone app" in snap["error"]
+    assert snap["link"] == "idle"
+
+
+def test_snapshot_since_returns_only_new_items(make_ctrl):
+    c, _ = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    seq = c.snapshot(0)["seq"]
+    assert all(e["seq"] > seq for e in c.snapshot(seq)["log"])
+
+
+class LockedCBFFTransport(FakeTransport):
+    """Answers everything with the CBFF 'locked' beacon, never a status."""
+
+    async def write(self, uuid, data):
+        self.writes.append(bytes(data))
+        asyncio.get_running_loop().call_later(0.01, self.on_frame, bytes.fromhex("aa77") + bytes(8))
+
+
+def test_no_commands_before_first_status(make_ctrl):
+    c, t = make_ctrl(LockedCBFFTransport())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected", 8)
+    assert c.snapshot(0)["family"] == "CBFF"
+    sent_before = len(t.writes)
+    res = c.power(True)
+    assert res["ok"] is False and "first reading" in res["error"]
+    assert not any(w[6:8] == b"\x01\x01" for w in t.writes[sent_before:])  # no power-on frame
+    assert wait_for(lambda: "PIN" in (c.snapshot(0)["error"] or ""))
+
+
+def test_power_reversal_is_latched(make_ctrl):
+    # a double-click on Stop must not turn the heater straight back on
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected" and c.snapshot(0)["status_age"] is not None)
+    assert c.power(False)["ok"] is True
+    res = c.power(True)
+    assert res["ok"] is False and "moment" in res["error"]
+    assert build(3, 1) not in t.writes
+
+
+def test_commands_wait_for_fresh_status_after_reconnect(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+    t.silent = True                                   # heater comes back but hasn't reported yet
+    t.fail_connect = OSError("out of range")          # hold it in 'reconnecting' for one retry
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot(0)["link"] == "reconnecting")
+    assert c.snapshot(0)["fresh"] is False
+    assert wait_for(lambda: t.connects >= 2)
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+    assert c.snapshot(0)["fresh"] is False
+    res = c.set_level(3)
+    assert res["ok"] is False and "first reading" in res["error"]
+
+
+def test_connect_is_single_flight(make_ctrl):
+    made = []
+
+    def factory(addr):
+        made.append(FakeTransport(connect_delay=0.3))
+        return made[-1]
+
+    c = HeaterController(dict(CFG), transport_factory=factory)
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        c.connect("AA:BB:CC:DD:EE:FF")            # double-click on the device row
+        assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+        time.sleep(0.5)
+        assert sum(t.connected for t in made) == 1
+        assert c.snapshot(0)["error"] is None
+    finally:
+        c.shutdown()
+
+
+def test_cancel_while_connecting(make_ctrl):
+    c, t = make_ctrl(FakeTransport(connect_delay=0.5))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    time.sleep(0.1)
+    c.disconnect()
+    time.sleep(0.8)
+    assert c.snapshot(0)["link"] == "idle"
+    assert t.connected is False
+
+
+def test_timed_out_command_is_never_sent_later(make_ctrl):
+    c, t = make_ctrl(cfg={"command_timeout_s": 0.3})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+
+    async def make_event():
+        return asyncio.Event()
+
+    ev = asyncio.run_coroutine_threadsafe(make_event(), c._loop).result()
+    t.block = ev                                       # link stalls: the next write hangs
+    time.sleep(0.2)
+    assert c.power(False)["ok"] is False
+    t.block = None
+    c._loop.call_soon_threadsafe(ev.set)
+    time.sleep(0.6)
+    assert build(3, 0) not in t.writes
+
+
+class NeoTransport(FakeTransport):
+    """Sunster Neo GATT layout: answers the startup handshake and polls."""
+
+    async def connect(self, address, on_frame, on_disconnect):
+        await super().connect(address, on_frame, on_disconnect)
+        return {uuid16(0xFFF1): {"write"}, uuid16(0xFFF2): {"notify"}}
+
+    @staticmethod
+    def _framed(head, body):
+        from heater_app.protocols.neo import crc16_modbus
+        f = bytearray([head, len(body) + 2]) + body
+        return bytes(f + crc16_modbus(bytes(f)).to_bytes(2, "big"))
+
+    async def write(self, uuid, data):
+        self.writes.append(bytes(data))
+        loop = asyncio.get_running_loop()
+        reply = None
+        if data[0] == 0x29 and data[2] == 0x5C:
+            reply = self._framed(0x5C, bytes([0, 0, 8, 36]) + bytes(16))
+        elif data[0] == 0x29 and data[2] == 0xFF:
+            reply = self._framed(0xA5, bytes([1, 0, 2, 22, 0x05, 0xDC]))
+        elif data[0] == 0xA5:
+            st = bytearray(39)
+            st[0], st[1], st[3], st[6], st[15] = 0x5A, 0x25, 160, 126, 22
+            st[32:34], st[34], st[35] = (1500).to_bytes(2, "big"), 2, 18
+            reply = bytes(st)
+        if reply:
+            loop.call_later(0.01, self.on_frame, reply)
+
+
+def test_neo_polls_with_altitude_from_settings_reply(make_ctrl):
+    c, t = make_ctrl(NeoTransport())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True, 8)
+    assert c.snapshot(0)["family"] == "NEO"
+    polls = [w for w in t.writes if w[0] == 0xA5]
+    assert polls and all(p[6:8] == b"\x05\xdc" for p in polls)   # never altitude 0
+
+
+@pytest.mark.parametrize("exc,expected", [
+    (asyncio.TimeoutError(), "phone app"),
+    (type("BleakBluetoothNotAvailableError", (Exception,), {})("radio off"), "Bluetooth is turned off"),
+    (OSError("The device is not ready for use: radio is off"), "Bluetooth is turned off"),
+    (type("BleakDeviceNotFoundError", (Exception,), {})("x"), "wasn't found"),
+])
+def test_connect_errors_name_the_real_cause(make_ctrl, exc, expected):
+    c, _ = make_ctrl(FakeTransport(fail_connect=exc))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["error"])
+    assert expected in c.snapshot(0)["error"]
+
+
+def test_reconnect_loop_eventually_suggests_phone_app(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"])
+    t.fail_connect = asyncio.TimeoutError()
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: "phone app" in (c.snapshot(0)["error"] or ""), 8)
+    assert c.snapshot(0)["link"] == "reconnecting"
+
+
+class SplitGattTransport(FakeTransport):
+    """FFE1 writes fail; the heater actually speaks ABBA on FFF1/FFF2."""
+
+    async def connect(self, address, on_frame, on_disconnect):
+        await super().connect(address, on_frame, on_disconnect)
+        return {uuid16(0xFFE1): {"write", "notify"}, uuid16(0xFFF1): {"notify"}, uuid16(0xFFF2): {"write"}}
+
+    async def write(self, uuid, data):
+        if uuid == uuid16(0xFFE1):
+            raise OSError("write not permitted")
+        self.writes.append(bytes(data))
+        if bytes(data) == bytes.fromhex("baab04cc00000035"):
+            asyncio.get_running_loop().call_later(
+                0.01, self.on_frame, bytes.fromhex("abba11cc01000700010c002e02bc000104d2000000"))
+
+
+def test_failed_probe_moves_on_to_next_family(make_ctrl):
+    c, _ = make_ctrl(SplitGattTransport())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["family"] == "ABBA", 10)
+
+
+def test_setting_values_are_range_checked():
+    c2 = HeaterController(dict(CFG), transport_factory=lambda a: SimTransport(time_scale=30))
+    try:
+        c2.start_demo()
+        assert wait_for(lambda: c2.snapshot(0)["fresh"])
+        assert "range" in c2.set_setting("tank_volume", 99)["error"]
+        assert "range" in c2.set_setting("temp_offset", -20)["error"]
+        assert "range" in c2.set_setting("auto_start_stop", 3)["error"]
+        assert c2.set_setting("tank_volume", 6)["ok"] is True
+    finally:
+        c2.shutdown()
+
+
+def _connected(make_ctrl, **cfg):
+    c, t = make_ctrl(cfg=cfg)
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+    return c, t       # fake heater: running, fixed level 8
+
+
+def test_turbo_then_cancel_restores_previous_level(make_ctrl):
+    c, t = _connected(make_ctrl)
+    assert c.turbo(15)["ok"] is True
+    assert build(4, 10) in t.writes
+    assert c.snapshot(0)["program"]["program"] == "turbo"
+    n = len(t.writes)
+    assert c.cancel_program()["ok"] is True
+    assert build(4, 8) in t.writes[n:]
+    assert c.snapshot(0)["program"]["program"] is None
+
+
+def test_user_change_overrides_programme(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(15)
+    assert c.set_level(3)["ok"] is True
+    assert c.snapshot(0)["program"]["program"] is None
+
+
+def test_emergency_stop_cancels_programme_and_retries(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(15)
+    assert c.power(True)["ok"] in (True, False)     # latch state shouldn't matter for an emergency
+    assert c.emergency_stop()["ok"] is True
+    assert c.snapshot(0)["program"]["program"] is None
+    assert c.snapshot(0)["program"]["emergency"] == "sending"
+    assert wait_for(lambda: t.writes.count(build(3, 0)) >= 2, 4)   # heater still says running: retry
+
+
+def test_stop_sequence_burns_off_then_stops(make_ctrl):
+    c, t = _connected(make_ctrl, burn_off_on_stop=True, burn_off_minutes=0.02)
+    assert c.stop_heater()["ok"] is True
+    assert c.snapshot(0)["program"]["program"] == "shutdown"
+    assert build(3, 0) not in t.writes
+    assert wait_for(lambda: build(3, 0) in t.writes, 5)
+
+
+def test_stop_now_skips_burn_off(make_ctrl):
+    c, t = _connected(make_ctrl, burn_off_on_stop=True, burn_off_minutes=10)
+    assert c.stop_heater(skip_burn_off=True)["ok"] is True
+    assert build(3, 0) in t.writes
+
+
+def test_disconnect_finishes_programmes_safely(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(30)
+    n = len(t.writes)
+    c.disconnect()
+    assert build(4, 8) in t.writes[n:]                # back to the level it had before turbo
+
+
+def test_run_time_and_fuel_in_snapshot(make_ctrl):
+    c, t = _connected(make_ctrl)
+    assert wait_for(lambda: (c.snapshot(0)["usage"] or {}).get("session_run_s", 0) > 0.5, 5)
+    u = c.snapshot(0)["usage"]
+    assert u["fuel_left_l"] < u["tank_l"]
+    assert c.refill(None)["ok"] is True
+    assert c.snapshot(0)["usage"]["fuel_pct"] >= 99.9
+
+
+# ---- round-2 review fixes -------------------------------------------------------
+from heater_app.protocols.aa import AAProtocol
+from heater_app.protocols.abba import ABBAProtocol, build as abba_build
+from heater_app.protocols.cbff import CBFFProtocol
+from heater_app.protocols.neo import NeoProtocol, control as neo_control
+
+AA55_OFF = bytes.fromhex("aa5500000000e8030108007e00c800190000")      # standby, level 8
+ABBA_RUNNING_L7 = bytes.fromhex("abba11cc01000700010c002e02bc000104d2000000")
+
+
+def _as_running(p, level=10):
+    s = p.state
+    s.power_on, s.phase, s.mode, s.set_level = True, "running", "level", level
+
+
+def _as_off(p, level=5):
+    s = p.state
+    s.power_on, s.phase, s.mode, s.set_level = False, "standby", "level", level
+
+
+def test_nothing_powers_on_after_a_stop_in_any_family():
+    aa = AAProtocol(); _as_running(aa)
+    assert HeaterController._frames_for(aa, [("level", 5), ("power", False)])[-1] == build(3, 0)
+    assert aa.state.set_level == 10                         # building frames never changes real state
+
+    cb = CBFFProtocol(); _as_running(cb)
+    fr = HeaterController._frames_for(cb, [("level", 5), ("power", False)])
+    assert fr[-1][6:10] == bytes([1, 0, 1, 5])              # stop frame carries the restored level
+    assert not any(f[6:8] == b"\x01\x01" for f in fr[fr.index(fr[-1]):])
+
+    neo = NeoProtocol(); _as_running(neo); neo.state.altitude = 100
+    assert HeaterController._frames_for(neo, [("level", 5), ("power", False)])[-1] == neo_control(0x5C, 1, 5, 100)
+
+    ab = ABBAProtocol(); ab.parse(ABBA_RUNNING_L7)
+    fr = HeaterController._frames_for(ab, [("level", 5), ("power", False)])
+    assert fr == [abba_build(0xBB, 0xA3)] * 2 + [abba_build(0xBB, 0xA1)]
+
+
+def test_start_from_off_really_starts_at_full_power():
+    cb = CBFFProtocol(); _as_off(cb)
+    assert HeaterController._frames_for(cb, [("level", 10), ("power", True)])[-1][6:10] == bytes([1, 1, 1, 10])
+    neo = NeoProtocol(); _as_off(neo); neo.state.altitude = 100
+    assert HeaterController._frames_for(neo, [("level", 10), ("power", True)])[-1] == neo_control(0x5A, 1, 10, 100)
+
+
+def test_failed_stop_now_is_retried_not_forgotten(make_ctrl):
+    c, t = _connected(make_ctrl, burn_off_on_stop=True, burn_off_minutes=10)
+    c.stop_heater()
+    t.fail_writes = True
+    assert c.cancel_program()["ok"] is False                 # 'Stop now' couldn't be sent...
+    assert c.snapshot(0)["program"]["finishing"] == "stop"   # ...so the app keeps trying
+    t.fail_writes = False
+    assert wait_for(lambda: build(3, 0) in t.writes, 8)
+
+
+def test_emergency_during_an_inflight_programme_call_stays_armed(make_ctrl):
+    import threading
+    c, t = _connected(make_ctrl)
+    t.write_delay = 0.4
+    results = []
+    th = threading.Thread(target=lambda: results.append(c.turbo(15)))
+    th.start()
+    time.sleep(0.3)                                          # turbo frames still going out
+    assert c.emergency_stop()["ok"] is True
+    th.join(10)
+    t.write_delay = 0.0
+    assert c.snapshot(0)["program"]["emergency"] == "sending"
+    assert c.turbo(15)["ok"] is False                         # still blocked
+    n = t.writes.count(build(3, 0))
+    assert wait_for(lambda: t.writes.count(build(3, 0)) > n, 4)   # heater still says running: re-sent
+
+
+def test_setpoint_changes_refused_during_emergency(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.emergency_stop()
+    assert "emergency" in c.set_level(3)["error"].lower()
+    assert "emergency" in c.power(True)["error"].lower()
+
+
+def test_sleep_with_the_link_down_keeps_the_programme(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(30)
+    t.fail_connect = OSError("out of range")
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot(0)["link"] == "reconnecting")
+    c.prepare_for_sleep()
+    assert c.programs.active is not None and c.programs.active.kind == "turbo"
+
+
+def test_failed_same_heater_reconnect_keeps_the_programme(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(30)
+    t.fail_connect = OSError("busy")
+    c.reconnect()
+    assert wait_for(lambda: c.snapshot(0)["error"])
+    assert c.programs.active is not None
+    t.fail_connect = None
+    assert c.reconnect() is True
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+    assert c.snapshot(0)["program"]["program"] == "turbo"
+
+
+def test_abba_emergency_while_a_stop_toggle_is_in_flight(make_ctrl):
+    c, t = make_ctrl(SplitGattTransport())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["family"] == "ABBA" and c.snapshot(0)["fresh"], 10)
+    assert c.stop_heater()["ok"] is True
+    assert c.emergency_stop()["ok"] is True                   # a stop is already on its way: no error
+
+
+def test_failed_status_request_does_not_fail_the_command(make_ctrl):
+    c, t = _connected(make_ctrl)
+    t.fail_status = True
+    assert c.set_level(3)["ok"] is True
+
+
+def test_programme_start_is_latched_after_a_stop(make_ctrl):
+    t = FakeTransport()
+    t.sample = AA55_OFF
+    c, _ = make_ctrl(t)
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+    assert c.stop_heater()["ok"] is True
+    res = c.turbo(15)                                         # the button right under Stop
+    assert res["ok"] is False and "moment" in res["error"]
+    assert build(3, 1) not in t.writes
+
+
+def test_programmes_refused_while_emergency_is_sending(make_ctrl):
+    c, t = _connected(make_ctrl)
+    assert c.emergency_stop()["ok"] is True
+    res = c.turbo(15)
+    assert res["ok"] is False and "emergency" in res["error"].lower()
+
+
+def test_emergency_while_link_is_down_is_queued_then_sent(make_ctrl):
+    c, t = _connected(make_ctrl)
+    t.fail_connect = OSError("out of range")
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot(0)["link"] == "reconnecting")
+    res = c.emergency_stop()
+    assert res["ok"] is True and res.get("queued") is True
+    t.fail_connect = None
+    assert wait_for(lambda: build(3, 0) in t.writes, 8)
+
+
+def test_credential_reconnect_keeps_the_programme(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(30)
+    assert c.reconnect() is True
+    time.sleep(0.3)
+    assert wait_for(lambda: c.snapshot(0)["fresh"] is True)
+    assert c.snapshot(0)["program"]["program"] == "turbo"
+
+
+def test_sleep_finishes_programmes_like_closing(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.turbo(30)
+    n = len(t.writes)
+    c.prepare_for_sleep()
+    assert build(4, 8) in t.writes[n:]
+    assert c.snapshot(0)["program"]["program"] is None
+
+
+def test_demo_end_to_end():
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: SimTransport(time_scale=60))
+    try:
+        c.start_demo()
+        assert wait_for(lambda: c.snapshot(0)["link"] == "connected")
+        assert c.snapshot(0)["demo"] is True
+        assert c.snapshot(0)["family"] == "AA66-enc"
+        assert c.power(True)["ok"]
+        assert wait_for(lambda: (c.snapshot(0)["state"] or {}).get("phase") == "running", 8)
+        assert c.set_temp(25)["ok"]
+        assert wait_for(lambda: c.snapshot(0)["state"]["set_temp"] == 25)
+        assert c.snapshot(0)["history"]
+    finally:
+        c.shutdown()

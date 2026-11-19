@@ -1,0 +1,94 @@
+"""User settings, stored as JSON in %APPDATA%\\SunsterHeater\\settings.json."""
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+from typing import Optional
+
+DEFAULTS = {
+    "theme": "system",            # system | dark | light
+    "pin": 1234,
+    "neo_password": 100000000,
+    "mac_override": "",
+    "auto_connect": True,
+    "last_device": "",
+    "last_device_name": "",
+    "poll_interval_s": 1.0,
+    "style": "simple",            # simple | colourful
+    "fan_only_opt_in": False,     # experimental fan-only on boards not known to support it
+    "burn_off_minutes": 10,
+    "burn_off_on_start": False,
+    "burn_off_on_stop": False,
+    "turbo_minutes": 30,          # 0 = until changed
+    "low_fuel_pct": 15,
+}
+
+INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
+BOOLS = ("auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop")
+
+
+def _finite(value) -> Optional[float]:
+    """A real, finite number, or None (JSON can carry Infinity/NaN)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def coerce(key: str, value, current):
+    """Validate one setting; returns `current` when `value` isn't acceptable."""
+    if key == "theme":
+        return value if value in ("system", "dark", "light") else current
+    if key in ("pin", "neo_password"):
+        try:
+            v = int(str(value).strip())
+        except ValueError:
+            return current
+        return v if 0 <= v <= (9999 if key == "pin" else 0xFFFFFFFF) else current
+    if key == "style":
+        return value if value in ("simple", "colourful") else current
+    if key in BOOLS:
+        return value if isinstance(value, bool) else current
+    if key in INT_RANGES:
+        lo, hi = INT_RANGES[key]
+        v = _finite(value)
+        return current if v is None else int(min(hi, max(lo, round(v))))
+    if key == "poll_interval_s":
+        v = _finite(value)
+        return current if v is None else min(10.0, max(0.25, v))
+    if key in ("mac_override", "last_device", "last_device_name"):
+        return value.strip() if isinstance(value, str) else current
+    return current
+
+
+def config_path() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home())
+    return Path(base) / "SunsterHeater" / "settings.json"
+
+
+def load(path: Optional[Path] = None) -> dict:
+    path = Path(path) if path else config_path()
+    cfg = dict(DEFAULTS)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            for k, v in data.items():
+                if k in DEFAULTS:
+                    cfg[k] = coerce(k, v, DEFAULTS[k])
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def save(cfg: dict, path: Optional[Path] = None) -> None:
+    path = Path(path) if path else config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {k: cfg.get(k, v) for k, v in DEFAULTS.items()}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)

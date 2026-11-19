@@ -1,0 +1,194 @@
+"""Run-time tracking and fuel estimation (the heater has no fuel sensor)."""
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+from pathlib import Path
+from typing import Optional
+
+from .protocols.base import HeaterState
+
+MAX_GAP_S = 15.0
+SAVE_EVERY_S = 30.0
+MIN_CALIBRATION_L = 1.0
+
+
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+class UsageTracker:
+    LPH_MIN_DEFAULT = 0.16   # L/h at level 1 (8 kW heater)
+    LPH_MAX_DEFAULT = 0.52   # L/h at level 10
+
+    def __init__(self, path: Optional[Path], device_key: str, low_pct: float = 15.0) -> None:
+        self.path = Path(path) if path is not None else None
+        self.device_key = device_key
+        self.low_pct = low_pct
+        self.total_run_s = 0.0
+        self.session_run_s = 0.0
+        self.tank_l: Optional[float] = None
+        self.fuel_left_l: Optional[float] = None
+        self.lph_min = self.LPH_MIN_DEFAULT
+        self.lph_max = self.LPH_MAX_DEFAULT
+        self.factor = 1.0
+        self.used_since_refill = 0.0
+        self.rate_lph: Optional[float] = None
+        self._last_now: Optional[float] = None
+        self._last_save: Optional[float] = None
+        self._load()
+
+    # persistence ---------------------------------------------------------
+    def _read_all(self) -> dict:
+        if self.path is None:
+            return {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _load(self) -> None:
+        rec = self._read_all().get(self.device_key)
+        if not isinstance(rec, dict):
+            return
+
+        def num(key, default):
+            v = rec.get(key, default)
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            return float(v) if ok else default
+
+        self.total_run_s = max(0.0, num("total_run_s", 0.0))
+        tank = num("tank_l", None)
+        fuel = num("fuel_left_l", None)
+        if tank is not None:
+            self.tank_l = _clamp(tank, 0.5, 200.0)
+            self.fuel_left_l = _clamp(fuel if fuel is not None else self.tank_l, 0.0, self.tank_l)
+        self.lph_min = _clamp(num("lph_min", self.LPH_MIN_DEFAULT), 0.05, 2.0)
+        self.lph_max = _clamp(num("lph_max", self.LPH_MAX_DEFAULT), 0.05, 2.0)
+        self.factor = _clamp(num("factor", 1.0), 0.5, 2.0)
+        self.used_since_refill = max(0.0, num("used_since_refill", 0.0))
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        try:
+            data = self._read_all()
+            data[self.device_key] = {
+                "total_run_s": self.total_run_s,
+                "tank_l": self.tank_l,
+                "fuel_left_l": self.fuel_left_l,
+                "lph_min": self.lph_min,
+                "lph_max": self.lph_max,
+                "factor": self.factor,
+                "used_since_refill": self.used_since_refill,
+            }
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    # updates -------------------------------------------------------------
+    def _rate_for(self, level: int) -> float:
+        base = self.lph_min + (self.lph_max - self.lph_min) * (level - 1) / 9
+        return base * self.factor
+
+    def update(self, state: HeaterState, now: Optional[float] = None) -> None:
+        if now is None:
+            now = time.time()
+        dt = 0.0 if self._last_now is None else now - self._last_now
+        if dt < 0 or dt > MAX_GAP_S:
+            dt = 0.0
+        self._last_now = now
+
+        if self.tank_l is None:
+            idx = state.settings.get("tank_volume") if state.settings else None
+            if isinstance(idx, int) and 1 <= idx <= 10:
+                self.tank_l = 5.0 * idx
+            else:
+                self.tank_l = 5.0
+            self.fuel_left_l = self.tank_l
+
+        level = int(_clamp(state.gear or state.set_level or 5, 1, 10))
+        self.rate_lph = self._rate_for(level)
+
+        if state.phase == "running" and dt > 0:
+            self.total_run_s += dt
+            self.session_run_s += dt
+            burned = self.rate_lph * dt / 3600.0
+            self.fuel_left_l = max(0.0, self.fuel_left_l - burned)
+            self.used_since_refill += burned
+
+        if self._last_save is None or now - self._last_save >= SAVE_EVERY_S:
+            self._last_save = now
+            self.save()
+
+    # user actions --------------------------------------------------------
+    def _ensure_tank(self) -> None:
+        if self.tank_l is None:
+            self.tank_l = 5.0
+            self.fuel_left_l = 5.0
+
+    def refill(self, litres_added: Optional[float] = None) -> None:
+        self._ensure_tank()
+        # Calibrate only from a real amount after a meaningful burn, and only move halfway
+        # towards the measured value: refill amounts are rough, and a typo ("0") must not
+        # double the estimate and make the tank run dry unannounced.
+        if (litres_added is not None and litres_added > 0
+                and self.used_since_refill >= MIN_CALIBRATION_L):
+            added = min(float(litres_added), self.tank_l)   # can't add more than the tank holds
+            target = self.factor * added / self.used_since_refill
+            blended = self.factor + 0.5 * (target - self.factor)
+            # one refill (maybe mistyped) can move the estimate by at most 25 %
+            blended = _clamp(blended, self.factor * 0.8, self.factor * 1.25)
+            self.factor = _clamp(blended, 0.5, 2.0)
+        self.fuel_left_l = self.tank_l
+        self.used_since_refill = 0.0
+        self.save()
+
+    def set_tank(self, litres: float) -> None:
+        self._ensure_tank()
+        self.tank_l = _clamp(float(litres), 0.5, 200.0)
+        self.fuel_left_l = min(self.fuel_left_l, self.tank_l)
+        self.save()
+
+    def set_fuel_left(self, litres: float) -> None:
+        self._ensure_tank()
+        self.fuel_left_l = _clamp(float(litres), 0.0, self.tank_l)
+        self.save()
+
+    def set_rates(self, lph_min: float, lph_max: float) -> None:
+        lo = _clamp(float(lph_min), 0.05, 2.0)
+        hi = _clamp(float(lph_max), 0.05, 2.0)
+        if lo > hi:
+            lo, hi = hi, lo
+        self.lph_min, self.lph_max = lo, hi
+        self.save()
+
+    def reset_total(self) -> None:
+        self.total_run_s = 0.0
+        self.save()
+
+    def snapshot(self) -> dict:
+        tank = self.tank_l if self.tank_l is not None else 5.0
+        fuel = self.fuel_left_l if self.fuel_left_l is not None else tank
+        pct = round(_clamp(fuel / tank * 100.0, 0.0, 100.0), 1) if tank > 0 else 0.0
+        rate = round(self.rate_lph, 3) if self.rate_lph is not None else None
+        hours = round(fuel / self.rate_lph, 2) if self.rate_lph else None
+        return {
+            "session_run_s": float(self.session_run_s),
+            "total_run_s": float(self.total_run_s),
+            "tank_l": float(tank),
+            "fuel_left_l": float(fuel),
+            "fuel_pct": pct,
+            "rate_lph": rate,
+            "hours_left": hours,
+            "lph_min": float(self.lph_min),
+            "lph_max": float(self.lph_max),
+            "factor": float(self.factor),
+            "low": pct <= self.low_pct,
+        }

@@ -1,0 +1,52 @@
+"""Fault-code tables per protocol family (docs/protocol-research.md)."""
+
+TABLES = {
+    "AA55": {
+        1: "Startup failure", 2: "Lack of fuel", 3: "Supply voltage overrun",
+        4: "Outlet sensor fault", 5: "Inlet sensor fault", 6: "Pulse pump fault",
+        7: "Fan fault", 8: "Ignition unit fault", 9: "Overheating",
+        10: "Overheat sensor fault", 11: "CO warning", 50: "Low battery",
+    },
+    "AA66": {
+        1: "Supply voltage overrun", 2: "Low battery", 3: "Ignition unit fault",
+        4: "Pulse pump fault", 5: "Overheating", 6: "Fan fault",
+        7: "Intake air sensor fault", 8: "Lack of fuel", 9: "Overheat sensor fault",
+        10: "Startup failure", 11: "CO warning",
+    },
+    "TWX": {
+        1: "Startup failed", 2: "Out of fuel", 3: "Voltage fault", 4: "Exhaust sensor fault",
+        6: "Intake sensor fault", 7: "Oil pump fault", 8: "Fan fault", 9: "Ignition plug fault",
+        10: "Overheat protection", 11: "Heater temperature sensor fault",
+    },
+    "TY": {
+        1: "Startup failed", 2: "Out of fuel", 3: "Voltage anomaly", 4: "Exhaust sensor fault",
+        5: "Intake sensor fault", 6: "Oil pump fault", 7: "Fan fault", 8: "Ignition plug fault",
+        9: "Overheat protection", 10: "Heater temperature sensor fault",
+        11: "CO over limit", 50: "Low battery",
+    },
+    "XMZ": {
+        1: "Voltage fault", 2: "Low battery", 3: "Ignition plug fault", 4: "Oil pump fault",
+        5: "Overheating", 6: "Fan fault", 7: "Intake air sensor fault", 8: "Out of fuel",
+        9: "Overheat sensor fault", 10: "Second startup failed", 11: "CO over limit",
+    },
+    "JW": {
+        0: "Combustion sensor open", 1: "Load short circuit", 2: "Voltage too high",
+        3: "Voltage too low", 4: "Combustion sensor short", 5: "Overheat sensor open",
+        6: "Overheat sensor short", 8: "Pump short circuit", 13: "Ignition failure",
+        14: "Flame-out", 18: "Glow plug open", 19: "Glow plug short",
+        21: "Main motor short", 25: "Pressure sensor low", 26: "Pressure sensor high",
+        27: "Heater overheating", 29: "Motor not rotating", 32: "Control abnormal",
+    },
+    "ABBA": {
+        2: "Voltage fault", 3: "Igniter fault", 4: "Fuel pump fault", 5: "Over-temperature",
+        6: "Fan fault", 7: "Communication fault", 8: "Flame-out", 9: "Sensor fault",
+        10: "Startup failure", 11: "CO alarm", 192: "CO alarm",
+    },
+}
+
+def describe(table: str, code) -> str:
+    """Plain-language fault text; '' when there is no fault (code 0/None).
+    JW's own code 0 is transmitted as raw 33 and mapped by the CBFF codec."""
+    if not code:
+        return ""
+    return TABLES.get(table, {}).get(code, f"Unknown fault (code {code})")

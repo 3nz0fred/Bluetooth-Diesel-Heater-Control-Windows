@@ -1,0 +1,153 @@
+"""The bridge the web UI calls (pywebview js_api, or the --dev HTTP bridge).
+Every return value must be JSON-serialisable."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
+
+CREDENTIALS = ("pin", "neo_password", "mac_override")
+PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
+          "set_level", "set_temp", "set_setting", "clear_error", "get_config", "set_config",
+          "export_log", "clear_log", "app_info", "set_dark_titlebar",
+          "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
+          "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total")
+
+
+class Api:
+    def __init__(self, controller, cfg: dict, save: Callable[[dict], None] = config.save,
+                 export_dir: Optional[Path] = None) -> None:
+        self._c = controller
+        self._cfg = cfg
+        self._save = save
+        self._export_dir = Path(export_dir) if export_dir else Path.home() / "Documents" / "Sunster Heater"
+        self._window = None  # set by main for title-bar theming
+
+    # -- heater -------------------------------------------------------------
+    def get_snapshot(self, since=0):
+        return self._c.snapshot(since)
+
+    def scan(self):
+        return self._c.scan()
+
+    def connect(self, address, name=None):
+        return self._c.connect(address, name)
+
+    def start_demo(self):
+        return self._c.start_demo()
+
+    def disconnect(self):
+        return self._c.disconnect()
+
+    def power(self, on):
+        return self._c.power(bool(on))
+
+    def set_mode(self, mode):
+        return self._c.set_mode(mode)
+
+    def set_level(self, n):
+        return self._c.set_level(n)
+
+    def set_temp(self, c):
+        return self._c.set_temp(c)
+
+    def set_setting(self, key, value=0):
+        return self._c.set_setting(key, value)
+
+    # programmes
+    def turbo(self, minutes=None):
+        return self._c.turbo(minutes)
+
+    def burn_off_now(self, minutes=None):
+        return self._c.burn_off_now(minutes)
+
+    def stop_heater(self, skip_burn_off=False):
+        return self._c.stop_heater(bool(skip_burn_off))
+
+    def cancel_program(self):
+        return self._c.cancel_program()
+
+    def emergency_stop(self):
+        return self._c.emergency_stop()
+
+    # run time & fuel
+    def refill(self, litres_added=None):
+        return self._c.refill(litres_added)
+
+    def set_tank(self, litres):
+        return self._c.set_tank(litres)
+
+    def set_fuel_left(self, litres):
+        return self._c.set_fuel_left(litres)
+
+    def set_rates(self, lph_min, lph_max):
+        return self._c.set_rates(lph_min, lph_max)
+
+    def reset_run_total(self):
+        return self._c.reset_run_total()
+
+    def clear_error(self):
+        self._c.clear_error()
+        return {"ok": True}
+
+    # -- app config -----------------------------------------------------------
+    def get_config(self):
+        return dict(self._cfg)
+
+    def set_config(self, patch):
+        before = {k: self._cfg.get(k) for k in CREDENTIALS}
+        for key, value in (patch or {}).items():
+            if key in config.DEFAULTS:
+                self._cfg[key] = config.coerce(key, value, self._cfg.get(key, config.DEFAULTS[key]))
+        try:
+            self._save(self._cfg)
+        except OSError:
+            pass
+        if self._c is not None:
+            self._c.apply_options()
+        out = dict(self._cfg)
+        changed = any(self._cfg.get(k) != v for k, v in before.items())
+        if changed and self._c is not None and self._c.reconnect():
+            out["notice"] = "Saved. Reconnecting to the heater to use the new details."
+        return out
+
+    def app_info(self):
+        return {"name": APP_NAME, "version": __version__, "revision": REVISION,
+                "build_date": BUILD_DATE, "license": LICENSE}
+
+    # -- diagnostics ----------------------------------------------------------
+    def export_log(self):
+        try:
+            self._export_dir.mkdir(parents=True, exist_ok=True)
+            path = self._export_dir / time.strftime("heater-log-%Y%m%d-%H%M%S.txt")
+            snap = self._c.snapshot(0)
+            lines = [f"{APP_NAME} {__version__} (revision {REVISION}) diagnostics log",
+                     f"Device: {snap.get('device')}", f"Protocol: {snap.get('family_label')}",
+                     f"State: {snap.get('state')}", ""]
+            for e in self._c.log_entries():
+                stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
+                lines.append(f"{stamp}  {e['dir'].upper():5}  {e['hex']:<150}  {e['note']}".rstrip())
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return {"ok": True, "path": str(path)}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def clear_log(self):
+        self._c.clear_log()
+        return {"ok": True}
+
+    def set_dark_titlebar(self, dark):
+        """Match the native Windows title bar to the UI theme (best effort)."""
+        try:
+            import ctypes
+            hwnd = self._window.native.Handle.ToInt32()
+            value = ctypes.c_int(1 if dark else 0)
+            for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (new, old builds)
+                if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                        hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
+                    break
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}

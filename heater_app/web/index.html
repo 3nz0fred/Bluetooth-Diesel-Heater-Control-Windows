@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunster Heater</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2.5c.8 3.3 4.8 5.6 4.8 10.6a4.8 4.8 0 0 1-9.6 0c0-2.4 1.3-4 2.4-5 .3 1.6 1.1 2.6 2.3 3.1-.2-3.1-.9-5.8.1-8.7z"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.6 17.5a9 9 0 1 1 16.8 0"/><path d="M12 13.5l3.6-3.6"/><circle cx="12" cy="14" r="1.2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3.5 4v16.5H20"/><path d="M7 15.5l3.8-4.3 3.2 2.8 5-6.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6.5 5 13L17 12h4"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8.5"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></symbol>
+    <symbol id="i-bt" viewBox="0 0 24 24"><path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-estop" viewBox="0 0 24 24"><path d="M8.2 2.5h7.6l5.7 5.7v7.6l-5.7 5.7H8.2l-5.7-5.7V8.2z"/><path d="M12 7.5v5.5M12 16.4v.4"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2.5 5 13.5h6.5l-1 8 8.5-11h-6.5z"/></symbol>
+    <symbol id="i-fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.7"/><path d="M12 10.3C11 6.2 12.3 3 15 3c2.7 0 2.8 3.9-1.4 7.6"/><path d="M12 10.3C11 6.2 12.3 3 15 3c2.7 0 2.8 3.9-1.4 7.6" transform="rotate(120 12 12)"/><path d="M12 10.3C11 6.2 12.3 3 15 3c2.7 0 2.8 3.9-1.4 7.6" transform="rotate(240 12 12)"/></symbol>
+    <symbol id="i-burn" viewBox="0 0 24 24"><path d="M11 5.5c.6 2.7 3.9 4.6 3.9 8.7a3.9 3.9 0 0 1-7.8 0c0-2 1-3.3 2-4.1.2 1.3.9 2.1 1.9 2.5-.2-2.5-.8-4.7 0-7.1z"/><path d="M18.5 3v3.5M16.8 4.8h3.4M19.5 13v2.6M18.2 14.3h2.6M4.5 6v2.6M3.2 7.3h2.6"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 10.9a6 6 0 0 1-12 0C6 9.4 12 3 12 3z"/></symbol>
+    <symbol id="i-refill" viewBox="0 0 24 24"><path d="M12 3s6 6.4 6 10.9a6 6 0 0 1-12 0C6 9.4 12 3 12 3z"/><path d="M12 11v6M9 14h6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10"/><path d="M8 3c0 5 8 5.5 8 9s-8 4-8 9M16 3c0 5-8 5.5-8 9s8 4 8 9"/></symbol>
+    <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M10 14.3V5a2 2 0 1 1 4 0v9.3a4 4 0 1 1-4 0z"/><path d="M12 10.5v5.5"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 19.5v-4M10 19.5v-8M15 19.5v-11.5M20 19.5V4.5"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.6-1 1.2-1.7-.5-.9.2-2 1.2-2H17a4 4 0 0 0 4-4c0-5.6-4.2-10.3-9-10.3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></symbol>
+    <symbol id="i-waves" viewBox="0 0 24 24"><path d="M6 19c0-3 3-3.5 3-7s-3-4-3-7M12 19c0-3 3-3.5 3-7s-3-4-3-7M18 19c0-3 3-3.5 3-7s-3-4-3-7"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7.5" width="15.5" height="9" rx="1.5"/><path d="M21 11v2M8 10l-1.5 2.5h3L8 15"/></symbol>
+    <symbol id="i-mountain" viewBox="0 0 24 24"><path d="M2.5 19.5 9 8.5l4 6.5 2.8-4 5.7 8.5z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8-1A4.3 4.3 0 0 1 17 18.5z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 2.5v4M8.5 6.5h7v5.5L12 15.5 8.5 12z"/><path d="M12 15.5v2.2c0 1 .8 1.3 1.3 1.8s.5 1.3-.1 2"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div class="brand">
+      <svg class="brand-mark"><use href="#i-flame"/></svg>
+      <span class="brand-name">Sunster Heater</span>
+    </div>
+    <ul class="nav">
+      <li><button class="nav-item" data-view="dashboard" aria-current="page"><svg class="ico"><use href="#i-gauge"/></svg>Dashboard</button></li>
+      <li><button class="nav-item" data-view="history"><svg class="ico"><use href="#i-chart"/></svg>History</button></li>
+      <li><button class="nav-item" data-view="settings"><svg class="ico"><use href="#i-sliders"/></svg>Settings</button></li>
+      <li><button class="nav-item" data-view="diagnostics"><svg class="ico"><use href="#i-pulse"/></svg>Diagnostics</button></li>
+    </ul>
+
+    <button class="estop" id="estopBtn" hidden title="Cuts the fuel immediately and cancels every programme">
+      <svg class="ico"><use href="#i-estop"/></svg>
+      <span>Emergency stop</span>
+    </button>
+    <div class="link-panel" id="linkPanel">
+      <div class="link-row">
+        <span class="link-dot" id="linkDot"></span>
+        <span class="link-title" id="linkTitle">Not connected</span>
+      </div>
+      <div class="link-sub" id="linkSub">No heater selected</div>
+      <button class="btn btn-quiet btn-small" id="linkAction">Find heaters</button>
+    </div>
+    <button class="theme-toggle" id="themeToggle" aria-label="Switch colour theme">
+      <svg class="ico ico-sun"><use href="#i-sun"/></svg>
+      <svg class="ico ico-moon"><use href="#i-moon"/></svg>
+      <span id="themeLabel">Dark</span>
+    </button>
+  </nav>
+
+  <main class="stage">
+    <div class="fault" id="fault" hidden>
+      <svg class="ico"><use href="#i-alert"/></svg>
+      <div>
+        <strong id="faultText">Fault</strong>
+        <span id="faultHint">Stop the heater, fix the cause, then start it again.</span>
+      </div>
+    </div>
+
+    <p class="stale-note" id="staleNote" hidden></p>
+
+    <!-- DASHBOARD ----------------------------------------------------- -->
+    <section class="view" id="view-dashboard" aria-label="Dashboard">
+      <div class="connect" id="connectPane">
+        <div class="connect-intro">
+          <svg class="connect-mark"><use href="#i-bt"/></svg>
+          <h1 id="connectTitle">No heater connected</h1>
+          <p id="connectText">Close the phone app first. The heater only talks to one device at a time. Then find it here.</p>
+          <div class="connect-actions">
+            <button class="btn btn-primary" id="scanBtn">Find heaters</button>
+            <button class="btn btn-quiet" id="demoBtn">Try the demo heater</button>
+          </div>
+        </div>
+        <div class="devices" id="devicesBox" hidden>
+          <div class="devices-head">
+            <h2>Nearby Bluetooth devices</h2>
+            <span class="spinner" id="scanSpin" hidden></span>
+          </div>
+          <ul class="device-list" id="deviceList"></ul>
+        </div>
+      </div>
+
+      <div class="panel" id="panel" hidden>
+        <div class="cockpit">
+          <div class="dial-wrap">
+            <svg class="dial" id="dial" viewBox="0 0 400 400" role="img" aria-label="Room temperature dial">
+              <defs>
+                <radialGradient id="emberGrad" cx="50%" cy="54%" r="50%">
+                  <stop offset="0%" stop-color="var(--ember)" stop-opacity=".55"/>
+                  <stop offset="55%" stop-color="var(--amber)" stop-opacity=".16"/>
+                  <stop offset="100%" stop-color="var(--amber)" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <circle class="ember" id="ember" cx="200" cy="205" r="190" fill="url(#emberGrad)"/>
+              <g id="ticks"></g>
+              <g id="targetMark" class="target-mark" tabindex="-1">
+                <circle class="target-hit" r="22"/>
+                <path class="target-notch" d="M0,-11 L8,4 L-8,4 Z"/>
+              </g>
+              <text class="dial-scale" id="scaleMin" x="96" y="336">8°</text>
+              <text class="dial-scale" id="scaleMax" x="304" y="336" text-anchor="end">36°</text>
+            </svg>
+            <div class="dial-center">
+              <div class="dial-anim" id="dialAnim" aria-hidden="true">
+                <svg class="anim-flame" viewBox="0 0 40 48"><defs><linearGradient id="flameGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--hot)"/><stop offset=".55" stop-color="var(--ember)"/><stop offset="1" stop-color="var(--amber)"/></linearGradient></defs>
+                  <path class="fl-outer" fill="url(#flameGrad)" d="M20 2c2 7.5 12 12.5 12 24.5a12 12 0 0 1-24 0C8 20.5 11.5 16.5 14 14c.6 3.8 2.6 6.3 5.5 7.4-.5-7.5-2-13 .5-19.4z"/>
+                  <path class="fl-inner" d="M20 22c1 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-3 1.8-5 3.2-6 .2 1.5 1 2.5 2.2 3-.3-3 .3-5.5.1-8z"/>
+                </svg>
+                <svg class="ico anim-fan"><use href="#i-fan"/></svg>
+                <svg class="ico anim-plug"><use href="#i-plug"/></svg>
+              </div>
+              <div class="room"><span id="roomTemp">--</span><span class="room-unit" id="roomUnit">°C</span></div>
+              <div class="room-label">Room temperature</div>
+              <div class="dial-sub" id="dialSub">&nbsp;</div>
+            </div>
+          </div>
+
+          <div class="controls">
+            <button class="power" id="powerBtn" aria-pressed="false">
+              <svg class="ico"><use href="#i-power"/></svg>
+              <span id="powerLabel">Start heater</span>
+            </button>
+            <p class="status-line" id="statusLine">Standby</p>
+
+            <div class="quick" id="quick">
+              <button class="qbtn qbtn-turbo" id="turboBtn">
+                <svg class="ico"><use href="#i-bolt"/></svg>
+                <span class="q-title">Turbo</span><span class="q-sub" id="turboSub">Full power</span>
+              </button>
+              <button class="qbtn qbtn-burn" id="burnBtn">
+                <svg class="ico"><use href="#i-burn"/></svg>
+                <span class="q-title">Burn off soot</span><span class="q-sub" id="burnSub">10 min</span>
+              </button>
+            </div>
+
+            <div class="field">
+              <span class="field-label" id="modeLabel">How it heats</span>
+              <div class="segmented" id="modeSeg" role="radiogroup" aria-labelledby="modeLabel"></div>
+              <p class="field-help" id="modeHelp"></p>
+            </div>
+
+            <div class="field" id="targetField">
+              <span class="field-label">Target temperature</span>
+              <div class="stepper stepper-big">
+                <button class="step" id="tMinus" aria-label="Lower target"><svg class="ico"><use href="#i-minus"/></svg></button>
+                <output class="step-value" id="targetVal">--</output>
+                <button class="step" id="tPlus" aria-label="Raise target"><svg class="ico"><use href="#i-plus"/></svg></button>
+              </div>
+              <span class="pending" id="targetPending" hidden></span>
+            </div>
+
+            <div class="field" id="levelField">
+              <span class="field-label">Heat output</span>
+              <div class="levels" id="levels" role="radiogroup" aria-label="Heat output level"></div>
+              <div class="level-foot"><span>Gentle</span><span id="levelVal">Level --</span><span>Full</span></div>
+              <span class="pending" id="levelPending" hidden></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="program" id="programCard" hidden>
+          <svg class="ring" viewBox="0 0 52 52" aria-hidden="true">
+            <circle class="ring-track" cx="26" cy="26" r="22"/>
+            <circle class="ring-fill" id="ringFill" cx="26" cy="26" r="22"/>
+          </svg>
+          <svg class="ico program-ico" id="programIco"><use href="#i-bolt"/></svg>
+          <div class="program-text">
+            <strong id="programTitle">Turbo</strong>
+            <span id="programSub"></span>
+            <ol class="seq" id="programSeq" hidden>
+              <li data-step="burn">Burn-off</li><li data-step="fuel">Fuel off</li>
+              <li data-step="cool">Fan cool-down</li><li data-step="done">Standby</li>
+            </ol>
+          </div>
+          <div class="program-actions">
+            <button class="btn btn-quiet btn-small" id="programCancel">Cancel</button>
+          </div>
+        </div>
+
+        <ol class="phases" id="phases" aria-label="Heater phase">
+          <li data-phase="standby"><span class="ph-n">1</span>Standby</li>
+          <li data-phase="self_test"><span class="ph-n">2</span>Self-test</li>
+          <li data-phase="ignition"><span class="ph-n">3</span>Ignition</li>
+          <li data-phase="running"><span class="ph-n">4</span>Heating</li>
+          <li data-phase="cooldown"><span class="ph-n">5</span>Cool-down</li>
+        </ol>
+
+        <div class="readings" id="readings"></div>
+
+        <div class="mini">
+          <div class="mini-head">
+            <h2>Last 15 minutes</h2>
+            <div class="legend" id="miniLegend"></div>
+          </div>
+          <canvas id="miniChart" class="chart chart-mini"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY -------------------------------------------------------- -->
+    <section class="view" id="view-history" hidden aria-label="History">
+      <header class="view-head">
+        <h1>History</h1>
+        <div class="segmented segmented-small" id="rangeSeg">
+          <button data-range="5">5 min</button>
+          <button data-range="15" aria-checked="true">15 min</button>
+          <button data-range="60">1 hour</button>
+        </div>
+      </header>
+      <div class="series legend" id="seriesToggles"></div>
+      <div class="chart-box">
+        <canvas id="bigChart" class="chart chart-big"></canvas>
+        <div class="chart-tip" id="chartTip" hidden></div>
+      </div>
+      <p class="muted small">History is kept while the app is open, up to one hour.</p>
+    </section>
+
+    <!-- SETTINGS ------------------------------------------------------- -->
+    <section class="view" id="view-settings" hidden aria-label="Settings">
+      <header class="view-head"><h1>Settings</h1></header>
+      <div class="settings-grid">
+        <div class="sheet">
+          <h2>Heater</h2>
+          <p class="muted small" id="heaterSettingsNote">Connect to a heater to change its settings.</p>
+          <div id="heaterSettings"></div>
+        </div>
+        <div class="sheet">
+          <h2>This app</h2>
+          <div class="row">
+            <div class="row-text"><span class="row-label">Theme</span></div>
+            <div class="segmented segmented-small" id="themeSeg">
+              <button data-theme-choice="system">System</button>
+              <button data-theme-choice="dark">Dark</button>
+              <button data-theme-choice="light">Light</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text"><span class="row-label">Style</span>
+              <span class="row-help">Simple keeps colour for heat only. Colourful adds vivid backgrounds and coloured icons.</span></div>
+            <div class="segmented segmented-small" id="styleSeg">
+              <button data-style-choice="simple">Simple</button>
+              <button data-style-choice="colourful"><svg class="ico"><use href="#i-palette"/></svg>Colourful</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater<span class="tag-exp">Experimental</span></label>
+              <span class="row-help">Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgFan"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgAuto">Reconnect on launch</label>
+              <span class="row-help">Connects to the last heater when the app opens.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgAuto"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgPin">Heater PIN</label>
+              <span class="row-help">Used by AirHeaterBLE and Sunster heaters. Factory PIN is 1234.</span></div>
+            <input class="input" id="cfgPin" inputmode="numeric" maxlength="4">
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNeo">Sunster Neo password</label>
+              <span class="row-help">Only for Neo (DZ06) heaters. Factory value is 100000000.</span></div>
+            <input class="input" id="cfgNeo" inputmode="numeric">
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgPoll">Refresh every</label>
+              <span class="row-help">How often the app asks the heater for new readings.</span></div>
+            <select class="input" id="cfgPoll">
+              <option value="0.5">0.5 s</option><option value="1">1 s</option>
+              <option value="2">2 s</option><option value="5">5 s</option>
+            </select>
+          </div>
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgMac">Heater Bluetooth address</label>
+                <span class="row-help">Sunster V2.1 heaters encrypt with their address. Set it here if Windows reports a different one, e.g. DC:32:62:35:28:D3.</span></div>
+              <input class="input" id="cfgMac" placeholder="Automatic">
+            </div>
+          </details>
+          <p class="muted small about" id="about"></p>
+        </div>
+
+        <div class="sheet">
+          <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
+          <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
+          <div class="row">
+            <div class="row-text"><span class="row-label">Burn-off length</span></div>
+            <div class="stepper stepper-sm">
+              <button class="step" id="boMinus" aria-label="Shorter burn-off"><svg class="ico"><use href="#i-minus"/></svg></button>
+              <output class="step-value" id="boMinutes">10</output>
+              <button class="step" id="boPlus" aria-label="Longer burn-off"><svg class="ico"><use href="#i-plus"/></svg></button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgBoStart">Burn off after each start</label>
+              <span class="row-help">Once the heater is fully lit, full power for the set time, then back to your setting.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgBoStart"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgBoStop">Burn off before each stop</label>
+              <span class="row-help">Stop runs full power for the set time first, then shuts down. "Stop now" skips it.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgBoStop"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgTurbo">Turbo runs for</label>
+              <span class="row-help">Then the heater goes back to your previous setting.</span></div>
+            <select class="input" id="cfgTurbo">
+              <option value="15">15 min</option><option value="30">30 min</option>
+              <option value="60">1 hour</option><option value="0">Until changed</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <h2><svg class="ico h-ico"><use href="#i-drop"/></svg>Fuel and run time</h2>
+          <p class="muted small" id="usageNote">Connect to a heater to track its fuel and run time.</p>
+          <div id="usageRows">
+            <div class="row">
+              <div class="row-text"><span class="row-label">Fuel left (estimate)</span>
+                <span class="row-help" id="fuelHelp">Counted from heat output while the app is connected.</span></div>
+              <div class="fuel-big" id="fuelBig"></div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="refillLitres">I've refilled the tank</label>
+                <span class="row-help">Enter the litres you added to calibrate the estimate (optional).</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="refillLitres" inputmode="decimal" placeholder="Litres">
+                <button class="btn btn-quiet btn-small" id="refillBtn"><svg class="ico"><use href="#i-refill"/></svg>Refilled</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="tankLitres">Tank size (litres)</label></div>
+              <input class="input input-sm" id="tankLitres" inputmode="decimal">
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>
+                <span class="row-help">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="lphMin" inputmode="decimal" aria-label="Litres per hour at level 1">
+                <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgLow">Low fuel warning at</label></div>
+              <select class="input input-sm" id="cfgLow">
+                <option value="10">10 %</option><option value="15">15 %</option>
+                <option value="20">20 %</option><option value="25">25 %</option>
+              </select>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Total heating time</span>
+                <span class="row-help" id="totalRun">--</span></div>
+              <button class="btn btn-quiet btn-small" id="resetRun">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DIAGNOSTICS ---------------------------------------------------- -->
+    <section class="view" id="view-diagnostics" hidden aria-label="Diagnostics">
+      <header class="view-head">
+        <h1>Diagnostics</h1>
+        <div class="head-actions">
+          <label class="check"><input type="checkbox" id="showPolls" checked> Include status polling</label>
+          <button class="btn btn-quiet btn-small" id="exportLog"><svg class="ico"><use href="#i-download"/></svg>Export log</button>
+          <button class="btn btn-quiet btn-small" id="clearLog">Clear</button>
+        </div>
+      </header>
+      <dl class="facts" id="facts"></dl>
+      <div class="log" id="logBox">
+        <table class="log-table">
+          <thead><tr><th>Time</th><th>Direction</th><th>Bytes</th><th>Note</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+import os
+
+import pytest
+
+from heater_app.protocols.cbff import CBFFProtocol, build_feaa, crypt, normalize_mac
+
+H = bytes.fromhex
+MAC = "DC32623528D3"
+CAPTURED = H("feaa00002f00800001000100000000000000130001e40c7f00000000006e010000000000"
+             "ffff0a020201000094816d")
+
+
+def _fix_checksum(f: bytearray) -> bytes:
+    f[-1] = sum(f[:-1]) & 0xFF
+    return bytes(f)
+
+
+def test_normalize_mac():
+    assert normalize_mac("dc:32:62:35:28:d3") == MAC
+    assert normalize_mac("DC-32-62-35-28-D3") == MAC
+
+
+def test_crypt_vectors():
+    assert crypt(H("feaa000009000000b1"), MAC) == H("ca884041485d4151c2")
+    assert crypt(H("feaa00000d000101010affffc0"), MAC) == H("ca8840414c5d405072008ffcbd")
+    assert crypt(crypt(CAPTURED, MAC), MAC) == CAPTURED
+
+
+def test_status_request_encrypted_with_mac():
+    assert CBFFProtocol(mac="dc:32:62:35:28:d3").status_request() == H("ca884041485d4151c2")
+
+
+def test_handshake_and_power_frames():
+    p = CBFFProtocol(pin=1234)
+    assert p.handshake() == [H("feaa00000b000600220ce7")]
+    p.state.mode, p.state.set_temp, p.state.power_on = "temperature", 26, True
+    assert p.cmd_power(False) == [H("feaa00000d000100021affffd0")]
+    p.state.power_on = False
+    assert p.cmd_power(True) == [H("feaa00000d000101021affffd1")]
+
+
+def test_set_level_encrypted_vector():
+    p = CBFFProtocol(mac=MAC)
+    p.state.power_on, p.state.mode = True, "level"
+    assert p.cmd_level(10) == [H("ca8840414c5d405072008ffcbd")]
+
+
+def test_set_level_while_off_keeps_heater_off():
+    p = CBFFProtocol()
+    p.state.power_on = False
+    frame = p.cmd_level(4)[0]
+    assert frame[6:8] == b"\x01\x00"
+    assert frame[8:10] == b"\x01\x04"
+
+
+def test_parse_captured_status():
+    p = CBFFProtocol()
+    assert p.parse(CAPTURED) is True
+    s = p.state
+    assert s.cabin_temp == 19
+    assert s.altitude == 330
+    assert s.altitude_unit == "ft"
+    assert s.voltage == pytest.approx(12.7)
+    assert s.power_on is False
+    assert s.temp_unit == "C"
+    assert s.settings["backlight"] == 10
+    assert s.settings["startup_temp_diff"] == 2
+    assert s.settings["shutdown_temp_diff"] == 2
+    assert "tank_volume" not in s.settings  # reported as 255 = unsupported
+    assert s.remaining_min is None
+    assert s.error_code == 0 and s.error_text == ""
+
+
+def test_parse_encrypted_status_switches_to_encrypted_tx():
+    p = CBFFProtocol(mac=MAC)
+    p.encrypt = False
+    assert p.parse(crypt(CAPTURED, MAC)) is True
+    assert p.encrypt is True
+    assert p.state.cabin_temp == 19
+
+
+def test_settings_write_keeps_unsupported_fields():
+    p = CBFFProtocol()
+    p.parse(CAPTURED)
+    frame = p.cmd_setting("language", 2)[0]
+    assert frame[6:8] == b"\x03\x01"
+    payload = frame[8:21]
+    assert len(payload) == 13
+    assert payload[5] == 2       # language changed
+    assert payload[6] == 255     # tank untouched (unsupported)
+    assert payload[8] == 10      # backlight preserved
+    assert payload[3] & 0x80     # clock carries the 0x8000 flag
+    assert frame[-1] == sum(frame[:-1]) & 0xFF
+
+
+def test_clock_sync_refused_before_any_status():
+    # the settings write is read-modify-write; without a status it would zero pump type etc.
+    with pytest.raises(ValueError):
+        CBFFProtocol().cmd_setting("sync_clock", 0)
+
+
+def test_unsupported_setting_raises():
+    p = CBFFProtocol()
+    p.parse(CAPTURED)
+    with pytest.raises(ValueError):
+        p.cmd_setting("tank_volume", 3)
+
+
+def test_capabilities_hide_unsupported_settings():
+    p = CBFFProtocol()
+    p.parse(CAPTURED)
+    keys = {s["key"] for s in p.capabilities().to_dict()["settings"]}
+    assert "backlight" in keys and "language" in keys
+    assert "tank_volume" not in keys
+
+
+def test_locked_beacon_queues_handshake():
+    p = CBFFProtocol(pin=1234)
+    assert p.parse(H("aa77") + bytes(8)) is False
+    assert p.take_pending() == [H("feaa00000b000600220ce7")]
+    assert p.take_pending() == []
+
+
+def test_locked_beacons_do_not_flood_handshakes():
+    p = CBFFProtocol(pin=1234)
+    beacon = H("aa77") + bytes(8)
+    sent = []
+    for _ in range(5):
+        p.parse(beacon)
+        sent += p.take_pending()
+    assert len(sent) == 1                       # rate limited, not one per beacon
+    assert "PIN" in (p.problem or "")           # gives up and explains after repeated refusals
+    p.parse(CAPTURED)
+    assert p.problem is None                    # a real status clears it
+
+
+def test_rejected_pin_reply_sets_problem():
+    reply = bytearray(H("feaa00000b0086000000"))
+    reply.append(sum(reply) & 0xFF)
+    p = CBFFProtocol()
+    p.parse(bytes(reply))
+    assert p.authenticated is False and "PIN" in p.problem
+
+
+@pytest.mark.parametrize("family,raw,expected", [
+    (129, 2, "Out of fuel"),
+    (128, 8, "Out of fuel"),
+    (130, 14, "Flame-out"),
+    (130, 33, "Combustion sensor open"),
+])
+def test_fault_families(family, raw, expected):
+    f = bytearray(CAPTURED)
+    f[15], f[16] = raw, family
+    p = CBFFProtocol()
+    assert p.parse(_fix_checksum(f)) is True
+    assert p.state.error_text == expected
+
+
+def test_fault_code_in_byte16_when_no_family():
+    f = bytearray(CAPTURED)
+    f[15], f[16] = 0, 7
+    p = CBFFProtocol()
+    p.parse(_fix_checksum(f))
+    assert p.state.error_code == 7
+    assert p.state.error_text == "Fan fault"
+
+
+def test_parse_garbage_returns_false():
+    p = CBFFProtocol(mac=MAC)
+    bad_checksum = bytearray(CAPTURED)
+    bad_checksum[-1] ^= 0xFF
+    for junk in (b"", b"\x00" * 9, os.urandom(47), bytes(bad_checksum)):
+        assert p.parse(junk) is False
+
+
+def test_cooldown_and_shutdown_steps_are_not_heating():
+    for step, phase in ((4, "cooldown"), (5, "shutting_down")):
+        f = bytearray(CAPTURED)
+        f[10], f[14] = 2, step                     # run state still 'on', step says cooling
+        p = CBFFProtocol()
+        p.parse(_fix_checksum(f))
+        assert p.state.phase == phase and p.state.power_on is False
+
+
+def test_setpoint_frames_after_a_stop_never_say_power_on():
+    f = bytearray(CAPTURED)
+    f[10], f[11], f[12] = 2, 1, 5                   # running, level 5
+    p = CBFFProtocol()
+    p.parse(_fix_checksum(f))
+    assert p.cmd_power(False)[0][6:8] == b"\x01\x00"
+    assert p.cmd_level(4)[0][6:8] == b"\x01\x00"     # state still says 'on' until the next status
+    assert p.cmd_power(True)[0][6:8] == b"\x01\x01"
+    assert p.cmd_level(4)[0][6:8] == b"\x01\x01"

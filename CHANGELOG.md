@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
+uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
+revision it was built from (Settings → About, and the .exe's file properties).
+
+## [2.0.0] - 2026-11-19
+
+### Added
+- **Emergency stop**: always visible while connected. Cuts the fuel at once, cancels every
+  programme and queued command, and re-sends stop until the heater confirms. It watches for
+  8 s for a start that was already on its way, and is armed while the link is down so it goes
+  out the moment the heater reconnects.
+- **Turbo**: full power (level 10) for 15, 30 or 60 minutes, or until changed, then back to
+  your previous setting.
+- **Burn off soot**: full power for 1–30 minutes (default 10), now or automatically after
+  each start and/or before each stop.
+- **Shutdown sequence**: Stop runs burn-off (if enabled), fuel off, fan cool-down with
+  approximate progress, then standby. "Stop now", or pressing Stop again, skips the burn-off.
+- **Heating time, total hours, fuel left and time left** (estimates), with refill
+  self-calibration and a low-fuel warning.
+- **Fan-only mode** for AirHeaterBLE AA66 heaters, as an experimental opt-in.
+- Icons on every control, dial animations (flame, glow plug, fan), countdown rings, and a
+  **Simple / Colourful** style option.
+- Windows sleep handling: programmes finish before the PC suspends.
+- Version, revision and build date in Settings → About and in the .exe file properties.
+- Licensed under the GNU Affero General Public License v3.0.
+
+### Changed
+- Programmes always put your setting back **before** stopping, never after. On Sunster V2.1
+  heaters any level frame also means "power on".
+- Every frame in a command batch is built from the state the earlier frames leave behind, so
+  a start from off really starts at level 10 on every heater family.
+- Programme endings (stop or restore) are re-sent until the heater confirms, and are shown as
+  failed if it never does.
+- Sunster V2.1: run steps 4/5 are recognised as cooling down / shutting down, and setpoint
+  frames in the 10 s after a stop always say "off".
+- Refill calibration needs at least 1 L used, is capped at the tank size, and moves the
+  estimate by at most 25 % per refill.
+
+### Fixed
+- An emergency stop pressed while another command was being sent could be cancelled out.
+- Stop during turbo could leave the heater set to level 10 for its next start.
+- "Burn off after each start" fired when the app connected to a heater already running, or
+  after an emergency stop.
+- Changing the PIN, or a failed reconnect, abandoned a running programme.
+- Sleeping or closing with the link down lost a running programme.
+- Settings or fuel files containing `Infinity`/`NaN` crashed or broke the app.
+
+## [1.1.0] - 2026-11-18
+
+### Fixed
+- A double-clicked Stop could restart the heater (start/stop latch, button disabled while
+  pending).
+- Commands could be built from stale state after a reconnect (fresh-status gate).
+- Sunster Neo commands could carry altitude 0; clock sync on Sunster V2.1 before any status
+  could write zeros.
+- A double-clicked device or Cancel while connecting could leave the heater's single
+  Bluetooth link held (single-flight connect).
+- A command reported as failed could still be sent later (cancelled on timeout).
+- A target sent just after a mode change could be read as a level (AirHeaterBLE).
+- Stop showed a false "didn't confirm" during cool-down.
+- A slow cold start could leave the window without its backend.
+- The development server accepted cross-site requests.
+- HeaterCC fan-only, unknown Neo faults, clearer connect errors, failed probes, settings-file
+  validation, setting range checks, PIN change reconnects, °F targets, stale-reading warning,
+  and the timer warning.
+
+## [1.0.0] - 2026-11-18
+
+### Added
+- First release: Windows app (single .exe) for Sunster and compatible diesel heaters over
+  Bluetooth LE.
+- Protocol auto-detection: AirHeaterBLE AA55/AA66 (plain and encrypted), Sunster V2.1
+  (CBFF), Sunster Neo (DZ06) and HeaterCC (ABBA).
+- Dashboard with a room-temperature dial, start/stop, thermostat or fixed level, run phase,
+  readings and plain-language faults; History charts; Settings; Diagnostics log with export.
+- Demo heater that runs through the same protocol code.
+- Dark and light themes.
+
+Versions 1.0.0 and 1.1.0 were built before this repository existed, so they have no tags.
+
+[2.0.0]: https://github.com/3nz0fred/Diesel-Heater-BL-App/releases/tag/v2.0.0

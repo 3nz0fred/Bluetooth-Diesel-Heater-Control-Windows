@@ -1,0 +1,116 @@
+import json
+import time
+
+from heater_app import config
+from heater_app.api import Api
+from heater_app.controller import HeaterController
+from heater_app.simulator import SimTransport
+
+
+def wait_for(pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_config_roundtrip(tmp_path):
+    path = tmp_path / "settings.json"
+    cfg = config.load(path)
+    assert cfg["pin"] == 1234 and cfg["theme"] == "system"
+    cfg["pin"] = 4321
+    config.save(cfg, path)
+    assert config.load(path)["pin"] == 4321
+
+
+def test_corrupt_config_falls_back_to_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert config.load(path) == config.DEFAULTS
+
+
+def test_api_roundtrip_demo(tmp_path):
+    saved = []
+    cfg = dict(config.DEFAULTS, poll_interval_s=0.05)
+    ctrl = HeaterController(cfg, transport_factory=lambda a: SimTransport(time_scale=30))
+    api = Api(ctrl, cfg, save=saved.append, export_dir=tmp_path)
+    try:
+        api.start_demo()
+        assert wait_for(lambda: api.get_snapshot(0)["state"] is not None)
+        snap = api.get_snapshot(0)
+        json.dumps(snap)  # must be JSON-serialisable for the JS bridge
+        assert api.power(True)["ok"] is True
+
+        out = api.set_config({"pin": "4321", "theme": "dark", "bogus": 1, "poll_interval_s": "0.01"})
+        assert out["pin"] == 4321 and out["theme"] == "dark"
+        assert "bogus" not in out
+        assert out["poll_interval_s"] == 0.25          # clamped to a sane minimum
+        assert saved and saved[-1]["pin"] == 4321
+
+        res = api.export_log()
+        assert res["ok"] is True
+        text = open(res["path"], encoding="utf-8").read()
+        assert "status request" in text
+    finally:
+        ctrl.shutdown()
+
+
+def test_load_coerces_hand_edited_values(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"poll_interval_s": "abc", "pin": "12x", "theme": 5, "auto_connect": "yes"}',
+                    encoding="utf-8")
+    cfg = config.load(path)
+    assert cfg["poll_interval_s"] == 1.0 and cfg["pin"] == 1234 and cfg["theme"] == "system"
+    path.write_text('{"poll_interval_s": "2", "pin": "0042"}', encoding="utf-8")
+    cfg = config.load(path)
+    assert cfg["poll_interval_s"] == 2.0 and cfg["pin"] == 42
+
+
+def test_changing_pin_while_connected_reconnects(tmp_path):
+    from heater_app.simulator import SimHeater
+    heater_pin = [1234]
+    cfg = dict(config.DEFAULTS, poll_interval_s=0.05)
+    ctrl = HeaterController(cfg, transport_factory=lambda a: SimTransport(
+        time_scale=30, heater=SimHeater(pin=heater_pin[0])))
+    api = Api(ctrl, cfg, save=lambda c: None, export_dir=tmp_path)
+    try:
+        api.start_demo()
+        assert wait_for(lambda: api.get_snapshot(0)["fresh"])
+        heater_pin[0] = 4321                     # the heater's PIN was changed on its own panel
+        out = api.set_config({"pin": "4321"})
+        assert "reconnect" in out.get("notice", "").lower()
+        assert "notice" not in api.get_config()
+        assert wait_for(lambda: api.get_snapshot(0)["fresh"])          # back up with the new PIN
+    finally:
+        ctrl.shutdown()
+
+
+def test_programme_and_style_settings_are_validated():
+    cfg = dict(config.DEFAULTS)
+    api = Api(None, cfg, save=lambda c: None)
+    out = api.set_config({"style": "colourful", "burn_off_minutes": "45", "turbo_minutes": "0",
+                          "burn_off_on_stop": True, "low_fuel_pct": 2, "fan_only_opt_in": "yes"})
+    assert out["style"] == "colourful"
+    assert out["burn_off_minutes"] == 30            # clamped to 1-30
+    assert out["turbo_minutes"] == 0                # 0 = until changed
+    assert out["burn_off_on_stop"] is True
+    assert out["low_fuel_pct"] == 5                 # clamped to 5-50
+    assert out["fan_only_opt_in"] is False          # only real booleans
+    assert api.set_config({"style": "neon"})["style"] == "colourful"
+
+
+def test_infinity_in_settings_file_does_not_crash(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"poll_interval_s": Infinity, "burn_off_minutes": -Infinity, "low_fuel_pct": NaN}',
+                    encoding="utf-8")
+    cfg = config.load(path)
+    assert cfg["poll_interval_s"] == 1.0 and cfg["burn_off_minutes"] == 10 and cfg["low_fuel_pct"] == 15
+
+
+def test_set_config_rejects_bad_values():
+    cfg = dict(config.DEFAULTS)
+    api = Api(None, cfg, save=lambda c: None)
+    out = api.set_config({"pin": "abc", "theme": "purple"})
+    assert out["pin"] == 1234 and out["theme"] == "system"
