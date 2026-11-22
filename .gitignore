@@ -12,3 +12,6 @@ heater_app/_build.py
 build_version_info.txt
 .claude/
 
+
+# Android app: its own repo, 3nz0fred/Diesel-Heater-BL-App-Android
+android/
