@@ -40,10 +40,14 @@ if (-not $SkipTests) {
     Write-Step 'Skipping tests (-SkipTests)'
 }
 
-# c. icon
-Write-Step 'Generating icon'
-& $py (Join-Path $PSScriptRoot 'tools\make_icon.py')
-if ($LASTEXITCODE -ne 0) { Fail 'ERROR: icon generation failed.' }
+# c. icon (assets\icon.ico is the shared Sunster Heater logo; only draw a fallback if it's missing)
+if (Test-Path (Join-Path $PSScriptRoot 'assets\icon.ico')) {
+    Write-Step 'Using assets\icon.ico'
+} else {
+    Write-Step 'Generating icon'
+    & $py (Join-Path $PSScriptRoot 'tools\make_icon.py')
+    if ($LASTEXITCODE -ne 0) { Fail 'ERROR: icon generation failed.' }
+}
 
 # d. clean
 Write-Step 'Cleaning old build output'
