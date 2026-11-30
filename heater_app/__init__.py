@@ -7,7 +7,7 @@ Copyright (C) 2026 3nz0fred
 SPDX-License-Identifier: AGPL-3.0-only
 """
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 APP_NAME = "Bluetooth Diesel Heater Control"
 LICENSE = "AGPL-3.0-only"
 

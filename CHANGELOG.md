@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.1.0] - 2026-11-30
+
+### Changed
+- Renamed to **Bluetooth Diesel Heater Control**: an independent, unofficial app with no ties to
+  any heater maker (disclaimer in the README). The program is now
+  `BluetoothDieselHeaterControl.exe`, and the repository is renamed to match.
+- Settings move to `%APPDATA%\BluetoothDieselHeaterControl`; your old settings are copied over
+  automatically the first time you run this version.
+- Exports go to `Documents\Bluetooth Diesel Heater Control`.
+- New flame icon, shared with the Android app.
+
 ## [2.0.0] - 2026-11-19
 
 ### Added
@@ -81,4 +92,5 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 Versions 1.0.0 and 1.1.0 were built before this repository existed, so they have no tags.
 
+[2.1.0]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.1.0
 [2.0.0]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.0.0
