@@ -1,8 +1,8 @@
-# Sunster Heater Control — Windows app design (approved 2026-11-18)
+# Bluetooth Diesel Heater Control — Windows app design (approved 2026-11-18)
 
 ## Intent
-Control and monitor a Sunster 8 kW all-in-one diesel heater from a Windows PC over
-Bluetooth LE, as a single `SunsterHeater.exe`. Modern, tidy UI with dark and light
+Control and monitor an 8 kW all-in-one diesel heater from a Windows PC over
+Bluetooth LE, as a single `BluetoothDieselHeaterControl.exe`. Modern, tidy UI with dark and light
 themes, real-time temperature monitoring and a power toggle, exposing every feature,
 mode, setting and reading the heater provides over BLE.
 
@@ -65,11 +65,11 @@ heater_app/
   simulator.py Fake transport implementing heater thermals; speaks AA55-encrypted
   controller.py Owns transport+protocol, history ring buffer, frame log, command queue
   api.py       JS bridge (pywebview js_api); dev HTTP bridge for browser preview
-  config.py    %APPDATA%\SunsterHeater\settings.json
+  config.py    %APPDATA%\BluetoothDieselHeaterControl\settings.json
   web/         index.html, styles.css, app.js (no external CDN; works offline)
 main.py        entry point; --dev-server serves the UI over HTTP for previews
 tests/         pytest vectors from the research
-build.ps1      venv + PyInstaller one-file build → dist\SunsterHeater.exe
+build.ps1      venv + PyInstaller one-file build → dist\BluetoothDieselHeaterControl.exe
 ```
 UI → Python: `api.call(...)`. Python → UI: UI polls `get_snapshot(since_seq)` ~4×/s.
 

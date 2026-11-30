@@ -155,7 +155,7 @@ class HeaterController:
         return {"ok": True}
 
     def start_demo(self) -> dict:
-        self._submit(self._begin_connect("DEMO", "Sunster 8 kW (demo)", demo=True))
+        self._submit(self._begin_connect("DEMO", "Demo heater 8 kW", demo=True))
         return {"ok": True}
 
     def disconnect(self) -> dict:

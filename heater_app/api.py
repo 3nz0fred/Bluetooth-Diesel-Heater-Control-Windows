@@ -22,7 +22,7 @@ class Api:
         self._c = controller
         self._cfg = cfg
         self._save = save
-        self._export_dir = Path(export_dir) if export_dir else Path.home() / "Documents" / "Sunster Heater"
+        self._export_dir = Path(export_dir) if export_dir else Path.home() / "Documents" / "Bluetooth Diesel Heater Control"
         self._window = None  # set by main for title-bar theming
 
     # -- heater -------------------------------------------------------------

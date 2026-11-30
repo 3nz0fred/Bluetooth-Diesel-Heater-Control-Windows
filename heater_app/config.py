@@ -1,11 +1,15 @@
-"""User settings, stored as JSON in %APPDATA%\\SunsterHeater\\settings.json."""
+"""User settings, stored as JSON in %APPDATA%\\BluetoothDieselHeaterControl\\settings.json."""
 from __future__ import annotations
 
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
+
+APP_DIR_NAME = "BluetoothDieselHeaterControl"
+LEGACY_APP_DIR_NAME = "SunsterHeater"  # settings folder used by versions 2.0.0 and earlier
 
 DEFAULTS = {
     "theme": "system",            # system | dark | light
@@ -66,12 +70,35 @@ def coerce(key: str, value, current):
     return current
 
 
+def _appdata() -> Path:
+    return Path(os.environ.get("APPDATA") or str(Path.home()))
+
+
 def config_path() -> Path:
-    base = os.environ.get("APPDATA") or str(Path.home())
-    return Path(base) / "SunsterHeater" / "settings.json"
+    return _appdata() / APP_DIR_NAME / "settings.json"
+
+
+def migrate_legacy_settings(appdata: Optional[Path] = None) -> bool:
+    """Copy settings from the old SunsterHeater folder if the new one has none yet.
+
+    The old file is left in place. Returns True when a copy was made.
+    """
+    base = Path(appdata) if appdata else _appdata()
+    new = base / APP_DIR_NAME / "settings.json"
+    old = base / LEGACY_APP_DIR_NAME / "settings.json"
+    if new.exists() or not old.is_file():
+        return False
+    try:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(old, new)
+    except OSError:
+        return False
+    return True
 
 
 def load(path: Optional[Path] = None) -> dict:
+    if path is None:
+        migrate_legacy_settings()
     path = Path(path) if path else config_path()
     cfg = dict(DEFAULTS)
     try:

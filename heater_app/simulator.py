@@ -171,7 +171,7 @@ class SimTransport:
         self._ticker: Optional[asyncio.Task] = None
 
     async def scan(self, timeout: float = 0.0) -> List[dict]:
-        return [{"address": "DEMO", "name": "Sunster 8 kW (demo)", "rssi": -42, "heater_hint": True}]
+        return [{"address": "DEMO", "name": "Demo heater 8 kW", "rssi": -42, "heater_hint": True}]
 
     async def connect(self, address, on_frame, on_disconnect) -> Dict[str, Set[str]]:
         self._on_frame = on_frame

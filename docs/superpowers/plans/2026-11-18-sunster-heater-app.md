@@ -1,8 +1,8 @@
-# Sunster Heater Control Implementation Plan
+# Bluetooth Diesel Heater Control Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A single-file Windows `SunsterHeater.exe` that controls and monitors a Sunster diesel heater over BLE with a modern dark/light UI.
+**Goal:** A single-file Windows `BluetoothDieselHeaterControl.exe` that controls and monitors a diesel heater over BLE with a modern dark/light UI.
 
 **Architecture:** Pure-Python protocol codecs (one module per heater family) behind a `Protocol` interface; a `HeaterController` runs bleak (or a simulator) on a background asyncio thread and keeps state/history/log; a pywebview (WebView2) window renders an HTML/CSS/JS UI that calls a small `Api` bridge and polls `get_snapshot`.
 
@@ -16,7 +16,7 @@
 - UI works offline: no external fonts/scripts/CDNs.
 - UI shows only heater-reported state; controls disabled while disconnected.
 - Commands marked UNCONFIRMED in the research are labelled "experimental" in the UI.
-- Default PIN 1234; Neo default password 100000000; settings file `%APPDATA%\SunsterHeater\settings.json`.
+- Default PIN 1234; Neo default password 100000000; settings file `%APPDATA%\BluetoothDieselHeaterControl\settings.json`.
 - Temperatures stored in °C internally; level range 1–10; target range 8–36 °C unless the heater reports another range.
 
 ## Review Focus
@@ -72,7 +72,7 @@
 
 ### Task 6: Config, Api bridge, entry point
 **Files:** Create `heater_app/config.py`, `heater_app/api.py`, `main.py`; Test `tests/test_api.py`
-**Produces:** `config.load() -> dict`, `config.save(d)`; `api.Api(controller)` methods (JSON-safe): `get_snapshot(since)`, `scan()`, `connect(address)`, `start_demo()`, `disconnect()`, `power(on)`, `set_mode(m)`, `set_level(n)`, `set_temp(c)`, `set_setting(k,v)`, `get_config()`, `set_config(patch)`, `export_log() -> str path`, `clear_log()`. `main.py`: default opens pywebview window (1180×780, min 900×640, title "Sunster Heater"); `--dev [port]` serves `heater_app/web` + `POST /api/<method>` JSON bridge on 127.0.0.1 for browser preview; closes BLE on exit.
+**Produces:** `config.load() -> dict`, `config.save(d)`; `api.Api(controller)` methods (JSON-safe): `get_snapshot(since)`, `scan()`, `connect(address)`, `start_demo()`, `disconnect()`, `power(on)`, `set_mode(m)`, `set_level(n)`, `set_temp(c)`, `set_setting(k,v)`, `get_config()`, `set_config(patch)`, `export_log() -> str path`, `clear_log()`. `main.py`: default opens pywebview window (1180×780, min 900×640, title "Bluetooth Diesel Heater Control"); `--dev [port]` serves `heater_app/web` + `POST /api/<method>` JSON bridge on 127.0.0.1 for browser preview; closes BLE on exit.
 - [ ] Steps: failing `test_api_roundtrip_demo` (Api over demo controller returns JSON-serialisable snapshot), implement, pass.
 
 ### Task 7: Web UI
@@ -81,10 +81,10 @@ Views: Dashboard (gauge ring cabin temp + target, power button, phase tracker, m
 - [ ] Verify via `python main.py --dev 8765` in the browser pane: demo connect, power on, mode switch, dark + light screenshots, mobile-narrow width has no overflow.
 
 ### Task 8: Icon + build (cheaper worker)
-**Files:** Create `tools/make_icon.py`, `build.ps1`; output `dist\SunsterHeater.exe`
+**Files:** Create `tools/make_icon.py`, `build.ps1`; output `dist\BluetoothDieselHeaterControl.exe`
 - [ ] `make_icon.py` draws a flame-in-rounded-square icon with Pillow → `assets/icon.ico` (16–256 px).
-- [ ] `build.ps1`: runs tests, icon, then `pyinstaller --noconfirm --onefile --windowed --name SunsterHeater --icon assets/icon.ico --add-data "heater_app/web;heater_app/web" --collect-all webview --collect-all bleak --collect-submodules winrt main.py`.
-- [ ] Verify: exe launches, window title "Sunster Heater" present after 8 s (`Get-Process SunsterHeater | % MainWindowTitle`), demo works.
+- [ ] `build.ps1`: runs tests, icon, then `pyinstaller --noconfirm --onefile --windowed --name BluetoothDieselHeaterControl --icon assets/icon.ico --add-data "heater_app/web;heater_app/web" --collect-all webview --collect-all bleak --collect-submodules winrt main.py`.
+- [ ] Verify: exe launches, window title "Bluetooth Diesel Heater Control" present after 8 s (`Get-Process BluetoothDieselHeaterControl | % MainWindowTitle`), demo works.
 
 ### Task 9: Final verification
 - [ ] Full pytest run green; exe smoke test; real BLE scan from the exe lists nearby devices (heater test needs the user).

@@ -1,12 +1,14 @@
-# Sunster Heater for Windows
+# Bluetooth Diesel Heater Control for Windows
 
-A Windows desktop app that controls and monitors a Sunster diesel heater
-(e.g. the 8 kW all-in-one) over Bluetooth LE. Single file: `dist\SunsterHeater.exe`.
+> Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
+
+A Windows desktop app that controls and monitors a diesel heater
+(e.g. the 8 kW all-in-one) over Bluetooth LE. Single file: `dist\BluetoothDieselHeaterControl.exe`.
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
    only one Bluetooth connection at a time.
-2. Start `SunsterHeater.exe`, click **Find heaters**, pick your heater.
+2. Start `BluetoothDieselHeaterControl.exe`, click **Find heaters**, pick your heater.
    The app identifies the heater's protocol automatically and remembers it for next time.
 3. No heater nearby? Click **Try the demo heater**. It runs a simulated heater through
    the same protocol code.
@@ -16,7 +18,7 @@ A Windows desktop app that controls and monitors a Sunster diesel heater
 | Dashboard | Room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, altitude, CO level, run time left, heater clock, fault banner with plain-language fault text |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
 | Settings | Every setting the heater reports: temperature and altitude units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. App settings: theme (system/dark/light), PIN, Sunster Neo password, refresh rate, reconnect on launch |
-| Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Sunster Heater` |
+| Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
 
 Changes you make show as *pending* until the heater confirms them. The app never
 displays a value the heater hasn't reported.
@@ -40,7 +42,7 @@ Bluetooth command to run the fuel pump; use the heater's own panel.
 Colourful style (vivid backgrounds and coloured icons), each in dark or light.
 
 ## Supported heater protocols
-Sunster heaters use different Bluetooth protocols depending on their controller board.
+Compatible heaters use different Bluetooth protocols depending on their controller board.
 The app supports and auto-detects all of them:
 
 | Protocol | Phone app it replaces | Coverage |
@@ -61,7 +63,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 
 ## Building from source
 ```powershell
-.\build.ps1            # creates .venv if needed, runs tests, builds dist\SunsterHeater.exe
+.\build.ps1            # creates .venv if needed, runs tests, builds dist\BluetoothDieselHeaterControl.exe
 .\build.ps1 -SkipTests
 ```
 Development:
@@ -70,7 +72,7 @@ Development:
 .\.venv\Scripts\python.exe main.py --demo        # app window with the demo heater
 .\.venv\Scripts\python.exe main.py --dev 5173    # UI in a browser at http://127.0.0.1:5173
 ```
-Settings are stored in `%APPDATA%\SunsterHeater\settings.json`.
+Settings are stored in `%APPDATA%\BluetoothDieselHeaterControl\settings.json`.
 
 ## Versions and releases
 Changes are listed in [CHANGELOG.md](CHANGELOG.md) and follow semantic versioning. The version

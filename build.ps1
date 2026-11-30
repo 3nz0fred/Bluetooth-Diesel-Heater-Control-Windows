@@ -40,7 +40,7 @@ if (-not $SkipTests) {
     Write-Step 'Skipping tests (-SkipTests)'
 }
 
-# c. icon (assets\icon.ico is the shared Sunster Heater logo; only draw a fallback if it's missing)
+# c. icon (assets\icon.ico is the shared Bluetooth Diesel Heater Control logo; only draw a fallback if it's missing)
 if (Test-Path (Join-Path $PSScriptRoot 'assets\icon.ico')) {
     Write-Step 'Using assets\icon.ico'
 } else {
@@ -52,7 +52,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'assets\icon.ico')) {
 # d. clean
 Write-Step 'Cleaning old build output'
 if (Test-Path 'build') { Remove-Item -Recurse -Force 'build' }
-if (Test-Path 'dist\SunsterHeater.exe') { Remove-Item -Force 'dist\SunsterHeater.exe' }
+if (Test-Path 'dist\BluetoothDieselHeaterControl.exe') { Remove-Item -Force 'dist\BluetoothDieselHeaterControl.exe' }
 
 # d2. version + revision stamp (shown in Settings > About and the .exe file properties)
 Write-Step 'Stamping version and revision'
@@ -71,12 +71,12 @@ VSVersionInfo(
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', '3nz0fred'),
-      StringStruct('FileDescription', 'Sunster Heater: diesel heater Bluetooth controller'),
+      StringStruct('FileDescription', 'Bluetooth Diesel Heater Control: diesel heater Bluetooth controller'),
       StringStruct('FileVersion', '$version+$rev'),
-      StringStruct('InternalName', 'SunsterHeater'),
+      StringStruct('InternalName', 'BluetoothDieselHeaterControl'),
       StringStruct('LegalCopyright', 'Copyright (C) 2026 3nz0fred. GNU AGPL v3.0'),
-      StringStruct('OriginalFilename', 'SunsterHeater.exe'),
-      StringStruct('ProductName', 'Sunster Heater'),
+      StringStruct('OriginalFilename', 'BluetoothDieselHeaterControl.exe'),
+      StringStruct('ProductName', 'Bluetooth Diesel Heater Control'),
       StringStruct('ProductVersion', '$version')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
@@ -85,8 +85,8 @@ VSVersionInfo(
 Write-Host "Version $version, revision $rev, built $date"
 
 # e. PyInstaller
-Write-Step 'Building SunsterHeater.exe with PyInstaller'
-& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name SunsterHeater `
+Write-Step 'Building BluetoothDieselHeaterControl.exe with PyInstaller'
+& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name BluetoothDieselHeaterControl `
     --icon assets\icon.ico --version-file build_version_info.txt `
     --add-data "heater_app\web;heater_app\web" `
     --add-data "assets\icon.ico;assets" `
@@ -96,10 +96,10 @@ if ($LASTEXITCODE -ne 0) { Fail 'ERROR: PyInstaller failed.' }
 
 # f. result
 Write-Step 'Done'
-$exe = Join-Path $PSScriptRoot 'dist\SunsterHeater.exe'
+$exe = Join-Path $PSScriptRoot 'dist\BluetoothDieselHeaterControl.exe'
 if (-not (Test-Path $exe)) { Fail "ERROR: expected output not found: $exe" }
 $mb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
-$release = Join-Path $PSScriptRoot "dist\SunsterHeater-$version-win64.exe"
+$release = Join-Path $PSScriptRoot "dist\BluetoothDieselHeaterControl-$version-win64.exe"
 Copy-Item $exe $release -Force
 Write-Host "Built: $exe ($mb MB)" -ForegroundColor Green
 Write-Host "Release copy: $release (version $version, revision $rev)" -ForegroundColor Green

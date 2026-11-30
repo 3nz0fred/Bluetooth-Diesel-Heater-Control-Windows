@@ -1,5 +1,5 @@
 'use strict';
-/* Sunster Heater UI. Shows only what the heater reports; requested changes
+/* Bluetooth Diesel Heater Control UI. Shows only what the heater reports; requested changes
    are marked "pending" until the heater confirms them. */
 
 const $ = (id) => document.getElementById(id);

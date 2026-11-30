@@ -1,4 +1,4 @@
-"""Draw the Sunster Heater app icon -> assets/icon.ico and assets/icon.png.
+"""Draw the Bluetooth Diesel Heater Control app icon -> assets/icon.ico and assets/icon.png.
 
 Run from the project root:  .\.venv\Scripts\python.exe tools\make_icon.py
 """

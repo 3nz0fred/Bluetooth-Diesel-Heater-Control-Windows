@@ -1,7 +1,7 @@
-"""Sunster Heater — Windows desktop app entry point.
+"""Bluetooth Diesel Heater Control — Windows desktop app entry point.
 
-    SunsterHeater.exe            normal window
-    SunsterHeater.exe --demo     start straight into the simulated heater
+    BluetoothDieselHeaterControl.exe            normal window
+    BluetoothDieselHeaterControl.exe --demo     start straight into the simulated heater
     python main.py --dev [port]  serve the UI on http://127.0.0.1:<port>/ for browser previews
 """
 from __future__ import annotations
@@ -89,7 +89,7 @@ def run_dev_server(api: Api, port: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="SunsterHeater")
+    parser = argparse.ArgumentParser(prog="BluetoothDieselHeaterControl")
     parser.add_argument("--dev", nargs="?", const=5173, type=int, metavar="PORT")
     parser.add_argument("--demo", action="store_true")
     args = parser.parse_args()

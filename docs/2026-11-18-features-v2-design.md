@@ -1,4 +1,4 @@
-# Sunster Heater v2 features — design (approved 2026-11-18)
+# Bluetooth Diesel Heater Control v2 features — design (approved 2026-11-18)
 
 ## Intent
 The user asked for: emergency stop, vent-only mode, turbo, priming, a shutdown sequence,
