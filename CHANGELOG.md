@@ -81,4 +81,4 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 Versions 1.0.0 and 1.1.0 were built before this repository existed, so they have no tags.
 
-[2.0.0]: https://github.com/3nz0fred/Diesel-Heater-BL-App/releases/tag/v2.0.0
+[2.0.0]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.0.0

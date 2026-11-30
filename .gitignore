@@ -13,5 +13,5 @@ build_version_info.txt
 .claude/
 
 
-# Android app: its own repo, 3nz0fred/Diesel-Heater-BL-App-Android
+# Android app: its own repo, 3nz0fred/Bluetooth-Diesel-Heater-Control
 android/

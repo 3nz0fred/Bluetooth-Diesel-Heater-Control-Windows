@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10, bleak 3.1.0, pywebview 6.2.1, PyInstaller 6.22.3, pytest, Pillow (icon only). No CDN assets.
 
-**Spec:** `docs/2026-11-18-sunster-heater-app-design.md`; byte-level reference `docs/protocol-research.md`.
+**Spec:** `docs/2026-11-18-heater-app-design.md`; byte-level reference `docs/protocol-research.md`.
 
 ## Global Constraints
 - Python 3.10 compatible syntax (no `match` on 3.11-only features, no `Self`, no `TaskGroup`).
