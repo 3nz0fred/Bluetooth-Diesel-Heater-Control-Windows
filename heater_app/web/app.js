@@ -1273,7 +1273,7 @@ async function tick() {
     S.cfg = await bridge.call('get_config');
     const info = await bridge.call('app_info');
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
-      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo and HeaterCC heaters. Free software under the GNU AGPL v3.';
+      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo and HeaterCC heaters. Open source under the MIT License.';
   } catch (e) {
     S.cfg = { theme: 'system' };
   }

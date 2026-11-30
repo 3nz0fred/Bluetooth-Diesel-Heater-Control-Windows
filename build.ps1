@@ -74,7 +74,7 @@ VSVersionInfo(
       StringStruct('FileDescription', 'Bluetooth Diesel Heater Control: diesel heater Bluetooth controller'),
       StringStruct('FileVersion', '$version+$rev'),
       StringStruct('InternalName', 'BluetoothDieselHeaterControl'),
-      StringStruct('LegalCopyright', 'Copyright (C) 2026 3nz0fred. GNU AGPL v3.0'),
+      StringStruct('LegalCopyright', 'Copyright (C) 2026 3nz0fred. MIT License'),
       StringStruct('OriginalFilename', 'BluetoothDieselHeaterControl.exe'),
       StringStruct('ProductName', 'Bluetooth Diesel Heater Control'),
       StringStruct('ProductVersion', '$version')])]),

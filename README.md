@@ -83,6 +83,4 @@ GitHub release for each version tag (X.Y.Z).
 ## Licence
 Copyright (C) 2026 3nz0fred.
 
-This program is free software under the GNU Affero General Public License v3.0
-(AGPL-3.0-only); see [LICENSE](LICENSE). If you give a copy of the app to someone else,
-you must also offer them its source code under the same licence.
+This program is released under the MIT License; see [LICENSE](LICENSE).

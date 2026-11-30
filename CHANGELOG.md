@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.1.1] - 2026-11-30
+
+### Changed
+- Relicensed under the MIT License (previously GNU AGPL v3.0).
+
 ## [2.1.0] - 2026-11-30
 
 ### Changed
@@ -92,5 +97,6 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 Versions 1.0.0 and 1.1.0 were built before this repository existed, so they have no tags.
 
+[2.1.1]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.1.1
 [2.1.0]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.1.0
 [2.0.0]: https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v2.0.0
