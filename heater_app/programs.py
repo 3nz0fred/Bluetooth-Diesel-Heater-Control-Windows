@@ -87,7 +87,7 @@ class ProgramEngine:
             raise ValueError("Stop priming the fuel pump first.")
         if s.phase == "ventilation":
             raise ValueError("Switch fan-only off first.")
-        if s.phase == "cooldown":
+        if s.phase in ("cooldown", "shutting_down"):
             raise ValueError("The heater is cooling down. Start it again once it has finished.")
         if self.active is not None and self.active.kind == "shutdown":
             raise ValueError("The heater is shutting down. Press Stop now, or wait for it to finish.")

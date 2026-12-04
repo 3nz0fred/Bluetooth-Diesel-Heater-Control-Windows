@@ -7,17 +7,48 @@ from .aa import AAProtocol
 from .abba import ABBAProtocol
 from .base import Protocol, uuid16
 from .cbff import CBFFProtocol, _valid_feaa, crypt
+from .hcalory import HcaloryProtocol, has_hcalory_prefix
 from .heatgenie import HeatGenieProtocol
 from .neo import NeoProtocol
 
 FFE1, FFF1, FFF2 = uuid16(0xFFE1), uuid16(0xFFF1), uuid16(0xFFF2)
 ENV_SENSING = uuid16(0x181A)
+BD39 = uuid16(0xBD39)
+BDF7 = uuid16(0xBDF7)
+BDF8 = uuid16(0xBDF8)
+CRONUS_NOTIFY = "4229d528-33d0-4aa7-9af1-00b03fc128f9"
+CRONUS_WRITE = "2ed964d9-1371-45ee-a84b-1d134d5ce7b7"
 WRITES = {"write", "write-without-response"}
 NOTIFIES = {"notify", "indicate"}
 Candidate = Tuple[str, str, str]  # family, write uuid, notify uuid
 LABELS = {"AA": "AirHeaterBLE (AA55/AA66)", "CBFF": "Sunster V2.1 (CBFF)",
           "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-          "HEATGENIE": "HeatGenie / Boygu"}
+          "HCALORY": "Hcalory (MVP1)", "HEATGENIE": "HeatGenie / Boygu"}
+
+
+def recognised_only(
+    chars: Dict[str, Set[str]],
+    services: Optional[Set[str]] = None,
+) -> Optional[str]:
+    """A heater family we recognise from its GATT layout but have no protocol for."""
+    if families_for_gatt(chars, services=services):
+        return None
+    c = {k.lower() for k in chars}
+    sv = {s.lower() for s in services} if services else set()
+    if BD39 in sv or (BDF7 in c and BDF8 in c):
+        return "Hcalory MVP2 (BD39)"
+    if CRONUS_NOTIFY in c or CRONUS_WRITE in c:
+        return "Webasto Cronus"
+    if ENV_SENSING in sv:
+        return "HeatGenie / Boygu"
+    return None
+
+
+def unsupported_message(family: str) -> str:
+    return (
+        f"This heater ({family}) is recognised but not supported yet. "
+        "Please send a diagnostics log so support can be added."
+    )
 
 
 def families_for_gatt(
@@ -36,6 +67,7 @@ def families_for_gatt(
             out.append(("NEO", FFF1, FFF2))
         if "notify" in p1 and p2 & WRITES:
             out.append(("ABBA", FFF2, FFF1))
+            out.append(("HCALORY", FFF2, FFF1))
     elif p1 is not None and p1 & WRITES and "notify" in p1 and FFE1 not in chars:
         out += [("CBFF", FFF1, FFF1), ("AA", FFF1, FFF1)]
     sv = {s.lower() for s in services} if services else set()
@@ -62,6 +94,8 @@ def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
         return "CBFF"
     if frame[:2] == b"\xAB\xBA":
         return "ABBA"
+    if has_hcalory_prefix(frame):
+        return "HCALORY"
     if HeatGenieProtocol().parse(frame):
         return "HEATGENIE"
     if len(frame) >= 4 and frame[0] in (0x5A, 0x5C, 0xA5, 0x5D) and frame[1] == len(frame) - 2:
@@ -80,6 +114,8 @@ def make(family: str, cfg: dict, mac: Optional[str],
         p = NeoProtocol(password=int(cfg.get("neo_password", 100000000)))
     elif family == "ABBA":
         p = ABBAProtocol()
+    elif family == "HCALORY":
+        p = HcaloryProtocol()
     elif family == "HEATGENIE":
         p = HeatGenieProtocol()
     else:

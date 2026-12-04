@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.3.0] - 2026-12-04
+
+### Added
+- **Full Windows ↔ Android feature, protocol, visual & safety parity:**
+  - **Protocols & Detection:** Added native **Hcalory (MVP1 `0E04`)** protocol, `recognised_only` detection (`Hcalory MVP2 (BD39)`, `Webasto Cronus`, passive `HeatGenie / Boygu`), Neo `170` cleaning phase + `Level target` + `0x5C` config info, and fixed `CBFF` `temp_offset = -1` lockout, 12-hex MAC validation, and `ABBA` step clamping.
+  - **Safety & Privacy:** Added `power(True)` cooldown/shutting-down guard, finite/range validation on `set_temp`/`turbo`/`burn_off_now`, `_override()` ordering after readiness checks, 1 Hz emergency poll clamping, implausible (`< 5.0 V`) voltage filtering/logging, `diagnostics_log` toggle, and MAC/PIN/Neo-password redaction in `export_log()`.
+  - **Themes & Graphics:** Added 5-theme selector (`System`, `Dark`, `Light`, `Colourful`, `Neon` with 5 presets + custom glow/accent colour pickers), `Calm visuals` toggle, Neon diamond phase nodes & HUD dial ring, Colourful rotating dial halo, canvas spark/shimmer/glow-plug dial effects, level inner ring, pending dashed target arc, and `STALE` tile badges.
+  - **Controls, Alerts, Settings & Info:** Added 600 ms hold-to-start/prime buttons, Turbo duration picker modal, one-tap Reconnect button, Dashboard `Total run time` + `Refilled` modal, disconnect-while-owing confirmation, in-app `AlertRules` (12V/24V auto-detect + hysteresis, CO, faults, fuel, programme/link), masked PIN/Neo inputs, `Set fuel left`, Reset confirmation modal, Diagnostics `Copy`, and a dedicated **Info** tab with Third-party notices viewer and repo links.
+
 ## [2.2.1] - 2026-12-04
 
 ### Added

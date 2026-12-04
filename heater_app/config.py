@@ -4,15 +4,17 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Optional
 
 APP_DIR_NAME = "BluetoothDieselHeaterControl"
 LEGACY_APP_DIR_NAME = "SunsterHeater"  # settings folder used by versions 2.0.0 and earlier
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 DEFAULTS = {
-    "theme": "system",            # system | dark | light
+    "theme": "system",            # system | dark | light | colourful | neon
     "pin": 1234,
     "neo_password": 100000000,
     "mac_override": "",
@@ -20,17 +22,30 @@ DEFAULTS = {
     "last_device": "",
     "last_device_name": "",
     "poll_interval_s": 1.0,
-    "style": "simple",            # simple | colourful
+    "style": "simple",            # legacy: simple | colourful
     "fan_only_opt_in": False,     # experimental fan-only on boards not known to support it
     "burn_off_minutes": 10,
     "burn_off_on_start": False,
     "burn_off_on_stop": False,
     "turbo_minutes": 30,          # 0 = until changed
     "low_fuel_pct": 15,
+    "neon_glow": "#ff2bd6",
+    "neon_accent": "#00f0ff",
+    "calm_visuals": False,
+    "diagnostics_log": True,
+    "notify_alerts": True,
+    "notify_link": True,
+    "notify_faults": True,
+    "notify_fuel": True,
+    "notify_programme": True,
 }
 
 INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
-BOOLS = ("auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop")
+BOOLS = (
+    "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
+    "calm_visuals", "diagnostics_log",
+    "notify_alerts", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
+)
 
 
 def _finite(value) -> Optional[float]:
@@ -47,7 +62,9 @@ def _finite(value) -> Optional[float]:
 def coerce(key: str, value, current):
     """Validate one setting; returns `current` when `value` isn't acceptable."""
     if key == "theme":
-        return value if value in ("system", "dark", "light") else current
+        return value if value in ("system", "light", "dark", "colourful", "neon") else current
+    if key in ("neon_glow", "neon_accent"):
+        return value.lower() if isinstance(value, str) and HEX_RE.match(value) else current
     if key in ("pin", "neo_password"):
         try:
             v = int(str(value).strip())

@@ -76,7 +76,8 @@ class CBFFProtocol(Protocol):
                  clock: Optional[Callable[[], Tuple[int, int]]] = None) -> None:
         super().__init__()
         self.pin = pin
-        self.mac = normalize_mac(mac) if mac else None
+        norm_mac = normalize_mac(mac) if mac else None
+        self.mac = norm_mac if (norm_mac and len(norm_mac) == 12) else None
         self.allow_ventilation = allow_ventilation
         self.encrypt = bool(self.mac)
         self.authenticated: Optional[bool] = None
@@ -264,13 +265,14 @@ class CBFFProtocol(Protocol):
 
         st = {}
         for key, (_, off) in SETTING_SLOTS.items():
+            if key == "temp_offset":
+                st[key] = struct.unpack_from("<b", f, off)[0]
+                continue
             v = f[off]
             if v == 255:
                 continue
             if key in ("temp_unit", "altitude_unit"):
                 v &= 0x0F
-            elif key == "temp_offset":
-                v = struct.unpack_from("<b", f, off)[0]
             st[key] = v
         s.settings = st
 

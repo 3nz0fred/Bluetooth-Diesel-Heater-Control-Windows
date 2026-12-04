@@ -2,7 +2,9 @@
 Every return value must be JSON-serialisable."""
 from __future__ import annotations
 
+import re
 import time
+import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -11,9 +13,33 @@ from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
 CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
           "set_level", "set_temp", "set_setting", "prime_pump", "clear_error", "get_config", "set_config",
-          "export_log", "clear_log", "app_info", "set_dark_titlebar",
+          "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total")
+_MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
+_REPO_URL = "https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"
+
+
+def _redact_mac(text: str) -> str:
+    return _MAC_RE.sub(lambda m: f"**:**:**:{m.group(2)}", text)
+
+
+def _redact_tx_hex(hex_str: str) -> str:
+    parts = hex_str.strip().split()
+    if len(parts) >= 8 and parts[0].lower() == "aa" and parts[1].lower() in ("55", "66"):
+        parts[2] = "**"
+        parts[3] = "**"
+        parts[-1] = "**"
+    elif len(parts) >= 11 and parts[:4] == ["fe", "aa", "00", "00"] and parts[6:8] == ["06", "00"]:
+        parts[8] = "**"
+        parts[9] = "**"
+        parts[-1] = "**"
+    elif len(parts) >= 14 and parts[:2] == ["29", "0d"]:
+        for i in range(8, min(12, len(parts) - 2)):
+            parts[i] = "**"
+        parts[-2] = "**"
+        parts[-1] = "**"
+    return " ".join(parts)
 
 
 class Api:
@@ -120,6 +146,23 @@ class Api:
         return {"name": APP_NAME, "version": __version__, "revision": REVISION,
                 "build_date": BUILD_DATE, "license": LICENSE}
 
+    def third_party_notices(self):
+        for base in (Path(__file__).resolve().parent.parent, Path(getattr(__import__("sys"), "_MEIPASS", "."))):
+            p = base / "THIRD_PARTY_NOTICES.md"
+            if p.is_file():
+                try:
+                    return {"ok": True, "text": p.read_text(encoding="utf-8")}
+                except OSError as e:
+                    return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": "THIRD_PARTY_NOTICES.md not found."}
+
+    def open_url(self, url: str):
+        u = str(url or "").strip()
+        if u != _REPO_URL and not u.startswith(_REPO_URL + "/"):
+            return {"ok": False, "error": "Blocked external URL."}
+        webbrowser.open(u)
+        return {"ok": True}
+
     # -- diagnostics ----------------------------------------------------------
     def export_log(self):
         try:
@@ -127,11 +170,12 @@ class Api:
             path = self._export_dir / time.strftime("heater-log-%Y%m%d-%H%M%S.txt")
             snap = self._c.snapshot(0)
             lines = [f"{APP_NAME} {__version__} (revision {REVISION}) diagnostics log",
-                     f"Device: {snap.get('device')}", f"Protocol: {snap.get('family_label')}",
+                     f"Device: {_redact_mac(str(snap.get('device')))}", f"Protocol: {snap.get('family_label')}",
                      f"State: {snap.get('state')}", ""]
             for e in self._c.log_entries():
                 stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
-                lines.append(f"{stamp}  {e['dir'].upper():5}  {e['hex']:<150}  {e['note']}".rstrip())
+                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else e["hex"]
+                lines.append(f"{stamp}  {e['dir'].upper():5}  {hx:<150}  {_redact_mac(e['note'])}".rstrip())
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             return {"ok": True, "path": str(path)}
         except OSError as e:

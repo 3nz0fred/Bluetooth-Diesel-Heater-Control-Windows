@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import copy
+import math
 import threading
 import time
 from collections import deque
@@ -20,7 +21,7 @@ FAMILY_LABELS = {
     "AA55": "AirHeaterBLE (AA55)", "AA55-enc": "AirHeaterBLE (AA55, encrypted)",
     "AA66": "AirHeaterBLE (AA66)", "AA66-enc": "AirHeaterBLE (AA66, encrypted)",
     "CBFF": "Sunster V2.1 (CBFF)", "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-    "HEATGENIE": "HeatGenie / Boygu",
+    "HCALORY": "Hcalory (MVP1)", "HEATGENIE": "HeatGenie / Boygu",
 }
 CONNECT_HELP = ("Couldn't connect to {name}. Make sure the heater is powered and in range, and "
                 "close the phone app first — the heater only accepts one Bluetooth connection at a time.")
@@ -110,6 +111,7 @@ class HeaterController:
         self._detect_q: Optional[asyncio.Queue] = None
         self._fresh = False            # a status arrived since the last (re)connect
         self._last_power: Optional[tuple] = None   # (on, monotonic time) of the last power command
+        self._voltage_ignored = False
         self._gen = 0                  # connect generation; bumps supersede older attempts
         self._connect_task: Optional[asyncio.Task] = None
         self._user_disconnect = True
@@ -185,14 +187,16 @@ class HeaterController:
             return {"ok": False, "error": EMERGENCY_BUSY}
         if on:
             with self._lock:
-                if self._proto is not None and self._proto.state.phase == "priming":
+                phase = self._proto.state.phase if self._proto is not None else None
+                if phase == "priming":
                     return {"ok": False, "error": "Stop priming the fuel pump first."}
+                if phase in ("cooldown", "shutting_down"):
+                    return {"ok": False, "error": "The heater is cooling down. Start it again once it has finished."}
         last = self._last_power
         if last and last[0] != on and time.monotonic() - last[1] < POWER_REVERSAL_S:
             # e.g. a double-clicked Stop: never flip a combustion heater straight back
             return {"ok": False, "error": STILL_RESPONDING}
-        self._override()
-        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off")
+        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off", override=True)
         if res["ok"]:
             self._last_power = (on, time.monotonic())
         return res
@@ -223,20 +227,23 @@ class HeaterController:
     def set_mode(self, mode: str) -> dict:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
-        self._override()
-        return self._command(lambda p: p.cmd_mode(str(mode)), f"mode {mode}")
+        return self._command(lambda p: p.cmd_mode(str(mode)), f"mode {mode}", override=True)
 
     def set_level(self, n) -> dict:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
-        self._override()
-        return self._command(lambda p: p.cmd_level(int(n)), f"level {n}")
+        return self._command(lambda p: p.cmd_level(int(n)), f"level {n}", override=True)
 
     def set_temp(self, c) -> dict:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
-        self._override()
-        return self._command(lambda p: p.cmd_temp(float(c)), f"target {c}°C")
+        try:
+            cf = float(c)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Invalid target temperature."}
+        if not math.isfinite(cf):
+            return {"ok": False, "error": "Invalid target temperature."}
+        return self._command(lambda p: p.cmd_temp(cf), f"target {cf}°C", override=True)
 
     def _override(self) -> None:
         with self._lock:
@@ -250,12 +257,27 @@ class HeaterController:
     def turbo(self, minutes=None) -> dict:
         if minutes is None:
             minutes = float(self.config.get("turbo_minutes", 30)) or None
-        minutes = float(minutes) if minutes else None
+        else:
+            try:
+                m = float(minutes)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Invalid turbo duration."}
+            if not math.isfinite(m) or m < 0 or m > 240:
+                return {"ok": False, "error": "Turbo duration must be between 0 and 240 minutes."}
+            minutes = m or None
         return self._program_call(lambda s, now: self.programs.start_turbo(s, now, minutes), "turbo")
 
     def burn_off_now(self, minutes=None) -> dict:
+        if minutes is not None:
+            try:
+                m = float(minutes)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "Invalid burn-off duration."}
+            if not math.isfinite(m) or m < 1 or m > 30:
+                return {"ok": False, "error": "Burn-off duration must be between 1 and 30 minutes."}
+            minutes = m
         return self._program_call(
-            lambda s, now: self.programs.start_burn_off(s, now, None if minutes is None else float(minutes)),
+            lambda s, now: self.programs.start_burn_off(s, now, minutes),
             "burn-off")
 
     def stop_heater(self, skip_burn_off: bool = False) -> dict:
@@ -328,6 +350,8 @@ class HeaterController:
                 p.allow_ventilation = bool(self.config.get("fan_only_opt_in"))
             if self.usage is not None:
                 self.usage.low_pct = float(self.config.get("low_fuel_pct", 15))
+            if not bool(self.config.get("diagnostics_log", True)):
+                self._log.clear()
 
     def set_setting(self, key: str, value) -> dict:
         if self._emergency_busy():
@@ -378,6 +402,8 @@ class HeaterController:
         return self._seq
 
     def _add_log(self, direction: str, data: bytes = b"", note: str = "") -> None:
+        if not bool(self.config.get("diagnostics_log", True)):
+            return
         with self._lock:
             self._log.append({"seq": self._next_seq(), "t": time.time(), "dir": direction,
                               "hex": bytes(data).hex(" "), "note": note})
@@ -498,6 +524,15 @@ class HeaterController:
             await self._close(t)
             return
 
+        rec = detect.recognised_only(chars, services=getattr(t, "services", None))
+        if rec is not None:
+            with self._lock:
+                self._proto = None
+                self._link = "connected"
+                self._error = detect.unsupported_message(rec)
+            self._info(f"Recognised {rec} (not supported yet — nothing sent)")
+            return
+
         self._info(f"Connected; found {len(chars)} characteristics. Identifying protocol…")
         self._set_link("detecting")
         try:
@@ -602,12 +637,24 @@ class HeaterController:
                     actions = self.programs.tick(p.state, mono)
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
+                    v = p.state.voltage
+                    bad_v = v is not None and v < 5.0
+                    first_bad = bad_v and not self._voltage_ignored
+                    self._voltage_ignored = bad_v
+                    if first_bad:
+                        self._info(f"Ignoring an implausible supply voltage reading ({v} V)")
                     if now - self._last_hist >= 0.9:
                         self._last_hist = now
                         s = p.state
                         self._history.append({
                             "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
-                            "case": s.case_temp, "voltage": s.voltage,
+                            "case": s.case_temp, "voltage": None if bad_v else s.voltage,
+                            "target": s.set_temp if s.mode == "temperature" else None})
+                        self._last_hist = now
+                        s = p.state
+                        self._history.append({
+                            "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
+                            "case": s.case_temp, "voltage": None if bad_v else s.voltage,
                             "target": s.set_temp if s.mode == "temperature" else None})
                 pending = p.take_pending()
                 problem = p.problem
@@ -639,7 +686,10 @@ class HeaterController:
                 await self._write(p.write_uuid, p.status_request(), "status request")
             except Exception as e:
                 self._add_log("error", b"", f"Poll failed: {_desc(e)}")
-            await asyncio.sleep(float(self.config.get("poll_interval_s", 1.0)))
+            interval = float(self.config.get("poll_interval_s", 1.0))
+            if self._emergency_busy():
+                interval = min(interval, 1.0)
+            await asyncio.sleep(interval)
 
     def _on_disconnect(self) -> None:
         if self._user_disconnect or self._transport is None:
@@ -686,7 +736,7 @@ class HeaterController:
                 delay = min(delay * 2, 15.0)
 
     # commands -------------------------------------------------------------
-    def _command(self, builder, label: str, epoch: Optional[int] = None) -> dict:
+    def _command(self, builder, label: str, epoch: Optional[int] = None, override: bool = False) -> dict:
         with self._lock:
             p, link = self._proto, self._link
             if epoch is None:
@@ -701,6 +751,8 @@ class HeaterController:
             fresh = self._fresh
         if not fresh:  # never build a command from unknown or stale heater state
             return {"ok": False, "error": NOT_FRESH}
+        if override:
+            self._override()
         fut = self._submit(self._run_command(p, builder, label, epoch))
         try:
             fut.result(float(self.config.get("command_timeout_s", 15.0)))
@@ -789,7 +841,8 @@ class HeaterController:
             saved = self.programs.save_state()
             try:
                 actions = fn(p.state, time.monotonic())
-            except ValueError as e:  # e.g. not during fan-only / cool-down / shutdown
+                frames = self._frames_for(p, actions) if actions else []
+            except ValueError as e:  # e.g. not during fan-only / cool-down / shutdown, or invalid step
                 self.programs.load_state(saved)
                 return {"ok": False, "error": str(e)}
             powers = [bool(v) for k, v in actions if k == "power"]
@@ -803,7 +856,7 @@ class HeaterController:
         # From here on never roll the engine back: frames may have gone out, and the engine
         # re-sends stops/restores until the heater matches, and drops starts that never
         # happened. (Rolling back once erased an emergency stop pressed mid-call.)
-        res = self._command(lambda proto: self._frames_for(proto, actions), label, epoch)
+        res = self._command(lambda _proto: frames, label, epoch)
         if res["ok"] and powers:
             self._last_power = (powers[-1], time.monotonic())
         return res
@@ -812,6 +865,9 @@ class HeaterController:
                                    epoch: Optional[int] = None) -> None:
         try:
             await self._run_command(p, lambda proto: self._frames_for(proto, actions), label, epoch)
+            powers = [bool(v) for k, v in actions if k == "power"]
+            if powers:
+                self._last_power = (powers[-1], time.monotonic())
         except asyncio.CancelledError:
             raise
         except Exception as e:

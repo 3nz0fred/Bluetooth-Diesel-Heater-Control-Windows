@@ -65,7 +65,7 @@ class ABBAProtocol(Protocol):
         lo, hi = self._level_range()
         target = clamp(int(n), lo, hi)
         frames = self.cmd_mode("level")
-        current = self.state.set_level or lo
+        current = clamp(self.state.set_level or lo, lo, hi)
         step = UP if target > current else DOWN
         return frames + [build(0xBB, step)] * abs(target - current)
 

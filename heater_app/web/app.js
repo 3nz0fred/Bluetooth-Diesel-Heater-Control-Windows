@@ -19,6 +19,8 @@ const S = {
   view: 'dashboard', cfg: null, pending: {}, range: 15, hoverX: null,
   lastError: null, colors: null, ramp: null, dialSig: '', settingsSig: '', logRendered: 0,
   targetDraft: null, targetTimer: null, drag: null,
+  prevAlert: { fault: null, lowV: false, is24v: false, coHigh: false, lowFuel: false, prog: null, link: 'idle' },
+  fxRunning: false, sparks: [],
 };
 
 /* ---------------- bridge: pywebview in the app, HTTP in --dev ---------------- */
@@ -107,26 +109,42 @@ const levelTemp = (i) => 8 + (i - 1) * (28 / 9);
 
 /* ---------------- theme ---------------- */
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function effectiveTheme() {
+  const raw = (S.cfg && S.cfg.theme) || 'system';
+  if (raw === 'system') {
+    if (S.cfg && S.cfg.style === 'colourful') return 'colourful';
+    return darkQuery.matches ? 'dark' : 'light';
+  }
+  if ((raw === 'dark' || raw === 'light') && S.cfg && S.cfg.style === 'colourful') return 'colourful';
+  return raw;
+}
 function applyTheme() {
   const choice = (S.cfg && S.cfg.theme) || 'system';
-  const resolved = choice === 'system' ? (darkQuery.matches ? 'dark' : 'light') : choice;
-  document.documentElement.dataset.theme = resolved;
-  document.documentElement.dataset.style = (S.cfg && S.cfg.style) || 'simple';
-  $('themeLabel').textContent = resolved === 'dark' ? 'Dark' : 'Light';
+  const resolved = effectiveTheme();
+  const root = document.documentElement;
+  root.dataset.theme = resolved;
+  root.dataset.style = resolved === 'colourful' ? 'colourful' : 'simple';
+  root.dataset.calm = (S.cfg && S.cfg.calm_visuals) ? 'true' : 'false';
+  root.style.setProperty('--neon-glow', (S.cfg && S.cfg.neon_glow) || '#ff2bd6');
+  root.style.setProperty('--neon-accent', (S.cfg && S.cfg.neon_accent) || '#00f0ff');
+  $('themeLabel').textContent = ({ dark: 'Dark', light: 'Light', colourful: 'Colourful', neon: 'Neon' })[resolved] || 'Dark';
   document.querySelectorAll('[data-theme-choice]').forEach((b) =>
     b.setAttribute('aria-checked', String(b.dataset.themeChoice === choice)));
+  const neonRow = $('neonCustomRow');
+  if (neonRow) neonRow.hidden = choice !== 'neon';
   readColors();
   S.dialSig = '';
-  bridge.call('set_dark_titlebar', resolved === 'dark').catch(() => {});
+  bridge.call('set_dark_titlebar', resolved !== 'light').catch(() => {});
   safeRender();
 }
 darkQuery.addEventListener('change', applyTheme);
 $('themeToggle').addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  saveConfig({ theme: next });
+  const cur = effectiveTheme();
+  const next = cur === 'light' ? 'dark' : 'light';
+  saveConfig({ theme: next, style: 'simple' });
 });
 document.querySelectorAll('[data-theme-choice]').forEach((b) =>
-  b.addEventListener('click', () => saveConfig({ theme: b.dataset.themeChoice })));
+  b.addEventListener('click', () => saveConfig({ theme: b.dataset.themeChoice, style: b.dataset.themeChoice === 'colourful' ? 'colourful' : 'simple' })));
 
 /* ---------------- toasts ---------------- */
 function toast(msg, kind = 'info') {
@@ -204,11 +222,31 @@ function startScan() {
   safeRender();
 }
 $('scanBtn').addEventListener('click', startScan);
+$('reconnectBtn').addEventListener('click', () => {
+  const c = S.cfg;
+  if (c && c.last_device) {
+    bridge.call('clear_error');
+    bridge.call('connect', c.last_device, c.last_device_name || c.last_device);
+  }
+});
 $('demoBtn').addEventListener('click', () => { bridge.call('clear_error'); bridge.call('start_demo'); });
 $('linkAction').addEventListener('click', () => {
   const link = S.snap ? S.snap.link : 'idle';
-  if (link === 'idle') startScan();
-  else bridge.call('disconnect');
+  if (link === 'idle') { startScan(); return; }
+  const p = prog();
+  const owed = !!(p.program || p.finishing || p.emergency);
+  if (owed && link === 'reconnecting') {
+    openModal({
+      title: 'Disconnect now?',
+      bodyHtml: '<p class="muted">The app still owes a programme ending or stop to the heater. Disconnecting now leaves the heater at its current setting.</p>',
+      buttons: [
+        { label: 'Keep waiting', cls: 'btn btn-quiet', onClick: closeModal },
+        { label: 'Disconnect anyway', cls: 'btn btn-primary', onClick: () => { closeModal(); bridge.call('disconnect'); } },
+      ],
+    });
+    return;
+  }
+  bridge.call('disconnect');
 });
 
 /* ---------------- dial ---------------- */
@@ -277,14 +315,48 @@ function renderDial(s) {
   let glow = 0;
   if (s) {
     const gear = s.gear || s.set_level || 5;
-    glow = { running: 0.35 + 0.065 * gear, ignition: 0.3, self_test: 0.12, cooldown: 0.18, ventilation: 0 }[s.phase] || 0;
+    glow = { running: 0.35 + 0.065 * gear, ignition: 0.3, self_test: 0.12, cooldown: 0.18, ventilation: 0, cleaning: 0.45 }[s.phase] || 0;
   }
   const ember = $('ember');
   const themeK = document.documentElement.dataset.theme === 'light' ? 0.55 : 1;
   ember.style.opacity = (glow * themeK).toFixed(2);
-  ember.classList.toggle('is-live', !!s && s.phase === 'running');
-  const anim = !s ? null : ({ running: 'flame', ignition: 'plug', self_test: 'plug', cooldown: 'fan', ventilation: 'fan' })[s.phase];
+  ember.classList.toggle('is-live', !!s && (s.phase === 'running' || s.phase === 'cleaning'));
+  const hud = $('hudRing');
+  if (hud) hud.hidden = document.documentElement.dataset.theme !== 'neon';
+
+  // level inner ring in level mode
+  const lvlRing = $('levelRing');
+  if (lvlRing) {
+    const showLvl = !!s && s.mode === 'level' && s.set_level != null;
+    lvlRing.hidden = !showLvl;
+    if (showLvl) {
+      const [, lhi] = (caps() && caps().level_range) || [1, 10];
+      const frac = Math.max(0, Math.min(1, s.set_level / Math.max(1, lhi)));
+      const aEnd = DIAL.a0 + frac * (DIAL.a1 - DIAL.a0);
+      const [x1, y1] = polar(DIAL.a0, 134);
+      const [x2, y2] = polar(aEnd, 134);
+      const large = (aEnd - DIAL.a0) > 180 ? 1 : 0;
+      lvlRing.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} A 134 134 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+    }
+  }
+
+  // pending target dashed arc
+  const pendArc = $('pendingArc');
+  if (pendArc) {
+    const showPend = !!S.pending.temp && thermo && target != null;
+    pendArc.hidden = !showPend;
+    if (showPend) {
+      const aEnd = angleFor(target);
+      const [x1, y1] = polar(DIAL.a0, 177);
+      const [x2, y2] = polar(aEnd, 177);
+      const large = (aEnd - DIAL.a0) > 180 ? 1 : 0;
+      pendArc.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} A 177 177 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+    }
+  }
+
+  const anim = !s ? null : ({ running: 'flame', cleaning: 'flame', ignition: 'plug', self_test: 'plug', cooldown: 'fan', ventilation: 'fan' })[s.phase];
   if (anim) $('dialAnim').dataset.anim = anim; else delete $('dialAnim').dataset.anim;
+  ensureDialFx();
   document.querySelector('.app').classList.toggle('is-warm', glow > 0.25);
 
   let sub = '';
@@ -331,8 +403,174 @@ $('targetMark').addEventListener('pointerup', () => {
   sendTarget(v);
 });
 
+function ensureDialFx() {
+  if (S.fxRunning) return;
+  const cvs = $('dialFx');
+  if (!cvs) return;
+  S.fxRunning = true;
+  const ctx = cvs.getContext('2d');
+  const tickFx = () => {
+    const calm = !!(S.cfg && S.cfg.calm_visuals);
+    const s = st();
+    const visible = S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
+    ctx.clearRect(0, 0, 400, 400);
+    if (!calm && visible && s) {
+      const neon = document.documentElement.dataset.theme === 'neon';
+      const now = performance.now() / 1000;
+      if (s.phase === 'running' || s.phase === 'cleaning') {
+        const gear = s.gear || s.set_level || 5;
+        const maxSparks = Math.min(18, 4 + gear * 2);
+        while (S.sparks.length < maxSparks) {
+          S.sparks.push({
+            x: 184 + (Math.random() - 0.5) * 40,
+            y: 132 + Math.random() * 14,
+            vy: 18 + Math.random() * (14 + gear * 2),
+            vx: (Math.random() - 0.5) * 14,
+            life: 0.6 + Math.random() * 0.9,
+            age: Math.random() * 0.6,
+            size: 1.5 + Math.random() * 2,
+          });
+        }
+        const dt = 0.016;
+        for (let i = S.sparks.length - 1; i >= 0; i--) {
+          const sp = S.sparks[i];
+          sp.age += dt;
+          sp.x += (sp.vx + Math.sin(now * 5 + i) * 6) * dt;
+          sp.y -= sp.vy * dt;
+          const a = Math.max(0, 1 - sp.age / sp.life);
+          if (a <= 0) { S.sparks.splice(i, 1); continue; }
+          ctx.fillStyle = neon
+            ? `rgba(0, 240, 255, ${a.toFixed(2)})`
+            : `rgba(255, 196, 86, ${a.toFixed(2)})`;
+          if (neon) ctx.fillRect(sp.x, sp.y, sp.size * 1.4, sp.size * 1.4);
+          else { ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2); ctx.fill(); }
+        }
+        ctx.strokeStyle = neon ? 'rgba(255, 43, 214, 0.14)' : 'rgba(240, 168, 64, 0.14)';
+        ctx.lineWidth = 1.4;
+        for (let r = 0; r < 2; r++) {
+          ctx.beginPath();
+          for (let deg = -135; deg <= 135; deg += 6) {
+            const rad = deg * Math.PI / 180;
+            const radPx = 152 + r * 14 + Math.sin(now * 4 + deg * 0.12 + r * 2) * 2.2;
+            const x = 200 + radPx * Math.sin(rad);
+            const y = 205 - radPx * Math.cos(rad);
+            if (deg === -135) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      } else if (s.phase === 'ignition') {
+        S.sparks.length = 0;
+        for (let i = 0; i < 6; i++) {
+          const ang = (now * 2.2 + i * 1.05);
+          const dist = 10 + ((now * 16 + i * 5) % 16);
+          const a = 1 - (dist - 10) / 16;
+          ctx.fillStyle = `rgba(240, 168, 64, ${a.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(200 + Math.cos(ang) * dist, 114 + Math.sin(ang) * dist * 0.7, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        S.sparks.length = 0;
+      }
+    }
+    requestAnimationFrame(tickFx);
+  };
+  requestAnimationFrame(tickFx);
+}
+
+/* ---------------- modals & hold-to-confirm ---------------- */
+function openModal({ title, bodyHtml, buttons = [] }) {
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = bodyHtml;
+  const foot = $('modalFoot');
+  foot.innerHTML = '';
+  for (const b of buttons) {
+    const btn = document.createElement('button');
+    btn.className = b.cls || 'btn btn-quiet';
+    btn.textContent = b.label;
+    btn.addEventListener('click', b.onClick);
+    foot.append(btn);
+  }
+  $('modalBackdrop').hidden = false;
+}
+function closeModal() { $('modalBackdrop').hidden = true; }
+$('modalClose').addEventListener('click', closeModal);
+$('modalBackdrop').addEventListener('click', (e) => { if (e.target === $('modalBackdrop')) closeModal(); });
+
+function bindHoldButton(btn, needsHold, onFire) {
+  let timer = null, raf = null, t0 = 0;
+  const HOLD_MS = 600;
+  const cancel = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    btn.style.setProperty('--hold-p', '0%');
+    btn.classList.remove('is-holding');
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    if (btn.disabled || e.button !== 0) return;
+    if (!needsHold()) { onFire(); return; }
+    btn.setPointerCapture(e.pointerId);
+    t0 = performance.now();
+    btn.classList.add('is-holding');
+    const step = () => {
+      const p = Math.min(100, ((performance.now() - t0) / HOLD_MS) * 100);
+      btn.style.setProperty('--hold-p', `${p.toFixed(0)}%`);
+      if (p < 100 && timer) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    timer = setTimeout(() => { cancel(); onFire(); }, HOLD_MS);
+  });
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && !btn.disabled) { e.preventDefault(); onFire(); }
+  });
+}
+
+function openTurboSheet() {
+  const choices = [[15, '15 minutes'], [30, '30 minutes'], [60, '60 minutes'], [0, 'Until changed']];
+  openModal({
+    title: 'Turbo duration',
+    bodyHtml: '<p class="muted">Run at full power (level 10), then return to your previous setting.</p><div class="turbo-choices" id="turboChoices"></div>',
+    buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }],
+  });
+  const box = $('turboChoices');
+  for (const [m, label] of choices) {
+    const b = document.createElement('button');
+    b.className = 'btn btn-quiet';
+    b.textContent = label;
+    b.addEventListener('click', () => { closeModal(); holdQuick(); runAction('turbo', [m], 'start turbo'); });
+    box.append(b);
+  }
+}
+
+function openRefillModal() {
+  openModal({
+    title: 'Refilled the tank',
+    bodyHtml: '<p class="muted">Enter the litres you added to calibrate the fuel-use estimate (leave blank if you just topped up).</p>' +
+      '<input class="input" id="modalRefillLitres" inputmode="decimal" placeholder="Litres added (optional)">',
+    buttons: [
+      { label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal },
+      {
+        label: 'Mark full',
+        cls: 'btn btn-primary',
+        onClick: async () => {
+          const added = num($('modalRefillLitres').value);
+          closeModal();
+          const res = await runAction('refill', [added], 'record the refill');
+          if (res && res.ok) {
+            toast(added && res.factor != null
+              ? `Tank marked full. Fuel-use calibration is now ${Math.round(res.factor * 100)} % of the standard figures.`
+              : 'Tank marked full.');
+          }
+        },
+      },
+    ],
+  });
+}
+
 /* ---------------- controls ---------------- */
-$('powerBtn').addEventListener('click', () => {
+bindHoldButton($('powerBtn'), () => { const s = st(); return !!s && !isOn(s); }, () => {
   const s = st();
   if (!s || S.pending.power || Date.now() < (S.powerHoldUntil || 0)) return;
   S.powerHoldUntil = Date.now() + 1500;
@@ -359,19 +597,21 @@ $('estopBtn').addEventListener('click', async () => {
 });
 const prog = () => (S.snap && S.snap.program) || {};
 const holdQuick = () => { S.quickHoldUntil = Date.now() + 1500; safeRender(); };
-$('turboBtn').addEventListener('click', () => {
+bindHoldButton($('turboBtn'), () => { const s = st(); return prog().program !== 'turbo' && (!s || !isOn(s)); }, () => {
   if (Date.now() < (S.quickHoldUntil || 0)) return;
+  if (prog().program === 'turbo') { holdQuick(); runAction('cancel_program', [], 'end turbo'); return; }
+  const s = st();
+  if (s && isOn(s)) { openTurboSheet(); return; }
   holdQuick();
-  if (prog().program === 'turbo') runAction('cancel_program', [], 'end turbo');
-  else runAction('turbo', [null], 'start turbo');
+  runAction('turbo', [null], 'start turbo');
 });
-$('burnBtn').addEventListener('click', () => {
+bindHoldButton($('burnBtn'), () => { const s = st(); return prog().program !== 'burn_off' && (!s || !isOn(s)); }, () => {
   if (Date.now() < (S.quickHoldUntil || 0)) return;
   holdQuick();
   if (prog().program === 'burn_off') runAction('cancel_program', [], 'end the burn-off');
   else runAction('burn_off_now', [null], 'start the burn-off');
 });
-$('primeBtn').addEventListener('click', () => {
+bindHoldButton($('primeBtn'), () => { const s = st(); return !s || s.phase !== 'priming'; }, () => {
   if (Date.now() < (S.quickHoldUntil || 0)) return;
   holdQuick();
   const s = st();
@@ -479,6 +719,7 @@ function statusText(s) {
       return s.set_level ? `Heating at level ${s.set_level}` : 'Heating';
     case 'cooldown': return 'Cooling down. The fan runs until the heat exchanger is cool.';
     case 'shutting_down': return 'Shutting down';
+    case 'cleaning': return 'Cleaning: the heater is burning off carbon';
     case 'priming': return s.priming_remaining_s > 0 ? `Priming fuel pump (${s.priming_remaining_s}s)` : 'Priming fuel pump';
     case 'ventilation': return 'Fan only, no fuel burning';
     case 'off': case 'standby': return 'Standby';
@@ -519,14 +760,20 @@ function renderReadings(s) {
   // [label, value, unit, icon, chip colour, extra class, extra html]
   const items = [];
   const u = S.snap && S.snap.usage;
+  const age = S.snap ? S.snap.status_age : null;
+  const stale = !!(S.snap && (S.snap.link === 'reconnecting' || (S.snap.link === 'connected' && age != null && age > 6)));
   if (s) {
     items.push(['Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
-    const vWarn = s.voltage != null && (s.voltage < 11.5 || s.voltage > 15.5);
-    items.push(['Supply voltage', s.voltage != null ? s.voltage.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
+    const pv = (s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
+    if (pv != null && pv > 16.0) S.prevAlert.is24v = true;
+    const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
+    const vWarn = pv != null && pv < vThresh;
+    items.push(['Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
     if (u) {
       items.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      items.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
       items.push(['Fuel left (est.)', u.fuel_left_l.toFixed(1), `L (${Math.round(u.fuel_pct)} %)`, 'i-drop', 'var(--teal)',
-        u.low ? 'is-low' : '', `<div class="fuel-meter"><i style="width:${u.fuel_pct}%"></i></div>`]);
+        u.low ? 'is-low' : '', `<div class="fuel-meter"><i style="width:${u.fuel_pct}%"></i></div><button class="btn btn-quiet btn-small" id="dashRefillBtn" style="margin-top:8px">Refilled</button>`]);
       items.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
     }
     if (s.altitude != null) items.push(['Altitude', String(s.altitude), s.altitude_unit === 'ft' ? 'ft' : 'm', 'i-mountain', 'var(--steel)']);
@@ -536,10 +783,17 @@ function renderReadings(s) {
     }
     if (s.info && s.info['Heater clock']) items.push(['Heater clock', s.info['Heater clock'], '', 'i-clock', 'var(--steel)']);
   }
-  $('readings').innerHTML = items.map(([label, value, un, ico, chip, cls, extra]) =>
-    `<div class="reading ${cls || ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}</div>` +
+  const html = items.map(([label, value, un, ico, chip, cls, extra]) =>
+    `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
     `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`).join('');
+  if ($('readings').dataset.sig !== html) {
+    $('readings').dataset.sig = html;
+    $('readings').innerHTML = html;
+  }
 }
+$('readings').addEventListener('click', (e) => {
+  if (e.target.closest('#dashRefillBtn')) openRefillModal();
+});
 
 /* ---------------- programmes, emergency, cool-down ---------------- */
 const PROGRAM_COPY = {
@@ -975,12 +1229,18 @@ async function saveConfig(patch) {
     }
   }
   fillAppSettings();
-  if ('theme' in patch || 'style' in patch) applyTheme();
+  if ('theme' in patch || 'style' in patch || 'calm_visuals' in patch || 'neon_glow' in patch || 'neon_accent' in patch) applyTheme();
 }
 function fillAppSettings() {
   const c = S.cfg;
   if (!c) return;
   $('cfgAuto').checked = !!c.auto_connect;
+  $('cfgCalm').checked = !!c.calm_visuals;
+  $('cfgDiagLog').checked = c.diagnostics_log !== false;
+  $('cfgNeonGlow').value = c.neon_glow || '#ff2bd6';
+  $('cfgNeonGlowPick').value = c.neon_glow || '#ff2bd6';
+  $('cfgNeonAccent').value = c.neon_accent || '#00f0ff';
+  $('cfgNeonAccentPick').value = c.neon_accent || '#00f0ff';
   $('cfgPin').value = String(c.pin).padStart(4, '0');
   $('cfgNeo').value = c.neo_password;
   $('cfgMac').value = c.mac_override || '';
@@ -992,9 +1252,33 @@ function fillAppSettings() {
   $('cfgBoStop').checked = !!c.burn_off_on_stop;
   $('cfgTurbo').value = ['15', '30', '60', '0'].includes(String(c.turbo_minutes)) ? String(c.turbo_minutes) : '30';
   $('cfgLow').value = ['10', '15', '20', '25'].includes(String(c.low_fuel_pct)) ? String(c.low_fuel_pct) : '15';
-  document.querySelectorAll('[data-style-choice]').forEach((b) =>
-    b.setAttribute('aria-checked', String(b.dataset.styleChoice === (c.style || 'simple'))));
+  $('cfgNotifyAlerts').checked = c.notify_alerts !== false;
+  $('cfgNotifyLink').checked = c.notify_link !== false;
+  $('cfgNotifyFaults').checked = c.notify_faults !== false;
+  $('cfgNotifyFuel').checked = c.notify_fuel !== false;
+  $('cfgNotifyProg').checked = c.notify_programme !== false;
 }
+$('cfgCalm').addEventListener('change', (e) => saveConfig({ calm_visuals: e.target.checked }));
+$('cfgDiagLog').addEventListener('change', (e) => {
+  saveConfig({ diagnostics_log: e.target.checked });
+  if (!e.target.checked) { S.log = []; rebuildLog(); }
+});
+$('cfgNeonGlowPick').addEventListener('input', (e) => saveConfig({ neon_glow: e.target.value }));
+$('cfgNeonAccentPick').addEventListener('input', (e) => saveConfig({ neon_accent: e.target.value }));
+$('cfgNeonGlow').addEventListener('change', (e) => saveConfig({ neon_glow: e.target.value.trim() }));
+$('cfgNeonAccent').addEventListener('change', (e) => saveConfig({ neon_accent: e.target.value.trim() }));
+document.querySelectorAll('[data-neon-preset]').forEach((b) =>
+  b.addEventListener('click', () => {
+    const [g, a] = b.dataset.neonPreset.split(',');
+    saveConfig({ neon_glow: g, neon_accent: a });
+  }));
+$('togglePin').addEventListener('click', () => { const el = $('cfgPin'); el.type = el.type === 'password' ? 'text' : 'password'; });
+$('toggleNeo').addEventListener('click', () => { const el = $('cfgNeo'); el.type = el.type === 'password' ? 'text' : 'password'; });
+$('cfgNotifyAlerts').addEventListener('change', (e) => saveConfig({ notify_alerts: e.target.checked }));
+$('cfgNotifyLink').addEventListener('change', (e) => saveConfig({ notify_link: e.target.checked }));
+$('cfgNotifyFaults').addEventListener('change', (e) => saveConfig({ notify_faults: e.target.checked }));
+$('cfgNotifyFuel').addEventListener('change', (e) => saveConfig({ notify_fuel: e.target.checked }));
+$('cfgNotifyProg').addEventListener('change', (e) => saveConfig({ notify_programme: e.target.checked }));
 $('cfgFan').addEventListener('change', (e) => saveConfig({ fan_only_opt_in: e.target.checked }));
 $('cfgBoStart').addEventListener('change', (e) => saveConfig({ burn_off_on_start: e.target.checked }));
 $('cfgBoStop').addEventListener('change', (e) => saveConfig({ burn_off_on_stop: e.target.checked }));
@@ -1002,8 +1286,6 @@ $('cfgTurbo').addEventListener('change', (e) => saveConfig({ turbo_minutes: +e.t
 $('cfgLow').addEventListener('change', (e) => saveConfig({ low_fuel_pct: +e.target.value }));
 $('boMinus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) - 1 }));
 $('boPlus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) + 1 }));
-document.querySelectorAll('[data-style-choice]').forEach((b) =>
-  b.addEventListener('click', () => saveConfig({ style: b.dataset.styleChoice })));
 
 /* fuel & run time (per heater; needs a connection) */
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
@@ -1024,7 +1306,22 @@ const saveRates = () => {
 };
 $('lphMin').addEventListener('change', saveRates);
 $('lphMax').addEventListener('change', saveRates);
-$('resetRun').addEventListener('click', () => runAction('reset_run_total', [], 'reset the total'));
+$('setFuelBtn').addEventListener('click', async () => {
+  const v = num($('setFuelInput').value);
+  if (v == null) return;
+  const res = await runAction('set_fuel_left', [v], 'set fuel left');
+  if (res && res.ok) { $('setFuelInput').value = ''; toast(`Fuel left set to ${v.toFixed(1)} L.`); }
+});
+$('resetRun').addEventListener('click', () => {
+  openModal({
+    title: 'Reset total heating time?',
+    bodyHtml: '<p class="muted">This clears the cumulative heating hours recorded for this heater.</p>',
+    buttons: [
+      { label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal },
+      { label: 'Reset', cls: 'btn btn-primary', onClick: () => { closeModal(); runAction('reset_run_total', [], 'reset the total'); } },
+    ],
+  });
+});
 function renderUsageSettings() {
   const u = S.snap && S.snap.usage;
   $('usageNote').hidden = !!u;
@@ -1082,6 +1379,19 @@ function appendLog() {
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 $('showPolls').addEventListener('change', rebuildLog);
+$('copyLog').addEventListener('click', async () => {
+  const text = S.log.map((e) => {
+    const d = new Date(e.t * 1000);
+    const time = d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+    return `${time}  ${e.dir.toUpperCase()}  ${e.hex}  ${e.note}`.trim();
+  }).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Diagnostics log copied to clipboard.');
+  } catch (e) {
+    toast('Could not copy log to clipboard.', 'error');
+  }
+});
 $('exportLog').addEventListener('click', async () => {
   const res = await bridge.call('export_log');
   toast(res.ok ? `Log saved to ${res.path}` : `Couldn't save the log: ${res.error}`, res.ok ? 'info' : 'error');
@@ -1156,6 +1466,12 @@ function renderConnection() {
     }
     $('scanBtn').disabled = busy || snap.scanning;
     $('demoBtn').disabled = busy;
+    const rb = $('reconnectBtn');
+    const lastAddr = S.cfg && S.cfg.last_device;
+    const lastName = (S.cfg && S.cfg.last_device_name) || lastAddr;
+    rb.hidden = !(link === 'idle' && lastAddr && !snap.scanning);
+    if (!rb.hidden) rb.textContent = `Reconnect to ${lastName}`;
+    rb.disabled = busy;
     $('scanBtn').textContent = snap.scanning ? 'Searching…' : 'Find heaters';
     const devs = snap.devices || [];
     $('devicesBox').hidden = !(snap.scanning || devs.length) || busy;
@@ -1255,6 +1571,20 @@ function renderDashboard() {
   }
 }
 
+function renderInfo() {
+  const snap = S.snap || {};
+  const d = snap.device;
+  const rows = (d && ['connected', 'reconnecting'].includes(snap.link))
+    ? [
+        ['Name', d.name || '(no name)'],
+        ['Address', snap.demo ? 'Demo heater' : d.address],
+        ['Protocol', snap.family_label || snap.family || 'Detecting…'],
+      ]
+    : [['Heater', 'Not connected']];
+  $('infoHeater').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd></dd></div>`).join('');
+  $('infoHeater').querySelectorAll('dd').forEach((dd, i) => { dd.textContent = rows[i][1]; });
+}
+
 function render() {
   if (!S.colors) readColors();
   settlePending();
@@ -1262,15 +1592,27 @@ function render() {
   renderEmergency();
   if (S.view === 'dashboard') renderDashboard();
   if (S.view === 'settings') { renderHeaterSettings(); renderUsageSettings(); }
-  if (S.view === 'diagnostics') { renderFacts(); appendLog(); }
+  if (S.view === 'diagnostics') {
+    const on = !S.cfg || S.cfg.diagnostics_log !== false;
+    $('logOffNote').hidden = on;
+    $('logBox').hidden = !on;
+    renderFacts();
+    if (on) appendLog();
+  }
+  if (S.view === 'info') renderInfo();
   renderCharts();
 }
 
 /* ---------------- polling loop ---------------- */
+function notifyEnabled(cat) {
+  if (!S.cfg) return true;
+  if (S.cfg.notify_alerts === false) return false;
+  return S.cfg[cat] !== false;
+}
 function apply(snap) {
   if (snap.seq < S.seq) { S.history = []; S.log = []; S.logRendered = 0; $('logBody').innerHTML = ''; }
   const key = snap.device ? snap.device.address : null;
-  if (key && key !== S.deviceKey) { S.history = []; S.pending = {}; }
+  if (key && key !== S.deviceKey) { S.history = []; S.pending = {}; S.prevAlert = { fault: null, lowV: false, is24v: false, coHigh: false, lowFuel: false, prog: null, link: 'idle' }; }
   if (key) S.deviceKey = key;
   if (snap.history.length) S.history.push(...snap.history);
   if (S.history.length > 3600) S.history.splice(0, S.history.length - 3600);
@@ -1282,11 +1624,50 @@ function apply(snap) {
   }
   S.seq = snap.seq;
   S.snap = snap;
+  const s = snap.state;
+  const pa = S.prevAlert;
+  const fault = s && s.error_text ? `${s.error_text}${s.error_code ? ` (E-${String(s.error_code).padStart(2, '0')})` : ''}` : null;
+  if (fault && fault !== pa.fault && notifyEnabled('notify_faults')) toast(`Heater fault: ${fault}`, 'error');
+  pa.fault = fault;
+
+  const pv = (s && s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
+  if (pv != null) {
+    if (pv > 16.0) pa.is24v = true;
+    const lo = pa.is24v ? 23.6 : 11.8;
+    const hi = pa.is24v ? 24.4 : 12.2;
+    if (!pa.lowV && pv < lo) {
+      pa.lowV = true;
+      if (notifyEnabled('notify_faults')) toast(`Supply voltage is low (${pv.toFixed(1)} V).`, 'error');
+    } else if (pa.lowV && pv >= hi) {
+      pa.lowV = false;
+    }
+  }
+
+  if (s && s.co_ppm != null) {
+    if (!pa.coHigh && s.co_ppm >= 50) {
+      pa.coHigh = true;
+      toast(`High CO reading: ${Math.round(s.co_ppm)} ppm. Ventilate immediately.`, 'error');
+    } else if (pa.coHigh && s.co_ppm < 40) {
+      pa.coHigh = false;
+    }
+  }
+
   const low = !!(snap.usage && snap.usage.low);
-  if (low && !S.lowWarned) {
+  if (low && !pa.lowFuel && notifyEnabled('notify_fuel')) {
     toast(`Fuel is low: about ${snap.usage.fuel_left_l.toFixed(1)} L left (estimate). Refill soon to avoid running dry.`, 'error');
   }
+  pa.lowFuel = low;
   S.lowWarned = low;
+
+  const p = snap.program || {};
+  if (pa.link === 'connected' && snap.link === 'reconnecting' && p.program && notifyEnabled('notify_link')) {
+    toast(`Connection lost while ${p.program.replace('_', '-')} is running.`, 'error');
+  }
+  if (pa.prog && !p.program && snap.link === 'connected' && notifyEnabled('notify_programme')) {
+    toast(`${pa.prog === 'turbo' ? 'Turbo' : pa.prog === 'burn_off' ? 'Burn-off' : 'Shutdown'} finished.`);
+  }
+  pa.prog = p.program || null;
+  pa.link = snap.link;
 }
 async function tick() {
   try {
@@ -1304,11 +1685,27 @@ async function tick() {
   try {
     S.cfg = await bridge.call('get_config');
     const info = await bridge.call('app_info');
+    $('infoVersion').textContent = info.version || '--';
+    $('infoRevision').textContent = info.revision || '--';
+    $('infoBuildDate').textContent = info.build_date || 'Source';
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
-      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC and HeatGenie / Boygu heaters. Open source under the MIT License.';
+      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC, Hcalory (MVP1) and HeatGenie / Boygu heaters. Open source under the MIT License.';
   } catch (e) {
     S.cfg = { theme: 'system' };
   }
+  const REPO_URL = 'https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows';
+  $('infoRepoBtn').addEventListener('click', () => bridge.call('open_url', REPO_URL));
+  $('infoChangelogBtn').addEventListener('click', () => bridge.call('open_url', `${REPO_URL}/blob/main/CHANGELOG.md`));
+  $('infoIssuesBtn').addEventListener('click', () => bridge.call('open_url', `${REPO_URL}/issues`));
+  $('infoNoticesBtn').addEventListener('click', async () => {
+    const res = await bridge.call('third_party_notices');
+    openModal({
+      title: 'Third-party notices',
+      bodyHtml: `<pre class="modal-pre" id="noticesPre"></pre>`,
+      buttons: [{ label: 'Close', cls: 'btn btn-primary', onClick: closeModal }],
+    });
+    $('noticesPre').textContent = (res && res.ok) ? res.text : ((res && res.error) || 'Could not load notices.');
+  });
   fillAppSettings();
   applyTheme();
   tick();

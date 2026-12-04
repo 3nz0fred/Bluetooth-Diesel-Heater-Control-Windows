@@ -16,9 +16,20 @@ OP_POLL, OP_SET, OP_ON, OP_OFF = 0x00, 0x51, 0x5A, 0x5C
 RUN_TYPES = {1: "level", 2: "temperature"}
 RUN_CODES = {"level": 1, "temperature": 2}
 PHASES = {0: "off", 1: "self_test", 2: "ignition", 4: "ignition", 5: "running",
-          7: "cooldown", 8: "cooldown", 160: "standby", 171: "ventilation"}
-ON_STATES = {1, 2, 4, 5, 171}
+          7: "cooldown", 8: "cooldown", 160: "standby", 170: "cleaning", 171: "ventilation"}
+ON_STATES = {1, 2, 4, 5, 170, 171}
 OFF_STATES = {0, 7, 8, 160}
+LEVEL_TARGETS = (8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
+NEO_TANKS = {5, 7, 9, 10, 15, 20}
+NEO_PUMPS = {16, 22, 28, 32}
+
+
+def neo_level_target(level: int) -> int:
+    return LEVEL_TARGETS[clamp(int(level), 1, 10) - 1]
+
+
+def _known(raw: int, ok: set, unit: str) -> str:
+    return f"{raw} {unit}" if raw in ok else f"Unknown ({raw})"
 
 
 def crc16_modbus(data: bytes) -> int:
@@ -126,6 +137,8 @@ class NeoProtocol(Protocol):
                 lo, hi = frame[4], frame[5]
                 if 0 < lo < hi <= 99:
                     self._range = (lo, hi)
+                if len(frame) >= 17:
+                    self._parse_config(frame)
             elif head == 0xA5 and len(frame) >= 8:
                 if frame[4] in RUN_TYPES:
                     self.state.mode = RUN_TYPES[frame[4]]
@@ -139,6 +152,15 @@ class NeoProtocol(Protocol):
         except (IndexError, struct.error):
             return False
         return False
+
+    def _parse_config(self, f: bytes) -> None:
+        if all(f[i] == 0 for i in range(13, 17)):
+            return
+        info = self.state.info
+        info["Work mode"] = {1: "Normal", 2: "Max heat"}.get(f[13], f"Unknown ({f[13]})")
+        info["Auto start/stop"] = {0: "Off", 1: "On"}.get(f[14], f"Unknown ({f[14]})")
+        info["Tank"] = _known(f[15], NEO_TANKS, "L")
+        info["Pump flow"] = _known(f[16], NEO_PUMPS, "ml")
 
     def _parse_status(self, f: bytes) -> None:
         s = self.state
@@ -157,6 +179,10 @@ class NeoProtocol(Protocol):
             s.set_temp = f[15]
         else:
             s.set_level = f[15] or s.set_level
+        if s.mode == "level" and s.set_level is not None and 1 <= s.set_level <= 10:
+            s.info["Level target"] = f"{neo_level_target(s.set_level)} °C"
+        else:
+            s.info.pop("Level target", None)
         s.altitude = struct.unpack_from(">H", f, 32)[0]
         s.cabin_temp = struct.unpack_from("b", f, 35)[0]
         # fault bytes aren't mapped for this board yet: leave error_code/text unknown (None)

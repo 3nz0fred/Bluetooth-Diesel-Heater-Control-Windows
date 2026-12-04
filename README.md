@@ -45,8 +45,7 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app e
 programme safely: a shutdown sequence stops the heater, and turbo or burn-off returns it to
 your previous setting. On heaters without a Bluetooth priming command, use the heater's own panel.
 
-**Style:** Settings lets you choose between a Simple style (colour only for heat) and a
-Colourful style (vivid backgrounds and coloured icons), each in dark or light.
+**Themes & Visuals:** Settings offers 5 themes (**System**, **Dark**, **Light**, **Colourful**, and **Neon** with 5 presets + custom glow/accent colour pickers), plus a **Calm visuals** toggle to pause animations and glows. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
 
 ## Supported heater protocols
 Compatible heaters use different Bluetooth protocols depending on their controller board.
@@ -56,9 +55,11 @@ The app supports and auto-detects all of them:
 |---|---|---|
 | AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Full |
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Diagnostics → Export log to capture them |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level (with level-target °C info), cleaning phase, `0x5C` config info, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Diagnostics → Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target) |
 | HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (readings, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
+| Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Export a diagnostics log so support can be added |
 
 Protocol details and sources: [docs/protocol-research.md](docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

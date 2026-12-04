@@ -90,6 +90,7 @@ Write-Step 'Building BluetoothDieselHeaterControl.exe with PyInstaller'
     --icon assets\icon.ico --version-file build_version_info.txt `
     --add-data "heater_app\web;heater_app\web" `
     --add-data "assets\icon.ico;assets" `
+    --add-data "THIRD_PARTY_NOTICES.md;." `
     --collect-all webview --collect-all bleak --collect-submodules winrt `
     --hidden-import clr main.py
 if ($LASTEXITCODE -ne 0) { Fail 'ERROR: PyInstaller failed.' }

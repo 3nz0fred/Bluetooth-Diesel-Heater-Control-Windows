@@ -39,6 +39,9 @@
     <symbol id="i-mountain" viewBox="0 0 24 24"><path d="M2.5 19.5 9 8.5l4 6.5 2.8-4 5.7 8.5z"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4 4 0 0 1-.4-8 5.6 5.6 0 0 1 10.8-1A4.3 4.3 0 0 1 17 18.5z"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 2.5v4M8.5 6.5h7v5.5L12 15.5 8.5 12z"/><path d="M12 15.5v2.2c0 1 .8 1.3 1.3 1.8s.5 1.3-.1 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   </defs>
 </svg>
 
@@ -53,6 +56,7 @@
       <li><button class="nav-item" data-view="history"><svg class="ico"><use href="#i-chart"/></svg>History</button></li>
       <li><button class="nav-item" data-view="settings"><svg class="ico"><use href="#i-sliders"/></svg>Settings</button></li>
       <li><button class="nav-item" data-view="diagnostics"><svg class="ico"><use href="#i-pulse"/></svg>Diagnostics</button></li>
+      <li><button class="nav-item" data-view="info"><svg class="ico"><use href="#i-info"/></svg>Info</button></li>
     </ul>
 
     <button class="estop" id="estopBtn" hidden title="Cuts the fuel immediately and cancels every programme">
@@ -94,6 +98,7 @@
           <h1 id="connectTitle">No heater connected</h1>
           <p id="connectText">Close the phone app first. The heater only talks to one device at a time. Then find it here.</p>
           <div class="connect-actions">
+            <button class="btn btn-primary" id="reconnectBtn" hidden>Reconnect</button>
             <button class="btn btn-primary" id="scanBtn">Find heaters</button>
             <button class="btn btn-quiet" id="demoBtn">Try the demo heater</button>
           </div>
@@ -110,6 +115,7 @@
       <div class="panel" id="panel" hidden>
         <div class="cockpit">
           <div class="dial-wrap">
+            <div class="dial-halo" id="dialHalo" aria-hidden="true"></div>
             <svg class="dial" id="dial" viewBox="0 0 400 400" role="img" aria-label="Room temperature dial">
               <defs>
                 <radialGradient id="emberGrad" cx="50%" cy="54%" r="50%">
@@ -119,6 +125,9 @@
                 </radialGradient>
               </defs>
               <circle class="ember" id="ember" cx="200" cy="205" r="190" fill="url(#emberGrad)"/>
+              <circle class="hud-ring" id="hudRing" cx="200" cy="205" r="181" hidden/>
+              <path class="level-ring" id="levelRing" d="" hidden/>
+              <path class="pending-arc" id="pendingArc" d="" hidden/>
               <g id="ticks"></g>
               <g id="targetMark" class="target-mark" tabindex="-1">
                 <circle class="target-hit" r="22"/>
@@ -127,6 +136,7 @@
               <text class="dial-scale" id="scaleMin" x="96" y="336">8°</text>
               <text class="dial-scale" id="scaleMax" x="304" y="336" text-anchor="end">36°</text>
             </svg>
+            <canvas class="dial-fx" id="dialFx" width="400" height="400" aria-hidden="true"></canvas>
             <div class="dial-center">
               <div class="dial-anim" id="dialAnim" aria-hidden="true">
                 <svg class="anim-flame" viewBox="0 0 40 48"><defs><linearGradient id="flameGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--hot)"/><stop offset=".55" stop-color="var(--ember)"/><stop offset="1" stop-color="var(--amber)"/></linearGradient></defs>
@@ -257,21 +267,47 @@
         </div>
         <div class="sheet">
           <h2>This app</h2>
-          <div class="row">
-            <div class="row-text"><span class="row-label">Theme</span></div>
-            <div class="segmented segmented-small" id="themeSeg">
-              <button data-theme-choice="system">System</button>
-              <button data-theme-choice="dark">Dark</button>
-              <button data-theme-choice="light">Light</button>
+          <div class="row row-stack">
+            <div class="row-text"><span class="row-label">Theme</span>
+              <span class="row-help">System, Dark, Light, Colourful (vivid gradients), or Neon (HUD).</span></div>
+            <div class="theme-cards" id="themeSeg" role="radiogroup" aria-label="Theme">
+              <button class="theme-card" data-theme-choice="system"><span class="tc-prev tc-system"><i></i></span><span>System</span></button>
+              <button class="theme-card" data-theme-choice="dark"><span class="tc-prev tc-dark"><i></i></span><span>Dark</span></button>
+              <button class="theme-card" data-theme-choice="light"><span class="tc-prev tc-light"><i></i></span><span>Light</span></button>
+              <button class="theme-card" data-theme-choice="colourful"><span class="tc-prev tc-colourful"><i></i></span><span>Colourful</span></button>
+              <button class="theme-card" data-theme-choice="neon"><span class="tc-prev tc-neon"><i></i></span><span>Neon</span></button>
+            </div>
+          </div>
+          <div id="neonCustomRow" hidden>
+            <div class="row row-stack">
+              <div class="row-text"><span class="row-label">Neon presets</span></div>
+              <div class="neon-presets" id="neonPresets">
+                <button class="btn btn-quiet btn-small" data-neon-preset="#ff2bd6,#00f0ff">Cyber</button>
+                <button class="btn btn-quiet btn-small" data-neon-preset="#ff5e7e,#ffd166">Synthwave</button>
+                <button class="btn btn-quiet btn-small" data-neon-preset="#00ff88,#38bdf8">Matrix</button>
+                <button class="btn btn-quiet btn-small" data-neon-preset="#ff9e00,#ff3d00">Amber HUD</button>
+                <button class="btn btn-quiet btn-small" data-neon-preset="#7dd3fc,#c084fc">Ice</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgNeonGlow">Neon glow colour</label></div>
+              <div class="row-ctl">
+                <input type="color" class="color-swatch" id="cfgNeonGlowPick" value="#ff2bd6" aria-label="Pick neon glow colour">
+                <input class="input input-sm" id="cfgNeonGlow" maxlength="7" placeholder="#ff2bd6">
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgNeonAccent">Neon accent colour</label></div>
+              <div class="row-ctl">
+                <input type="color" class="color-swatch" id="cfgNeonAccentPick" value="#00f0ff" aria-label="Pick neon accent colour">
+                <input class="input input-sm" id="cfgNeonAccent" maxlength="7" placeholder="#00f0ff">
+              </div>
             </div>
           </div>
           <div class="row">
-            <div class="row-text"><span class="row-label">Style</span>
-              <span class="row-help">Simple keeps colour for heat only. Colourful adds vivid backgrounds and coloured icons.</span></div>
-            <div class="segmented segmented-small" id="styleSeg">
-              <button data-style-choice="simple">Simple</button>
-              <button data-style-choice="colourful"><svg class="ico"><use href="#i-palette"/></svg>Colourful</button>
-            </div>
+            <div class="row-text"><label class="row-label" for="cfgCalm">Calm visuals</label>
+              <span class="row-help">Pauses animations, flame flicker, and scanlines while keeping theme colours.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgCalm"><span></span></label>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater<span class="tag-exp">Experimental</span></label>
@@ -284,14 +320,25 @@
             <label class="switch"><input type="checkbox" id="cfgAuto"><span></span></label>
           </div>
           <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgDiagLog">Keep a diagnostics log</label>
+              <span class="row-help">Records Bluetooth traffic for troubleshooting. Turn off to stop recording and clear the current buffer.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgDiagLog"><span></span></label>
+          </div>
+          <div class="row">
             <div class="row-text"><label class="row-label" for="cfgPin">Heater PIN</label>
               <span class="row-help">Used by AirHeaterBLE and Sunster V2.1 heaters. Factory PIN is 1234.</span></div>
-            <input class="input" id="cfgPin" inputmode="numeric" maxlength="4">
+            <div class="row-ctl">
+              <input type="password" class="input input-sm" id="cfgPin" inputmode="numeric" maxlength="4">
+              <button class="btn btn-quiet btn-small" type="button" id="togglePin" aria-label="Show or hide PIN"><svg class="ico"><use href="#i-eye"/></svg></button>
+            </div>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgNeo">Sunster Neo password</label>
               <span class="row-help">Only for Neo (DZ06) heaters. Factory value is 100000000.</span></div>
-            <input class="input" id="cfgNeo" inputmode="numeric">
+            <div class="row-ctl">
+              <input type="password" class="input" id="cfgNeo" inputmode="numeric">
+              <button class="btn btn-quiet btn-small" type="button" id="toggleNeo" aria-label="Show or hide password"><svg class="ico"><use href="#i-eye"/></svg></button>
+            </div>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgPoll">Refresh every</label>
@@ -310,6 +357,32 @@
             </div>
           </details>
           <p class="muted small about" id="about"></p>
+        </div>
+
+        <div class="sheet">
+          <h2><svg class="ico h-ico"><use href="#i-alert"/></svg>Alerts</h2>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNotifyAlerts">In-app alerts</label>
+              <span class="row-help">Show toast alerts for faults, low fuel, low voltage, and programme events. High CO and emergency stop always alert.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgNotifyAlerts"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNotifyLink">Connection alerts</label>
+              <span class="row-help">Alert if the link drops while a programme is running.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgNotifyLink"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNotifyFaults">Faults and low voltage</label></div>
+            <label class="switch"><input type="checkbox" id="cfgNotifyFaults"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNotifyFuel">Low fuel</label></div>
+            <label class="switch"><input type="checkbox" id="cfgNotifyFuel"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgNotifyProg">Programme results</label></div>
+            <label class="switch"><input type="checkbox" id="cfgNotifyProg"><span></span></label>
+          </div>
         </div>
 
         <div class="sheet">
@@ -361,6 +434,14 @@
               </div>
             </div>
             <div class="row">
+              <div class="row-text"><label class="row-label" for="setFuelInput">Set fuel left manually</label>
+                <span class="row-help">Override the estimated litres remaining without marking the tank full.</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="setFuelInput" inputmode="decimal" placeholder="Litres">
+                <button class="btn btn-quiet btn-small" id="setFuelBtn">Set</button>
+              </div>
+            </div>
+            <div class="row">
               <div class="row-text"><label class="row-label" for="tankLitres">Tank size (litres)</label></div>
               <input class="input input-sm" id="tankLitres" inputmode="decimal">
             </div>
@@ -395,10 +476,12 @@
         <h1>Diagnostics</h1>
         <div class="head-actions">
           <label class="check"><input type="checkbox" id="showPolls" checked> Include status polling</label>
+          <button class="btn btn-quiet btn-small" id="copyLog"><svg class="ico"><use href="#i-copy"/></svg>Copy</button>
           <button class="btn btn-quiet btn-small" id="exportLog"><svg class="ico"><use href="#i-download"/></svg>Export log</button>
           <button class="btn btn-quiet btn-small" id="clearLog">Clear</button>
         </div>
       </header>
+      <p class="stale-note" id="logOffNote" hidden>Diagnostics logging is turned off in Settings. Turn it on to record Bluetooth traffic.</p>
       <dl class="facts" id="facts"></dl>
       <div class="log" id="logBox">
         <table class="log-table">
@@ -407,7 +490,49 @@
         </table>
       </div>
     </section>
+
+    <!-- INFO ----------------------------------------------------------- -->
+    <section class="view" id="view-info" hidden aria-label="Info">
+      <header class="view-head"><h1>Info</h1></header>
+      <div class="settings-grid">
+        <div class="sheet">
+          <h2>This app</h2>
+          <dl class="info-list">
+            <div><dt>App</dt><dd>Bluetooth Diesel Heater Control</dd></div>
+            <div><dt>Version</dt><dd id="infoVersion">--</dd></div>
+            <div><dt>Revision</dt><dd id="infoRevision">--</dd></div>
+            <div><dt>Built</dt><dd id="infoBuildDate">--</dd></div>
+          </dl>
+          <p class="muted small">Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.</p>
+        </div>
+        <div class="sheet">
+          <h2>Connected heater</h2>
+          <dl class="info-list" id="infoHeater"></dl>
+        </div>
+        <div class="sheet">
+          <h2>Licence and links</h2>
+          <p class="muted small">Free and open source under the MIT licence.</p>
+          <div class="info-actions">
+            <button class="btn btn-quiet" id="infoNoticesBtn">Third-party notices</button>
+            <button class="btn btn-quiet" id="infoRepoBtn">Repository</button>
+            <button class="btn btn-quiet" id="infoChangelogBtn">Changelog</button>
+            <button class="btn btn-quiet" id="infoIssuesBtn">Report a problem</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+</div>
+
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h2 id="modalTitle"></h2>
+      <button class="btn btn-quiet btn-small" id="modalClose" aria-label="Close"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
