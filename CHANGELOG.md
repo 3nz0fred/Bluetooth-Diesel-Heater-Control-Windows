@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.2.1] - 2026-12-04
+
+### Added
+- **HeatGenie / Boygu native support & fuel pump priming:** Promoted HeatGenie / Boygu out of experimental read-only opt-in to full native support, and added standby-only safety-gated fuel pump priming (`cmd_prime` via `0x62` setup + `0x61` pump on/off/exit, with live countdown from `registers[12..13]` LE).
+- **Expanded `"Likely a heater"` BLE scan detection:** Added `0x181A` (HeatGenie / Boygu) and `0xBD39` (Hcalory MVP2) service UUIDs plus `"vevor"`, `"mudiro"`, `"warm drive"`, `"booyood"`, `"s-a2"`, and `"tb10"` name prefixes so compatible heaters without a heater name prefix still show the badge.
+- **CBFF fan-only opt-in parity:** Wired `fan_only_opt_in` to `CBFFProtocol` (`ventilation` mode) alongside `AAProtocol`.
+
+### Changed
+- Removed the retired `heatgenie_controls_opt_in` toggle from Settings (`settings.json` ignores legacy keys cleanly).
+
 ## [2.2.0] - 2026-12-04
 
 ### Added

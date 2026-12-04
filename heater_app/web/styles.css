@@ -480,6 +480,7 @@ p { margin: 0; }
 .qbtn .ico { grid-row: span 2; width: 22px; height: 22px; }
 .qbtn-turbo .ico { color: var(--amber); }
 .qbtn-burn .ico { color: var(--ember); }
+.qbtn-prime .ico { color: var(--frost); }
 .q-title { font-weight: 700; }
 .q-sub { color: var(--muted); font-size: 12px; }
 .qbtn:hover:not(:disabled) { border-color: var(--faint); }
@@ -488,6 +489,7 @@ p { margin: 0; }
 .qbtn.is-active .ico, .qbtn.is-active .q-sub { color: #fff; }
 .qbtn-turbo.is-active { background: linear-gradient(110deg, var(--amber), var(--ember)); }
 .qbtn-burn.is-active { background: linear-gradient(110deg, var(--ember), var(--hot)); }
+.qbtn-prime.is-active { background: linear-gradient(110deg, var(--steel), var(--frost)); }
 .qbtn.is-active::after {  /* moving sheen while a programme runs */
   content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.28) 50%, transparent 70%);
   transform: translateX(-100%); animation: sheen 2.4s ease-in-out infinite;
@@ -577,6 +579,7 @@ p { margin: 0; }
 :root[data-style="colourful"] .qbtn { background: color-mix(in srgb, var(--chip) 14%, var(--raised)); border-color: color-mix(in srgb, var(--chip) 40%, transparent); }
 :root[data-style="colourful"] .qbtn-turbo { --chip: var(--amber); }
 :root[data-style="colourful"] .qbtn-burn { --chip: var(--ember); }
+:root[data-style="colourful"] .qbtn-prime { --chip: var(--frost); }
 :root[data-style="colourful"] .segmented button[aria-checked="true"] { background: linear-gradient(100deg, var(--violet), var(--teal)); color: #fff; }
 :root[data-style="colourful"] .power:not([aria-pressed="true"]) { background: linear-gradient(100deg, color-mix(in srgb, var(--teal) 30%, var(--raised)), var(--raised)); }
 :root[data-style="colourful"] .fuel-meter i { background-color: var(--teal); }

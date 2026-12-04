@@ -126,7 +126,6 @@ class HeaterController:
     def snapshot(self, since: int = 0) -> dict:
         since = int(since or 0)
         with self._lock:
-            self._sync_control_lock_locked()
             p = self._proto
             fam = p.family if p else None
             label = FAMILY_LABELS.get(fam, fam) if fam else None
@@ -184,6 +183,10 @@ class HeaterController:
         on = bool(on)
         if on and self._emergency_busy():  # the real reason comes first
             return {"ok": False, "error": EMERGENCY_BUSY}
+        if on:
+            with self._lock:
+                if self._proto is not None and self._proto.state.phase == "priming":
+                    return {"ok": False, "error": "Stop priming the fuel pump first."}
         last = self._last_power
         if last and last[0] != on and time.monotonic() - last[1] < POWER_REVERSAL_S:
             # e.g. a double-clicked Stop: never flip a combustion heater straight back
@@ -193,6 +196,28 @@ class HeaterController:
         if res["ok"]:
             self._last_power = (on, time.monotonic())
         return res
+
+    def prime_pump(self, start: bool) -> dict:
+        start = bool(start)
+        if self._emergency_busy():
+            return {"ok": False, "error": EMERGENCY_BUSY}
+        with self._lock:
+            p, link, fresh = self._proto, self._link, self._fresh
+            busy = self.programs.busy()
+        if link != "connected" or p is None:
+            return {"ok": False, "error": "Not connected to a heater."}
+        if not fresh:
+            return {"ok": False, "error": NOT_FRESH}
+        if not p.capabilities().supports_priming:
+            return {"ok": False, "error": "Fuel pump priming is not supported by this heater."}
+        if start:
+            if busy:
+                return {"ok": False, "error": "Wait for the active programme to finish before priming."}
+            if (p.state.error_code or 0) != 0 or p.state.phase == "fault":
+                return {"ok": False, "error": "Clear the heater fault before priming the fuel pump."}
+            if p.state.power_on or p.state.phase not in ("off", "standby"):
+                return {"ok": False, "error": "Fuel pump priming is only allowed when the heater is in standby."}
+        return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming")
 
     # user changes win over any running programme (turbo, burn-off, shutdown)
     def set_mode(self, mode: str) -> dict:
@@ -295,20 +320,12 @@ class HeaterController:
     def reset_run_total(self) -> dict:
         return self._usage_call(lambda u: u.reset_total())
 
-    def _sync_control_lock_locked(self) -> None:
-        p = self._proto
-        if p is not None and p.family == "HEATGENIE":
-            want = bool(self.config.get("heatgenie_controls_opt_in"))
-            if want or not self.programs.busy():
-                p.controls_enabled = want
-
     def apply_options(self) -> None:
         """Push changed app settings into the live protocol / trackers."""
         with self._lock:
             p = self._proto
             if p is not None and hasattr(p, "allow_ventilation"):
                 p.allow_ventilation = bool(self.config.get("fan_only_opt_in"))
-            self._sync_control_lock_locked()
             if self.usage is not None:
                 self.usage.low_pct = float(self.config.get("low_fuel_pct", 15))
 

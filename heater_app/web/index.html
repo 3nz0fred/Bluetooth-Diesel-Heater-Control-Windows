@@ -158,6 +158,10 @@
                 <svg class="ico"><use href="#i-burn"/></svg>
                 <span class="q-title">Burn off soot</span><span class="q-sub" id="burnSub">10 min</span>
               </button>
+              <button class="qbtn qbtn-prime" id="primeBtn" hidden>
+                <svg class="ico"><use href="#i-refill"/></svg>
+                <span class="q-title" id="primeTitle">Prime pump</span><span class="q-sub" id="primeSub">Standby only</span>
+              </button>
             </div>
 
             <div class="field">
@@ -273,11 +277,6 @@
             <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater<span class="tag-exp">Experimental</span></label>
               <span class="row-help">Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.</span></div>
             <label class="switch"><input type="checkbox" id="cfgFan"><span></span></label>
-          </div>
-          <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgHeatGenie">Experimental controls for HeatGenie<span class="tag-exp">Experimental</span></label>
-              <span class="row-help">HeatGenie / Boygu heaters are read-only by default: the app shows their readings but won't send control commands until turned on here with the heater in sight.</span></div>
-            <label class="switch"><input type="checkbox" id="cfgHeatGenie"><span></span></label>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgAuto">Reconnect on launch</label>

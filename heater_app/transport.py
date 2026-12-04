@@ -9,8 +9,9 @@ from bleak import BleakClient, BleakScanner
 from .protocols.base import uuid16
 
 NAME_HINTS = ("byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus", "boygu",
-              "heatgenie", "nk", "nordkapp", "sunster", "diesel", "hcalory")
-SERVICE_HINTS = {uuid16(0xFFE0), uuid16(0xFFF0)}
+              "heatgenie", "nk", "nordkapp", "sunster", "diesel", "hcalory", "vevor", "mudiro",
+              "warm drive", "booyood", "s-a2", "tb10")
+SERVICE_HINTS = {uuid16(0xFFE0), uuid16(0xFFF0), uuid16(0x181A), uuid16(0xBD39)}
 
 
 class BleTransport:

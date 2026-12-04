@@ -75,13 +75,13 @@ def make(family: str, cfg: dict, mac: Optional[str],
     if family == "AA":
         p: Protocol = AAProtocol(pin=pin, allow_ventilation=bool(cfg.get("fan_only_opt_in")))
     elif family == "CBFF":
-        p = CBFFProtocol(pin=pin, mac=mac)
+        p = CBFFProtocol(pin=pin, mac=mac, allow_ventilation=bool(cfg.get("fan_only_opt_in")))
     elif family == "NEO":
         p = NeoProtocol(password=int(cfg.get("neo_password", 100000000)))
     elif family == "ABBA":
         p = ABBAProtocol()
     elif family == "HEATGENIE":
-        p = HeatGenieProtocol(controls_enabled=bool(cfg.get("heatgenie_controls_opt_in")))
+        p = HeatGenieProtocol()
     else:
         raise ValueError(f"Unknown heater family {family}")
     if uuids:

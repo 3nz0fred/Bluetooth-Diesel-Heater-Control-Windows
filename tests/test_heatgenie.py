@@ -76,19 +76,8 @@ def test_decode_subzero_fahrenheit_sentinel_and_e08_fault():
     assert s.info["Outlet temp"] == "42.5 °C"
 
 
-def test_readonly_gate_and_commands():
+def test_native_commands_and_crc():
     p = HeatGenieProtocol(clock=lambda: (14, 35), next_nonce=lambda: 7)
-    assert p.controls_locked is not None
-    with pytest.raises(ValueError):
-        p.cmd_power(True)
-    with pytest.raises(ValueError):
-        p.cmd_level(5)
-    with pytest.raises(ValueError):
-        p.cmd_temp(21.0)
-    with pytest.raises(ValueError):
-        p.cmd_setting("sync_clock", 0)
-
-    p.controls_enabled = True
     assert p.controls_locked is None
     pwr = p.cmd_power(True)[0]
     assert heatgenie_crc16(pwr) == 0
@@ -117,3 +106,43 @@ def test_service_scoped_detection():
         ("HEATGENIE", "aaaa", "bbbb")
     ]
     assert detect.classify(_status_frame(52), None) == "HEATGENIE"
+
+
+def test_priming_commands_and_telemetry():
+    p = HeatGenieProtocol(next_nonce=lambda: 9)
+    assert p.capabilities().supports_priming is True
+    start = p.cmd_prime(True)
+    assert len(start) == 2
+    assert start[0][:6].hex() == "aa0062140900"
+    assert start[1][:6].hex() == "aa00610b0900"
+    assert all(heatgenie_crc16(f) == 0 for f in start)
+
+    stop = p.cmd_prime(False)
+    assert len(stop) == 2
+    assert stop[0][:6].hex() == "aa00610c0900"
+    assert stop[1][:6].hex() == "aa0061020900"
+    assert all(heatgenie_crc16(f) == 0 for f in stop)
+
+    f = bytearray(_status_frame(50))
+    f[8] = 7
+    f[8 + 12] = 18
+    f[8 + 13] = 0
+    crc = heatgenie_crc16(bytes(f[:48]))
+    f[48] = (crc >> 8) & 0xFF
+    f[49] = crc & 0xFF
+    assert p.parse(bytes(f))
+    assert p.state.phase == "priming"
+    assert p.state.power_on is False
+    assert p.state.priming_remaining_s == 18
+
+    assert p.parse(_status_frame(50))
+    assert p.state.priming_remaining_s is None
+
+
+def test_legacy_heatgenie_opt_in_config_ignored(tmp_path):
+    from heater_app import config
+    cfg_path = tmp_path / "settings.json"
+    cfg_path.write_text('{"heatgenie_controls_opt_in": true, "pin": 4321}', encoding="utf-8")
+    loaded = config.load(cfg_path)
+    assert loaded["pin"] == 4321
+    assert "heatgenie_controls_opt_in" not in loaded

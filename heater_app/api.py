@@ -10,7 +10,7 @@ from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
 
 CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
-          "set_level", "set_temp", "set_setting", "clear_error", "get_config", "set_config",
+          "set_level", "set_temp", "set_setting", "prime_pump", "clear_error", "get_config", "set_config",
           "export_log", "clear_log", "app_info", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total")
@@ -55,6 +55,9 @@ class Api:
 
     def set_setting(self, key, value=0):
         return self._c.set_setting(key, value)
+
+    def prime_pump(self, start):
+        return self._c.prime_pump(bool(start))
 
     # programmes
     def turbo(self, minutes=None):

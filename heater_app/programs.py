@@ -22,7 +22,7 @@ from .protocols.base import HeaterState
 
 Action = Tuple[str, object]
 MAX_LEVEL = 10
-OFF_PHASES = ("cooldown", "standby", "off", "shutting_down")
+OFF_PHASES = ("cooldown", "standby", "off", "priming", "shutting_down")
 EMERGENCY_RETRY_S = 1.0
 EMERGENCY_MAX_ATTEMPTS = 10
 EMERGENCY_WATCH_S = 8.0       # keep watching for a start that was already on its way
@@ -83,6 +83,8 @@ class ProgramEngine:
 
     def _start(self, kind: str, s: HeaterState, now: float, minutes: Optional[float],
                then: str, reason: str, restore: Optional[Action] = None) -> List[Action]:
+        if s.phase == "priming":
+            raise ValueError("Stop priming the fuel pump first.")
         if s.phase == "ventilation":
             raise ValueError("Switch fan-only off first.")
         if s.phase == "cooldown":

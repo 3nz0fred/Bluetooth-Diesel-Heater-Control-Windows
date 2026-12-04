@@ -22,7 +22,6 @@ DEFAULTS = {
     "poll_interval_s": 1.0,
     "style": "simple",            # simple | colourful
     "fan_only_opt_in": False,     # experimental fan-only on boards not known to support it
-    "heatgenie_controls_opt_in": False,  # experimental controls on HeatGenie / Boygu heaters
     "burn_off_minutes": 10,
     "burn_off_on_start": False,
     "burn_off_on_stop": False,
@@ -31,7 +30,7 @@ DEFAULTS = {
 }
 
 INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
-BOOLS = ("auto_connect", "fan_only_opt_in", "heatgenie_controls_opt_in", "burn_off_on_start", "burn_off_on_stop")
+BOOLS = ("auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop")
 
 
 def _finite(value) -> Optional[float]:

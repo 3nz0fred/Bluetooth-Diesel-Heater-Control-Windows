@@ -3,9 +3,6 @@
 Protocol constants, nibble-wise CRC16, register map, and E01-E16 fault mapping
 adapted from Sebastian Majchrzak's MIT-licensed `diesel-heater-ble` /
 `homeassistant-diesel-heater` (Copyright (c) 2025 Sebastian Majchrzak).
-
-Readings are always enabled; control commands are gated behind
-`controls_enabled` (opt-in) until verified directly on hardware.
 """
 from __future__ import annotations
 
@@ -22,6 +19,7 @@ from .base import (
 FRAME_PREFIX = 0xAA
 STATUS_TYPE = 0xF2
 CMD_BUTTON = 0x61
+CMD_MANUAL_PUMP = 0x62
 CMD_AUTO_UPDATE = 0x65
 CMD_SHORT_PARAM = 0x66
 
@@ -29,6 +27,9 @@ BTN_ON = 1
 BTN_OFF = 2
 BTN_UNIT_C = 8
 BTN_UNIT_F = 10
+BTN_PUMP_ON = 11
+BTN_PUMP_OFF = 12
+PRIMING_SECONDS = 20
 
 SHORT_RUN_MODE = 0
 SHORT_TARGET_TEMP = 1
@@ -36,11 +37,6 @@ SHORT_TARGET_GEAR = 2
 SHORT_TIMER_ADJUST = 3
 
 UNSUPPORTED_TEMP = 32760
-
-HEATGENIE_READ_ONLY = (
-    "This heater is read-only for now. Its control commands are not yet confirmed on hardware, "
-    "so controls need Settings \u2192 Experimental controls for HeatGenie."
-)
 
 
 def heatgenie_crc16(data: bytes, end_exclusive: Optional[int] = None) -> int:
@@ -80,7 +76,6 @@ class HeatGenieProtocol(Protocol):
         self,
         clock: Optional[Callable[[], Tuple[int, int]]] = None,
         next_nonce: Optional[Callable[[], int]] = None,
-        controls_enabled: bool = False,
     ) -> None:
         super().__init__()
         self.family = "HEATGENIE"
@@ -89,39 +84,26 @@ class HeatGenieProtocol(Protocol):
         self.notify_uuid = ""
         self._clock = clock or (lambda: (datetime.now().hour, datetime.now().minute))
         self._next_nonce = next_nonce or _default_nonce()
-        self.controls_enabled = controls_enabled
-
-    @property
-    def controls_locked(self) -> Optional[str]:
-        return None if self.controls_enabled else HEATGENIE_READ_ONLY
-
-    def _require_controls(self) -> None:
-        if not self.controls_enabled:
-            raise ValueError(HEATGENIE_READ_ONLY)
 
     def status_request(self) -> bytes:
         return build_heatgenie(CMD_AUTO_UPDATE, 2, 20, 30)
 
     def cmd_power(self, on: bool) -> List[bytes]:
-        self._require_controls()
         return [build_heatgenie(CMD_BUTTON, BTN_ON if on else BTN_OFF, self._next_nonce() % 255, 0)]
 
     def cmd_mode(self, mode: str) -> List[bytes]:
-        self._require_controls()
         codes = {"temperature": 0, "level": 1}
         if mode not in codes:
             raise ValueError(f"Unsupported mode {mode}")
         return [build_heatgenie(CMD_SHORT_PARAM, SHORT_RUN_MODE, 0, codes[mode])]
 
     def cmd_level(self, n: int) -> List[bytes]:
-        self._require_controls()
         lo, hi = self.capabilities().level_range
         return self.cmd_mode("level") + [
             build_heatgenie(CMD_SHORT_PARAM, SHORT_TARGET_GEAR, 0, clamp(int(n), lo, hi))
         ]
 
     def cmd_temp(self, c: float) -> List[bytes]:
-        self._require_controls()
         lo, hi = self.capabilities().temp_range
         cc = clamp(float(c), lo, hi)
         unit_f = self.state.temp_unit == "F"
@@ -131,7 +113,6 @@ class HeatGenieProtocol(Protocol):
         ]
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
-        self._require_controls()
         if key == "temp_unit":
             btn = BTN_UNIT_F if value else BTN_UNIT_C
             return [build_heatgenie(CMD_BUTTON, btn, self._next_nonce() % 255, 0)]
@@ -140,11 +121,23 @@ class HeatGenieProtocol(Protocol):
             return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, h, m)]
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
 
+    def cmd_prime(self, start: bool) -> List[bytes]:
+        if start:
+            return [
+                build_heatgenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, self._next_nonce() % 255, 0),
+                build_heatgenie(CMD_BUTTON, BTN_PUMP_ON, self._next_nonce() % 255, 0),
+            ]
+        return [
+            build_heatgenie(CMD_BUTTON, BTN_PUMP_OFF, self._next_nonce() % 255, 0),
+            build_heatgenie(CMD_BUTTON, BTN_OFF, self._next_nonce() % 255, 0),
+        ]
+
     def capabilities(self) -> Capabilities:
         return Capabilities(
             modes=["level", "temperature"],
             level_range=(1, 10),
             temp_range=(8, 36),
+            supports_priming=True,
             settings=[
                 SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
                 SettingSpec("sync_clock", "Sync heater clock to PC", "action"),
@@ -174,6 +167,7 @@ class HeatGenieProtocol(Protocol):
             8: "ventilation",
         }.get(raw_state, "unknown")
         s.power_on = raw_state in (1, 2, 3, 8)
+        s.priming_remaining_s = struct.unpack_from("<H", f, reg + 12)[0] if raw_state == 7 else None
 
         flags = f[reg + 1]
         unit_f = bool(flags & 0x10)

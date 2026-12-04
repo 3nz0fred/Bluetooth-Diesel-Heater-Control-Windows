@@ -69,7 +69,7 @@ const hasReading = () => !!st() && S.snap.status_age != null;
 const fmtTarget = (c) => (c == null ? '--' : String(Math.round(toDisp(c))));
 const live = () => S.snap && S.snap.link === 'connected' && hasReading() && S.snap.fresh;
 const controllable = () => live() && !(S.snap && S.snap.controls_locked);
-const OFF_PHASES = ['cooldown', 'standby', 'off', 'shutting_down'];
+const OFF_PHASES = ['cooldown', 'standby', 'off', 'priming', 'shutting_down'];
 // Heating (or starting) as far as the user is concerned: a heater in cool-down is "off".
 const isOn = (s) => !!s && !!s.power_on && !OFF_PHASES.includes(s.phase);
 
@@ -160,6 +160,7 @@ async function cmd(method, args, pendKey, pendValue, label) {
 }
 function confirmed(key, p, s) {
   if (key === 'power') return isOn(s) === p.value;
+  if (key === 'prime') return (s.phase === 'priming') === p.value;
   if (key === 'mode') return s.mode === p.value;
   if (key === 'temp') return s.set_temp != null && Math.abs(s.set_temp - p.value) < 0.6;
   if (key === 'level') return s.set_level === p.value;
@@ -370,6 +371,13 @@ $('burnBtn').addEventListener('click', () => {
   if (prog().program === 'burn_off') runAction('cancel_program', [], 'end the burn-off');
   else runAction('burn_off_now', [null], 'start the burn-off');
 });
+$('primeBtn').addEventListener('click', () => {
+  if (Date.now() < (S.quickHoldUntil || 0)) return;
+  holdQuick();
+  const s = st();
+  const priming = s && s.phase === 'priming';
+  cmd('prime_pump', [!priming], 'prime', !priming, priming ? 'stop priming' : 'prime the fuel pump');
+});
 $('programCard').querySelector('#programCancel').addEventListener('click', () => {
   runAction('cancel_program', [], prog().program === 'shutdown' ? 'stop now' : 'cancel');
 });
@@ -471,7 +479,7 @@ function statusText(s) {
       return s.set_level ? `Heating at level ${s.set_level}` : 'Heating';
     case 'cooldown': return 'Cooling down. The fan runs until the heat exchanger is cool.';
     case 'shutting_down': return 'Shutting down';
-    case 'priming': return 'Priming fuel pump';
+    case 'priming': return s.priming_remaining_s > 0 ? `Priming fuel pump (${s.priming_remaining_s}s)` : 'Priming fuel pump';
     case 'ventilation': return 'Fan only, no fuel burning';
     case 'off': case 'standby': return 'Standby';
     default: return s.power_on ? 'Running' : 'Standby';
@@ -483,12 +491,14 @@ function renderPhases(s) {
   if (phase === 'off') phase = 'standby';
   if (phase === 'shutting_down') phase = 'cooldown';
   const vent = phase === 'ventilation';
-  const idx = vent ? 3 : PHASE_ORDER.indexOf(phase);
+  const priming = phase === 'priming';
+  const idx = vent ? 3 : priming ? 0 : PHASE_ORDER.indexOf(phase);
   const colors = [S.colors.frost, S.colors.steel, S.colors.amber, S.colors.ember, S.colors.steel];
   document.querySelectorAll('#phases li').forEach((li, i) => {
     li.classList.toggle('is-now', i === idx);
     li.classList.toggle('is-done', idx > 0 && i < idx && i > 0);
     li.style.setProperty('--ph-color', vent && i === 3 ? S.colors.frost : colors[i]);
+    if (i === 0) li.lastChild.textContent = priming ? 'Priming' : 'Standby';
     if (i === 3) li.lastChild.textContent = vent ? 'Fan only' : 'Heating';
   });
 }
@@ -637,13 +647,28 @@ function renderQuick(s) {
     : (turboMin ? `Full power for ${turboMin} min` : 'Full power until changed');
   $('burnSub').textContent = burnOn ? `${fmtDur(p.remaining_s)} left. Tap to end`
     : `${S.cfg ? S.cfg.burn_off_minutes : 10} min at full power`;
-  // never offer full power while stopping, cooling, fan-only, or mid start/stop
+  const c = caps();
   const phase = s ? s.phase : null;
-  const blocked = !!p.emergency || p.program === 'shutdown' || !!S.pending.power
+  const priming = S.pending.prime ? S.pending.prime.value : (phase === 'priming');
+  const blocked = !!p.emergency || p.program === 'shutdown' || !!S.pending.power || priming
     || Date.now() < (S.powerHoldUntil || 0) || Date.now() < (S.quickHoldUntil || 0)
-    || ['cooldown', 'ventilation', 'shutting_down'].includes(phase);
+    || ['cooldown', 'ventilation', 'priming', 'shutting_down'].includes(phase);
   $('turboBtn').disabled = !ok || (blocked && !turboOn);
   $('burnBtn').disabled = !ok || (blocked && !burnOn);
+  const pb = $('primeBtn');
+  const showPrime = !!(c && c.supports_priming);
+  pb.hidden = !showPrime;
+  if (showPrime) {
+    pb.classList.toggle('is-active', priming);
+    $('primeTitle').textContent = S.pending.prime ? (priming ? 'Starting pump…' : 'Stopping pump…')
+      : (priming ? 'Stop priming' : 'Prime pump');
+    $('primeSub').textContent = priming
+      ? (s && s.priming_remaining_s > 0 ? `${s.priming_remaining_s}s left · Tap to stop` : 'Tap to stop')
+      : 'Standby only';
+    const canStartPrime = ok && !p.emergency && !p.program && !p.finishing && !S.pending.power
+      && !(s && s.error_code) && !isOn(s) && ['off', 'standby'].includes(phase);
+    pb.disabled = !!S.pending.prime || (priming ? (!ok || !!p.emergency) : !canStartPrime);
+  }
 }
 function renderEmergency() {
   const link = S.snap ? S.snap.link : 'idle';
@@ -962,7 +987,6 @@ function fillAppSettings() {
   const poll = String(c.poll_interval_s);
   $('cfgPoll').value = ['0.5', '1', '2', '5'].includes(poll) ? poll : String(parseFloat(poll));
   $('cfgFan').checked = !!c.fan_only_opt_in;
-  $('cfgHeatGenie').checked = !!c.heatgenie_controls_opt_in;
   $('boMinutes').textContent = c.burn_off_minutes;
   $('cfgBoStart').checked = !!c.burn_off_on_start;
   $('cfgBoStop').checked = !!c.burn_off_on_stop;
@@ -972,7 +996,6 @@ function fillAppSettings() {
     b.setAttribute('aria-checked', String(b.dataset.styleChoice === (c.style || 'simple'))));
 }
 $('cfgFan').addEventListener('change', (e) => saveConfig({ fan_only_opt_in: e.target.checked }));
-$('cfgHeatGenie').addEventListener('change', (e) => saveConfig({ heatgenie_controls_opt_in: e.target.checked }));
 $('cfgBoStart').addEventListener('change', (e) => saveConfig({ burn_off_on_start: e.target.checked }));
 $('cfgBoStop').addEventListener('change', (e) => saveConfig({ burn_off_on_stop: e.target.checked }));
 $('cfgTurbo').addEventListener('change', (e) => saveConfig({ turbo_minutes: +e.target.value }));
@@ -1187,7 +1210,8 @@ function renderDashboard() {
   const on = S.pending.power ? S.pending.power.value : isOn(s);
   pb.setAttribute('aria-pressed', String(on));
   pb.classList.toggle('is-pending', !!S.pending.power);
-  pb.disabled = !ok || !!S.pending.power || Date.now() < (S.powerHoldUntil || 0);
+  const priming = S.pending.prime ? S.pending.prime.value : (s && s.phase === 'priming');
+  pb.disabled = !ok || !!S.pending.power || Date.now() < (S.powerHoldUntil || 0) || (!on && priming);
   $('powerLabel').textContent = S.pending.power ? (on ? 'Starting…' : 'Stopping…')
     : (prog().program === 'shutdown' ? 'Stop now' : (on ? 'Stop heater' : 'Start heater'));
   $('statusLine').textContent = S.snap && S.snap.link === 'reconnecting'

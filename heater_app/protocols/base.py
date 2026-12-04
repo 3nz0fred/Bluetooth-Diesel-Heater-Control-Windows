@@ -45,6 +45,7 @@ class HeaterState:
     error_text: Optional[str] = None
     co_ppm: Optional[float] = None
     remaining_min: Optional[int] = None
+    priming_remaining_s: Optional[int] = None
     settings: Dict[str, int] = field(default_factory=dict)
     info: Dict[str, str] = field(default_factory=dict)
 
@@ -71,6 +72,7 @@ class Capabilities:
     level_range: Tuple[int, int] = (1, 10)
     temp_range: Tuple[int, int] = (8, 36)
     absolute_level: bool = True
+    supports_priming: bool = False
     settings: List[SettingSpec] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -132,6 +134,9 @@ class Protocol(ABC):
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
+
+    def cmd_prime(self, start: bool) -> List[bytes]:
+        raise ValueError(f"Fuel pump priming is not supported by {self.family}")
 
     @abstractmethod
     def capabilities(self) -> Capabilities: ...

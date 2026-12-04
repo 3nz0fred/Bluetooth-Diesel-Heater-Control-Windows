@@ -72,10 +72,12 @@ class CBFFProtocol(Protocol):
     notify_uuid = uuid16(0xFFE1)
 
     def __init__(self, pin: int = 1234, mac: Optional[str] = None,
+                 allow_ventilation: bool = False,
                  clock: Optional[Callable[[], Tuple[int, int]]] = None) -> None:
         super().__init__()
         self.pin = pin
         self.mac = normalize_mac(mac) if mac else None
+        self.allow_ventilation = allow_ventilation
         self.encrypt = bool(self.mac)
         self.authenticated: Optional[bool] = None
         self._clock = clock or (lambda: (time.localtime().tm_hour, time.localtime().tm_min))
@@ -120,6 +122,9 @@ class CBFFProtocol(Protocol):
         self._assume_off_until = 0.0 if on else time.monotonic() + self.STOP_GRACE_S
         mode = self._current_mode()
         return self._run(on, mode, self._param_for(mode))
+
+    def _vent_supported(self) -> bool:
+        return self.allow_ventilation or self.state.mode == "ventilation"
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_CODES:
@@ -178,7 +183,8 @@ class CBFFProtocol(Protocol):
         ]
         visible = [sp for sp in specs if sp.key in st]
         visible.append(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
-        return Capabilities(modes=["level", "temperature"], settings=visible)
+        modes = ["level", "temperature", "ventilation"] if self._vent_supported() else ["level", "temperature"]
+        return Capabilities(modes=modes, settings=visible)
 
     # -- parsing ------------------------------------------------------------
     def parse(self, frame: bytes) -> bool:
