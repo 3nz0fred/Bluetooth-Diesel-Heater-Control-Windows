@@ -3,7 +3,14 @@
 > Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
 
 A Windows desktop app that controls and monitors a diesel heater
-(e.g. the 8 kW all-in-one) over Bluetooth LE. Single file: `dist\BluetoothDieselHeaterControl.exe`.
+(e.g. the 8 kW all-in-one) over Bluetooth LE.
+
+- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.1.2-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `dist\BluetoothDieselHeaterControl.exe`
+
+<p align="center">
+<img src="docs/screenshots/win-dashboard.png" alt="Windows Dashboard" width="760">
+</p>
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -63,8 +70,9 @@ Settings marked **Experimental** are documented by the community but not confirm
 
 ## Building from source
 ```powershell
-.\build.ps1            # creates .venv if needed, runs tests, builds dist\BluetoothDieselHeaterControl.exe
+.\build.ps1                       # creates .venv if needed, runs tests, builds dist\BluetoothDieselHeaterControl.exe
 .\build.ps1 -SkipTests
+.\installer\build_installer.ps1   # packages dist\BluetoothDieselHeaterControl-<version>-win64-setup.exe
 ```
 Development:
 ```powershell

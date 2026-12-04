@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.1.2] - 2026-12-03
+
+### Added
+- Native Windows installer (`BluetoothDieselHeaterControl-2.1.2-win64-setup.exe`, built via `installer\build_installer.ps1`) installing to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller.
+- Dashboard UI screenshot in [README.md](README.md) (`docs/screenshots/win-dashboard.png`).
+
+### Changed
+- Added `repo_dump.txt` to `.gitignore`.
+
 ## [2.1.1] - 2026-11-30
 
 ### Changed
