@@ -68,6 +68,7 @@ const hasReading = () => !!st() && S.snap.status_age != null;
 // targets are whole numbers in the heater's own unit
 const fmtTarget = (c) => (c == null ? '--' : String(Math.round(toDisp(c))));
 const live = () => S.snap && S.snap.link === 'connected' && hasReading() && S.snap.fresh;
+const controllable = () => live() && !(S.snap && S.snap.controls_locked);
 const OFF_PHASES = ['cooldown', 'standby', 'off', 'shutting_down'];
 // Heating (or starting) as far as the user is concerned: a heater in cool-down is "off".
 const isOn = (s) => !!s && !!s.power_on && !OFF_PHASES.includes(s.phase);
@@ -264,7 +265,7 @@ function renderDial(s) {
   const thermo = s && s.mode === 'temperature';
   const target = S.drag ? S.drag.value : (S.targetDraft != null ? S.targetDraft
     : (S.pending.temp ? S.pending.temp.value : (s ? s.set_temp : null)));
-  mark.classList.toggle('is-hidden', !(thermo && target != null && live()));
+  mark.classList.toggle('is-hidden', !(thermo && target != null && controllable()));
   if (thermo && target != null) {
     const a = angleFor(target);
     const [x, y] = polar(a, 188);
@@ -309,7 +310,7 @@ function dialPointerTemp(ev) {
   return Math.round(lo + (a - DIAL.a0) / (DIAL.a1 - DIAL.a0) * (hi - lo));
 }
 $('targetMark').addEventListener('pointerdown', (ev) => {
-  if (!live()) return;
+  if (!controllable()) return;
   ev.preventDefault();
   $('targetMark').setPointerCapture(ev.pointerId);
   $('targetMark').classList.add('is-dragging');
@@ -423,7 +424,7 @@ function renderModes(s, c) {
   const shown = S.pending.mode ? S.pending.mode.value : (s && s.mode);
   seg.querySelectorAll('button').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.mode === shown));
-    b.disabled = !live();
+    b.disabled = !controllable();
   });
   $('modeHelp').textContent = MODE_HELP[shown] || '';
 }
@@ -452,7 +453,7 @@ function renderLevels(s, c) {
     const i = +b.dataset.level;
     b.style.background = level != null && i <= level ? heatColor(levelTemp(i)) : '';
     b.setAttribute('aria-checked', String(i === level));
-    b.disabled = !live();
+    b.disabled = !controllable();
   });
   $('levelVal').textContent = level != null ? `Level ${level}` : 'Level --';
   const pend = $('levelPending');
@@ -470,6 +471,7 @@ function statusText(s) {
       return s.set_level ? `Heating at level ${s.set_level}` : 'Heating';
     case 'cooldown': return 'Cooling down. The fan runs until the heat exchanger is cool.';
     case 'shutting_down': return 'Shutting down';
+    case 'priming': return 'Priming fuel pump';
     case 'ventilation': return 'Fan only, no fuel burning';
     case 'off': case 'standby': return 'Standby';
     default: return s.power_on ? 'Running' : 'Standby';
@@ -626,7 +628,7 @@ function renderProgram(s) {
 }
 function renderQuick(s) {
   const p = prog();
-  const ok = live();
+  const ok = controllable();
   const turboOn = p.program === 'turbo', burnOn = p.program === 'burn_off';
   const turboMin = S.cfg ? S.cfg.turbo_minutes : 30;
   $('turboBtn').classList.toggle('is-active', turboOn);
@@ -960,6 +962,7 @@ function fillAppSettings() {
   const poll = String(c.poll_interval_s);
   $('cfgPoll').value = ['0.5', '1', '2', '5'].includes(poll) ? poll : String(parseFloat(poll));
   $('cfgFan').checked = !!c.fan_only_opt_in;
+  $('cfgHeatGenie').checked = !!c.heatgenie_controls_opt_in;
   $('boMinutes').textContent = c.burn_off_minutes;
   $('cfgBoStart').checked = !!c.burn_off_on_start;
   $('cfgBoStop').checked = !!c.burn_off_on_stop;
@@ -969,6 +972,7 @@ function fillAppSettings() {
     b.setAttribute('aria-checked', String(b.dataset.styleChoice === (c.style || 'simple'))));
 }
 $('cfgFan').addEventListener('change', (e) => saveConfig({ fan_only_opt_in: e.target.checked }));
+$('cfgHeatGenie').addEventListener('change', (e) => saveConfig({ heatgenie_controls_opt_in: e.target.checked }));
 $('cfgBoStart').addEventListener('change', (e) => saveConfig({ burn_off_on_start: e.target.checked }));
 $('cfgBoStop').addEventListener('change', (e) => saveConfig({ burn_off_on_stop: e.target.checked }));
 $('cfgTurbo').addEventListener('change', (e) => saveConfig({ turbo_minutes: +e.target.value }));
@@ -1177,7 +1181,7 @@ function renderConnection() {
 /* ---------------- dashboard render ---------------- */
 function renderDashboard() {
   const s = st(), c = caps();
-  const ok = live();
+  const ok = controllable();
   renderDial(s);
   const pb = $('powerBtn');
   const on = S.pending.power ? S.pending.power.value : isOn(s);
@@ -1215,6 +1219,10 @@ function renderDashboard() {
   $('panel').classList.toggle('is-stale', !!stale);
   $('staleNote').hidden = !stale;
   if (stale) $('staleNote').textContent = `No reply from the heater for ${Math.round(age)} s. These readings may be out of date.`;
+
+  const locked = S.snap && S.snap.controls_locked;
+  $('lockedNote').hidden = !locked;
+  if (locked) $('lockedNote').textContent = locked;
 
   const fault = s && s.error_text;
   $('fault').hidden = !fault;
@@ -1273,7 +1281,7 @@ async function tick() {
     S.cfg = await bridge.call('get_config');
     const info = await bridge.call('app_info');
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
-      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo and HeaterCC heaters. Open source under the MIT License.';
+      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC and HeatGenie / Boygu heaters. Open source under the MIT License.';
   } catch (e) {
     S.cfg = { theme: 'system' };
   }

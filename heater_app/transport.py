@@ -9,7 +9,7 @@ from bleak import BleakClient, BleakScanner
 from .protocols.base import uuid16
 
 NAME_HINTS = ("byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus", "boygu",
-              "nk", "nordkapp", "sunster", "diesel", "hcalory")
+              "heatgenie", "nk", "nordkapp", "sunster", "diesel", "hcalory")
 SERVICE_HINTS = {uuid16(0xFFE0), uuid16(0xFFF0)}
 
 
@@ -18,6 +18,8 @@ class BleTransport:
         self._client: Optional[BleakClient] = None
         self._props: Dict[str, Set[str]] = {}
         self._objs: Dict[str, object] = {}
+        self.services: Set[str] = set()
+        self.service_chars: Dict[str, Set[str]] = {}
         self._on_frame: Optional[Callable[[bytes], None]] = None
         self.mac: Optional[str] = None
 
@@ -46,10 +48,13 @@ class BleTransport:
             disconnected_callback=lambda _c: loop.call_soon_threadsafe(on_disconnect))
         await self._client.connect()
         self.mac = address
-        self._props, self._objs = {}, {}
+        self._props, self._objs, self.services, self.service_chars = {}, {}, set(), {}
         for service in self._client.services:
+            svc_uuid = service.uuid.lower()
+            self.services.add(svc_uuid)
             for ch in service.characteristics:
                 key = ch.uuid.lower()
+                self.service_chars.setdefault(svc_uuid, set()).add(key)
                 if key not in self._objs:   # first occurrence wins
                     self._objs[key] = ch
                     self._props[key] = set(ch.properties)

@@ -5,7 +5,7 @@
 A Windows desktop app that controls and monitors a diesel heater
 (e.g. the 8 kW all-in-one) over Bluetooth LE.
 
-- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.1.2-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.2.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
 - **Portable single-file `.exe`:** `dist\BluetoothDieselHeaterControl.exe`
 
 <p align="center">
@@ -58,6 +58,7 @@ The app supports and auto-detects all of them:
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
 | Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Diagnostics → Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | **Read-only unless experimental:** readings always (`F2` status, E01–E16 faults); controls behind Settings → Experimental controls for HeatGenie |
 
 Protocol details and sources: [docs/protocol-research.md](docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

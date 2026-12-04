@@ -42,6 +42,18 @@ TABLES = {
         6: "Fan fault", 7: "Communication fault", 8: "Flame-out", 9: "Sensor fault",
         10: "Startup failure", 11: "CO alarm", 192: "CO alarm",
     },
+    "HEATGENIE": {
+        1: "E01 - Undervoltage fault", 2: "E02 - Overvoltage fault",
+        4: "E03 - Ignition plug fault", 8: "E04 - Oil pump failure",
+        16: "E05 - Machine overheating fault", 32: "E06 - Motor fault",
+        64: "E07 - Short line fault", 128: "E08 - Flame extinction fault",
+        256: "E09 - Sensor fault", 512: "E10 - Ignition fault",
+        1024: "E11 - Temperature sensor fault", 2048: "E12 - Overtemperature fault",
+        4096: "E13 - Air inlet high temperature protection",
+        8192: "E14 - Air outlet high temperature protection",
+        16384: "E15 - Air inlet temperature sensor fault",
+        32768: "E16 - Air outlet temperature sensor fault",
+    },
 }
 
 def describe(table: str, code) -> str:

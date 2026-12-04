@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 PHASES = ("off", "standby", "self_test", "ignition", "running", "cooldown",
-          "ventilation", "shutting_down", "fault", "unknown")
+          "priming", "ventilation", "shutting_down", "fault", "unknown")
 
 
 def uuid16(x: int) -> str:
@@ -98,6 +98,10 @@ class Protocol(ABC):
         self.state = HeaterState()
         self._pending: List[bytes] = []
         self.problem: Optional[str] = None  # user-facing link problem (e.g. PIN refused)
+
+    @property
+    def controls_locked(self) -> Optional[str]:
+        return None
 
     def handshake(self) -> List[bytes]:
         return []

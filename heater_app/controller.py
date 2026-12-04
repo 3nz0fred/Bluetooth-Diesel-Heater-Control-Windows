@@ -20,6 +20,7 @@ FAMILY_LABELS = {
     "AA55": "AirHeaterBLE (AA55)", "AA55-enc": "AirHeaterBLE (AA55, encrypted)",
     "AA66": "AirHeaterBLE (AA66)", "AA66-enc": "AirHeaterBLE (AA66, encrypted)",
     "CBFF": "Sunster V2.1 (CBFF)", "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
+    "HEATGENIE": "HeatGenie / Boygu",
 }
 CONNECT_HELP = ("Couldn't connect to {name}. Make sure the heater is powered and in range, and "
                 "close the phone app first — the heater only accepts one Bluetooth connection at a time.")
@@ -125,12 +126,14 @@ class HeaterController:
     def snapshot(self, since: int = 0) -> dict:
         since = int(since or 0)
         with self._lock:
+            self._sync_control_lock_locked()
             p = self._proto
             fam = p.family if p else None
             label = FAMILY_LABELS.get(fam, fam) if fam else None
             return {
                 "seq": self._seq, "link": self._link, "demo": self._demo, "device": self._device,
                 "family": fam, "family_label": f"Demo heater, {label}" if (label and self._demo) else label,
+                "controls_locked": p.controls_locked if p else None,
                 "state": p.state.to_dict() if p else None,
                 "caps": p.capabilities().to_dict() if p else None,
                 "status_age": round(time.time() - self._status_at, 1) if self._status_at else None,
@@ -245,6 +248,8 @@ class HeaterController:
             p, link = self._proto, self._link
         if p is None or link not in ("connected", "reconnecting"):
             return {"ok": False, "error": "Not connected to a heater."}
+        if p.controls_locked:
+            return {"ok": False, "error": p.controls_locked}
         if link == "reconnecting":
             # can't send now: arm it so the stop goes out with the first reading after reconnect
             with self._lock:
@@ -290,12 +295,20 @@ class HeaterController:
     def reset_run_total(self) -> dict:
         return self._usage_call(lambda u: u.reset_total())
 
+    def _sync_control_lock_locked(self) -> None:
+        p = self._proto
+        if p is not None and p.family == "HEATGENIE":
+            want = bool(self.config.get("heatgenie_controls_opt_in"))
+            if want or not self.programs.busy():
+                p.controls_enabled = want
+
     def apply_options(self) -> None:
         """Push changed app settings into the live protocol / trackers."""
         with self._lock:
             p = self._proto
             if p is not None and hasattr(p, "allow_ventilation"):
                 p.allow_ventilation = bool(self.config.get("fan_only_opt_in"))
+            self._sync_control_lock_locked()
             if self.usage is not None:
                 self.usage.low_pct = float(self.config.get("low_fuel_pct", 15))
 
@@ -498,7 +511,11 @@ class HeaterController:
 
     async def _detect(self, chars) -> Optional[Protocol]:
         t = self._transport
-        candidates = detect.families_for_gatt(chars)
+        candidates = detect.families_for_gatt(
+            chars,
+            services=getattr(t, "services", None),
+            service_chars=getattr(t, "service_chars", None),
+        )
         if not candidates:
             return None
         mac = self._mac()
@@ -661,6 +678,8 @@ class HeaterController:
             return {"ok": False, "error": "Not connected to a heater."}
         if p is None:
             return {"ok": False, "error": "No supported heater protocol was detected on this device."}
+        if p.controls_locked:
+            return {"ok": False, "error": p.controls_locked}
         with self._lock:
             fresh = self._fresh
         if not fresh:  # never build a command from unknown or stale heater state
@@ -743,6 +762,8 @@ class HeaterController:
             p, link, fresh = self._proto, self._link, self._fresh
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
+        if p.controls_locked:
+            return {"ok": False, "error": p.controls_locked}
         if not fresh:
             return {"ok": False, "error": NOT_FRESH}
         with self._lock:

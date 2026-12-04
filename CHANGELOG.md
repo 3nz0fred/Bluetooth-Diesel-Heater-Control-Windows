@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.2.0] - 2026-12-04
+
+### Added
+- **HeatGenie / Boygu (`AA F2`, service `0x181A`) support:**
+  - Telemetry decoding (50/52-byte `F2` status reports with nibble-wise CRC16-CCITT validation, sub-zero °C/°F target handling, intake/outlet probe readings, and `E01`–`E16` fault descriptions).
+  - Read-only by default with **Experimental controls for HeatGenie** (`heatgenie_controls_opt_in`) in Settings for power, mode, level, target temperature, °C/°F unit, and clock sync.
+  - Service-scoped `0x181A` characteristic discovery in `BleTransport` and `detect.families_for_gatt`.
+
 ## [2.1.2] - 2026-12-03
 
 ### Added

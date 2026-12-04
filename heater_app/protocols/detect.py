@@ -7,16 +7,24 @@ from .aa import AAProtocol
 from .abba import ABBAProtocol
 from .base import Protocol, uuid16
 from .cbff import CBFFProtocol, _valid_feaa, crypt
+from .heatgenie import HeatGenieProtocol
 from .neo import NeoProtocol
 
 FFE1, FFF1, FFF2 = uuid16(0xFFE1), uuid16(0xFFF1), uuid16(0xFFF2)
+ENV_SENSING = uuid16(0x181A)
 WRITES = {"write", "write-without-response"}
+NOTIFIES = {"notify", "indicate"}
 Candidate = Tuple[str, str, str]  # family, write uuid, notify uuid
 LABELS = {"AA": "AirHeaterBLE (AA55/AA66)", "CBFF": "Sunster V2.1 (CBFF)",
-          "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)"}
+          "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
+          "HEATGENIE": "HeatGenie / Boygu"}
 
 
-def families_for_gatt(chars: Dict[str, Set[str]]) -> List[Candidate]:
+def families_for_gatt(
+    chars: Dict[str, Set[str]],
+    services: Optional[Set[str]] = None,
+    service_chars: Optional[Dict[str, Set[str]]] = None,
+) -> List[Candidate]:
     """Ordered (family, write_uuid, notify_uuid) candidates for a GATT layout."""
     chars = {k.lower(): set(v) for k, v in chars.items()}
     out: List[Candidate] = []
@@ -30,6 +38,14 @@ def families_for_gatt(chars: Dict[str, Set[str]]) -> List[Candidate]:
             out.append(("ABBA", FFF2, FFF1))
     elif p1 is not None and p1 & WRITES and "notify" in p1 and FFE1 not in chars:
         out += [("CBFF", FFF1, FFF1), ("AA", FFF1, FFF1)]
+    sv = {s.lower() for s in services} if services else set()
+    if ENV_SENSING in sv:
+        scoped = {k.lower() for k in (service_chars or {}).get(ENV_SENSING, ())}
+        pool = {k: v for k, v in chars.items() if k in scoped} if scoped else chars
+        write_c = next((k for k, v in pool.items() if v & WRITES), None)
+        notify_c = next((k for k, v in pool.items() if v & NOTIFIES), None)
+        if write_c and notify_c:
+            out.append(("HEATGENIE", write_c, notify_c))
     return out
 
 
@@ -46,6 +62,8 @@ def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
         return "CBFF"
     if frame[:2] == b"\xAB\xBA":
         return "ABBA"
+    if HeatGenieProtocol().parse(frame):
+        return "HEATGENIE"
     if len(frame) >= 4 and frame[0] in (0x5A, 0x5C, 0xA5, 0x5D) and frame[1] == len(frame) - 2:
         return "NEO"
     return None
@@ -62,6 +80,8 @@ def make(family: str, cfg: dict, mac: Optional[str],
         p = NeoProtocol(password=int(cfg.get("neo_password", 100000000)))
     elif family == "ABBA":
         p = ABBAProtocol()
+    elif family == "HEATGENIE":
+        p = HeatGenieProtocol(controls_enabled=bool(cfg.get("heatgenie_controls_opt_in")))
     else:
         raise ValueError(f"Unknown heater family {family}")
     if uuids:
