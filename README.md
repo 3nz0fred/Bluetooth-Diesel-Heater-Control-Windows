@@ -5,7 +5,7 @@
 A Windows desktop app that controls and monitors a diesel heater
 (e.g. the 8 kW all-in-one) over Bluetooth LE.
 
-- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.2.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.5.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
 - **Portable single-file `.exe`:** `dist\BluetoothDieselHeaterControl.exe`
 
 <p align="center">
@@ -22,10 +22,11 @@ A Windows desktop app that controls and monitors a diesel heater
 
 | Area | What you get |
 |---|---|
-| Dashboard | Room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, altitude, CO level, run time left, heater clock, fault banner with plain-language fault text |
+| Dashboard | Room-temperature dial (drag the notch to set the target, live procedural Flame/GlowPlug/SpinningFan & sparks), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), top 3 primary readings + collapsible **More readings** drop-down panel, dedicated **Fuel estimate** card, fault banner with plain-language fault text |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
-| Settings | Every setting the heater reports: temperature and altitude units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. App settings: theme (system/dark/light), PIN, Sunster Neo password, refresh rate, reconnect on launch |
+| Settings | Every setting the heater reports: temperature and altitude units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. App settings: 9 themes (Glass Dark default), Neon presets/pickers, Calm visuals, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
 | Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
+| Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install), MIT licence, and third-party notices |
 
 Changes you make show as *pending* until the heater confirms them. The app never
 displays a value the heater hasn't reported.
@@ -45,7 +46,7 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app e
 programme safely: a shutdown sequence stops the heater, and turbo or burn-off returns it to
 your previous setting. On heaters without a Bluetooth priming command, use the heater's own panel.
 
-**Themes & Visuals:** Settings offers 6 themes (**System**, **Dark**, **Light**, **Colourful**, **Neon** with 5 presets + custom glow/accent colour pickers, and **Glass** with frosted translucent surfaces and ambient backdrop orbs), plus a **Calm visuals** toggle to pause animations and glows. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
+**Themes & Visuals:** Settings (and the bottom-left sidebar theme picker) offers **9 themes** — **System**, Dark editions (**Dark**, **Colourful**, **Neon**, **Glass Dark** [default]), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**) — plus 5 Neon presets, custom glow/accent colour pickers, and a **Calm visuals** toggle to pause animations, prism/orb drifts, and scanlines. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
 
 ## Supported heater protocols
 Compatible heaters use different Bluetooth protocols depending on their controller board.

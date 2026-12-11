@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.5.0] - 2026-12-11
+
+### Added
+- **Integrated Windows Updater:** Added GitHub Releases update checker & downloader (`heater_app/updater.py`), optional 24 h auto-check toggle in Settings (`update_check`), and **Updates** panel on the Info tab (HTTPS + redirect host allowlist, 50 MB size cap, path-traversal guard, and programme/emergency safety gate).
+- **9-Theme System & Glass Dark Default:** Expanded themes to **System**, Dark editions (**Dark**, **Colourful**, **Neon**, **Glass**), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**) with **Glass Dark** as the default Windows theme, a bottom-left grouped theme popover menu, drifting ambient orbs, frosted prism refraction & specular sheen sweeps, sweeping Neon laser scanlines, and a delicate pastel-white cast on **Colourful Light** (all paused by **Calm visuals**).
+- **Procedural Heating-Status Animations:** Replaced static dial SVGs with HiDPI procedural Canvas `Flame` (5 noise-swayed tongues scaled by power level), `GlowPlug` (pulsing grooved coil + radial sparks), and `SpinningFan` (motion-blur blade trails + air swirls), matching Android alongside theme-aware `Sparks` and `HeatShimmer`.
+- **Dashboard Drop-Down Data Panel & Fuel Card:** Grouped the Dashboard into the top 3 primary tiles (`Heat exchanger`, `Supply voltage`, `Fuel est.`), a collapsible **More readings** drop-down panel, and a dedicated **FuelCard** (`X.X L · Y % of Z L` + `Refilled`).
+
+### Fixed
+- **Tank Volume & Settings Sync:** Resizing the tank via Heater Settings (`tank_volume`) or Fuel Settings (`set_tank`) now updates `fuel_left_l` cleanly (scaling full tanks or preserving unmodified burn without clobbering manual overrides); `set_rates` recalculates `rate_lph`/`hours_left` immediately, `last_device` syncs live to the UI snapshot, and PIN/Neo-password saving avoids false validation errors on leading zeros/whitespace.
+
 ## [2.4.0] - 2026-12-11
 
 ### Added

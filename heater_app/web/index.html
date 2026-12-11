@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="glass">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -45,6 +45,15 @@
   </defs>
 </svg>
 
+<div class="theme-bg" aria-hidden="true">
+  <span class="bg-orb bg-orb-1"></span>
+  <span class="bg-orb bg-orb-2"></span>
+  <span class="bg-orb bg-orb-3"></span>
+  <span class="bg-orb bg-orb-4"></span>
+  <span class="bg-prism"></span>
+  <span class="bg-scan"></span>
+</div>
+
 <div class="app">
   <nav class="rail" aria-label="Main">
     <div class="brand">
@@ -71,11 +80,27 @@
       <div class="link-sub" id="linkSub">No heater selected</div>
       <button class="btn btn-quiet btn-small" id="linkAction">Find heaters</button>
     </div>
-    <button class="theme-toggle" id="themeToggle" aria-label="Switch colour theme">
-      <svg class="ico ico-sun"><use href="#i-sun"/></svg>
-      <svg class="ico ico-moon"><use href="#i-moon"/></svg>
-      <span id="themeLabel">Dark</span>
-    </button>
+    <div class="theme-picker-wrap">
+      <div class="theme-menu" id="themeMenu" role="menu" aria-label="Choose theme" hidden>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="system"><span class="tm-dot tc-system"></span><span>System</span></button>
+        <div class="theme-menu-group">Dark</div>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="dark"><span class="tm-dot tc-dark"></span><span>Dark</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="colourful"><span class="tm-dot tc-colourful"></span><span>Colourful</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="neon"><span class="tm-dot tc-neon"></span><span>Neon</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="glass"><span class="tm-dot tc-glass"></span><span>Glass</span></button>
+        <div class="theme-menu-group">Light</div>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="light"><span class="tm-dot tc-light"></span><span>Light</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="colourful_light"><span class="tm-dot tc-colourful-light"></span><span>Colourful</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="neon_light"><span class="tm-dot tc-neon-light"></span><span>Neon</span></button>
+        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="glass_light"><span class="tm-dot tc-glass-light"></span><span>Glass</span></button>
+      </div>
+      <button class="theme-toggle" id="themeToggle" aria-label="Choose colour theme" aria-haspopup="menu" aria-expanded="false">
+        <svg class="ico ico-sun"><use href="#i-sun"/></svg>
+        <svg class="ico ico-moon"><use href="#i-moon"/></svg>
+        <span id="themeLabel">Glass Dark</span>
+        <svg class="ico tm-chev" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+    </div>
   </nav>
 
   <main class="stage">
@@ -139,12 +164,7 @@
             <canvas class="dial-fx" id="dialFx" width="400" height="400" aria-hidden="true"></canvas>
             <div class="dial-center">
               <div class="dial-anim" id="dialAnim" aria-hidden="true">
-                <svg class="anim-flame" viewBox="0 0 40 48"><defs><linearGradient id="flameGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--hot)"/><stop offset=".55" stop-color="var(--ember)"/><stop offset="1" stop-color="var(--amber)"/></linearGradient></defs>
-                  <path class="fl-outer" fill="url(#flameGrad)" d="M20 2c2 7.5 12 12.5 12 24.5a12 12 0 0 1-24 0C8 20.5 11.5 16.5 14 14c.6 3.8 2.6 6.3 5.5 7.4-.5-7.5-2-13 .5-19.4z"/>
-                  <path class="fl-inner" d="M20 22c1 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-3 1.8-5 3.2-6 .2 1.5 1 2.5 2.2 3-.3-3 .3-5.5.1-8z"/>
-                </svg>
-                <svg class="ico anim-fan"><use href="#i-fan"/></svg>
-                <svg class="ico anim-plug"><use href="#i-plug"/></svg>
+                <canvas class="dial-glyph" id="dialGlyph" width="88" height="100"></canvas>
               </div>
               <div class="room"><span id="roomTemp">--</span><span class="room-unit" id="roomUnit">°C</span></div>
               <div class="room-label">Room temperature</div>
@@ -226,7 +246,15 @@
           <li data-phase="cooldown"><span class="ph-n">5</span>Cool-down</li>
         </ol>
 
-        <div class="readings" id="readings"></div>
+        <div class="readings" id="primaryReadings"></div>
+        <div class="more-readings-wrap" id="moreReadingsWrap" hidden>
+          <button class="more-readings-toggle" id="moreReadingsToggle" type="button" aria-expanded="false">
+            <span id="moreReadingsLabel">More readings</span>
+            <svg class="ico more-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="readings more-readings-grid" id="moreReadings" hidden></div>
+        </div>
+        <div class="fuel-card" id="fuelCard" hidden></div>
 
         <div class="mini">
           <div class="mini-head">
@@ -269,14 +297,25 @@
           <h2>This app</h2>
           <div class="row row-stack">
             <div class="row-text"><span class="row-label">Theme</span>
-              <span class="row-help">System, Dark, Light, Colourful (vivid gradients), Neon (HUD), or Glass (frosted).</span></div>
-            <div class="theme-cards" id="themeSeg" role="radiogroup" aria-label="Theme">
-              <button class="theme-card" data-theme-choice="system"><span class="tc-prev tc-system"><i></i></span><span>System</span></button>
-              <button class="theme-card" data-theme-choice="dark"><span class="tc-prev tc-dark"><i></i></span><span>Dark</span></button>
-              <button class="theme-card" data-theme-choice="light"><span class="tc-prev tc-light"><i></i></span><span>Light</span></button>
-              <button class="theme-card" data-theme-choice="colourful"><span class="tc-prev tc-colourful"><i></i></span><span>Colourful</span></button>
-              <button class="theme-card" data-theme-choice="neon"><span class="tc-prev tc-neon"><i></i></span><span>Neon</span></button>
-              <button class="theme-card" data-theme-choice="glass"><span class="tc-prev tc-glass"><i></i></span><span>Glass</span></button>
+              <span class="row-help">System, plus Dark and Light editions of Standard, Colourful, Neon, and Glass.</span></div>
+            <div class="theme-picker-groups" id="themeSeg" role="radiogroup" aria-label="Theme">
+              <div class="theme-cards theme-cards-single">
+                <button class="theme-card" data-theme-choice="system"><span class="tc-prev tc-system"><i></i></span><span>System</span></button>
+              </div>
+              <div class="theme-group-label">Dark themes</div>
+              <div class="theme-cards theme-cards-4">
+                <button class="theme-card" data-theme-choice="dark"><span class="tc-prev tc-dark"><i></i></span><span>Dark</span></button>
+                <button class="theme-card" data-theme-choice="colourful"><span class="tc-prev tc-colourful"><i></i></span><span>Colourful</span></button>
+                <button class="theme-card" data-theme-choice="neon"><span class="tc-prev tc-neon"><i></i></span><span>Neon</span></button>
+                <button class="theme-card" data-theme-choice="glass"><span class="tc-prev tc-glass"><i></i></span><span>Glass</span></button>
+              </div>
+              <div class="theme-group-label">Light themes</div>
+              <div class="theme-cards theme-cards-4">
+                <button class="theme-card" data-theme-choice="light"><span class="tc-prev tc-light"><i></i></span><span>Light</span></button>
+                <button class="theme-card" data-theme-choice="colourful_light"><span class="tc-prev tc-colourful-light"><i></i></span><span>Colourful</span></button>
+                <button class="theme-card" data-theme-choice="neon_light"><span class="tc-prev tc-neon-light"><i></i></span><span>Neon</span></button>
+                <button class="theme-card" data-theme-choice="glass_light"><span class="tc-prev tc-glass-light"><i></i></span><span>Glass</span></button>
+              </div>
             </div>
           </div>
           <div id="neonCustomRow" hidden>
@@ -319,6 +358,11 @@
             <div class="row-text"><label class="row-label" for="cfgAuto">Reconnect on launch</label>
               <span class="row-help">Connects to the last heater when the app opens.</span></div>
             <label class="switch"><input type="checkbox" id="cfgAuto"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgUpdateCheck">Check for updates automatically</label>
+              <span class="row-help">Checks GitHub Releases at most once a day on launch.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgUpdateCheck"><span></span></label>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgDiagLog">Keep a diagnostics log</label>
@@ -514,6 +558,22 @@
         <div class="sheet">
           <h2>Connected heater</h2>
           <dl class="info-list" id="infoHeater"></dl>
+        </div>
+        <div class="sheet" id="updatePanel">
+          <h2>Updates</h2>
+          <p class="muted small" id="updateStatus">Check GitHub Releases for a newer Windows version.</p>
+          <pre class="modal-pre update-notes" id="updateNotes" hidden></pre>
+          <div class="update-progress" id="updateProgress" hidden>
+            <div class="fuel-meter"><i id="updateProgressFill" style="width:0%"></i></div>
+            <span class="muted small" id="updateProgressText">0%</span>
+          </div>
+          <p class="muted small" id="updateBlockNote" hidden></p>
+          <div class="info-actions">
+            <button class="btn btn-quiet" id="updateCheckBtn" type="button">Check for updates</button>
+            <button class="btn btn-primary" id="updateDownloadBtn" type="button" hidden>Download &amp; install</button>
+            <button class="btn btn-quiet" id="updateCancelBtn" type="button" hidden>Cancel download</button>
+            <button class="btn btn-primary" id="updateInstallBtn" type="button" hidden>Install now</button>
+          </div>
         </div>
         <div class="sheet">
           <h2>Licence and links</h2>

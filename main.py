@@ -9,13 +9,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from heater_app import APP_NAME, config, power
+from heater_app import APP_NAME, __version__, config, power
 from heater_app.api import PUBLIC, Api
 from heater_app.controller import HeaterController
 from heater_app.program_store import ProgramStore
+from heater_app.updater import AppUpdater
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
@@ -102,7 +104,20 @@ def main() -> None:
         usage_path=config.config_path().with_name("usage.json"),
         program_store=ProgramStore(config.config_path().with_name("programme.json")),
     )
-    api = Api(controller, cfg)
+    window_ref = [None]
+
+    def _on_update_launch_exit() -> None:
+        win = window_ref[0]
+        if win is not None:
+            threading.Timer(0.15, win.destroy).start()
+
+    updater = AppUpdater(
+        __version__,
+        config.config_path().with_name("updates"),
+        lambda: controller.snapshot(0),
+        on_launch_exit=_on_update_launch_exit,
+    )
+    api = Api(controller, cfg, updater=updater)
     if args.demo:
         controller.start_demo()
     elif not controller.resume_saved() and cfg.get("auto_connect") and cfg.get("last_device"):
@@ -110,6 +125,11 @@ def main() -> None:
 
     # Lid closed / Sleep: finish programmes first so the heater isn't left at full power
     power.on_suspend(controller.prepare_for_sleep)
+    threading.Thread(
+        target=updater.auto_check_if_due,
+        args=(bool(cfg.get("update_check", False)),),
+        daemon=True,
+    ).start()
 
     try:
         if args.dev is not None:
@@ -119,7 +139,8 @@ def main() -> None:
             (width, height), min_size = window_size()
             window = webview.create_window(
                 APP_NAME, url=str(web_dir() / "index.html"), js_api=api,
-                width=width, height=height, min_size=min_size, background_color="#121a24")
+                width=width, height=height, min_size=min_size, background_color="#0b1220")
+            window_ref[0] = window
             api._window = window
             webview.start(http_server=True)
     finally:

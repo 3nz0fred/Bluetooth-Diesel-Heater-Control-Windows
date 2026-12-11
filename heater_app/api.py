@@ -15,7 +15,8 @@ PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power"
           "set_level", "set_temp", "set_setting", "prime_pump", "clear_error", "get_config", "set_config",
           "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
-          "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total")
+          "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
+          "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
 _REPO_URL = "https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"
 
@@ -44,11 +45,12 @@ def _redact_tx_hex(hex_str: str) -> str:
 
 class Api:
     def __init__(self, controller, cfg: dict, save: Callable[[dict], None] = config.save,
-                 export_dir: Optional[Path] = None) -> None:
+                 export_dir: Optional[Path] = None, updater=None) -> None:
         self._c = controller
         self._cfg = cfg
         self._save = save
         self._export_dir = Path(export_dir) if export_dir else Path.home() / "Documents" / "Bluetooth Diesel Heater Control"
+        self._updater = updater
         self._window = None  # set by main for title-bar theming
 
     # -- heater -------------------------------------------------------------
@@ -198,3 +200,29 @@ class Api:
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}
+
+    # -- updates --------------------------------------------------------------
+    def get_update_state(self):
+        if self._updater is None:
+            return {"state": "idle", "current_version": __version__, "supported": False, "error": None}
+        return self._updater.snapshot()
+
+    def check_updates(self, silent=False):
+        if self._updater is None:
+            return {"ok": False, "error": "Updater unavailable."}
+        return self._updater.check(silent=bool(silent))
+
+    def download_update(self):
+        if self._updater is None:
+            return {"ok": False, "error": "Updater unavailable."}
+        return self._updater.download()
+
+    def cancel_update(self):
+        if self._updater is None:
+            return {"ok": False, "error": "Updater unavailable."}
+        return self._updater.cancel()
+
+    def install_update(self):
+        if self._updater is None:
+            return {"ok": False, "error": "Updater unavailable."}
+        return self._updater.install()

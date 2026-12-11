@@ -114,6 +114,7 @@ class HeaterController:
         self._detect_q: Optional[asyncio.Queue] = None
         self._fresh = False            # a status arrived since the last (re)connect
         self._last_power: Optional[tuple] = None   # (on, monotonic time) of the last power command
+        self._last_heater_tank_idx: Optional[int] = None
         self._voltage_ignored = False
         self._reassembler: Optional[Reassembler] = None
         self._gen = 0                  # connect generation; bumps supersede older attempts
@@ -148,6 +149,8 @@ class HeaterController:
                 "history": [h for h in self._history if h["seq"] > since],
                 "log": [e for e in self._log if e["seq"] > since],
                 "devices": list(self._devices), "scanning": self._scanning, "error": self._error,
+                "last_device": self.config.get("last_device", ""),
+                "last_device_name": self.config.get("last_device_name", ""),
             }
 
     def scan(self, timeout: float = 6.0) -> dict:
@@ -371,14 +374,34 @@ class HeaterController:
                 res["factor"] = self.usage.factor   # so the UI can say how it calibrated
         return res
 
+    @staticmethod
+    def _sync_tank(u: UsageTracker, litres: float) -> None:
+        old_tank, old_fuel, used = u.tank_l, u.fuel_left_l, u.used_since_refill
+        u.set_tank(litres)
+        was_full = old_tank is not None and old_fuel is not None and abs(old_fuel - old_tank) < 0.05
+        was_unmodified_burn = (
+            old_tank is not None and old_fuel is not None and used > 0
+            and abs((old_tank - old_fuel) - used) < 0.05
+        )
+        if was_full and u.tank_l is not None:
+            u.set_fuel_left(u.tank_l)
+        elif was_unmodified_burn and u.tank_l is not None:
+            u.set_fuel_left(max(0.0, u.tank_l - used))
+
     def set_tank(self, litres) -> dict:
-        return self._usage_call(lambda u: u.set_tank(float(litres)))
+        return self._usage_call(lambda u: self._sync_tank(u, float(litres)))
 
     def set_fuel_left(self, litres) -> dict:
         return self._usage_call(lambda u: u.set_fuel_left(float(litres)))
 
     def set_rates(self, lph_min, lph_max) -> dict:
-        return self._usage_call(lambda u: u.set_rates(float(lph_min), float(lph_max)))
+        def apply(u: UsageTracker) -> None:
+            u.set_rates(float(lph_min), float(lph_max))
+            if self._proto is not None:
+                s = self._proto.state
+                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
+                u.rate_lph = u._rate_for(lvl)
+        return self._usage_call(apply)
 
     def reset_run_total(self) -> dict:
         return self._usage_call(lambda u: u.reset_total())
@@ -402,7 +425,18 @@ class HeaterController:
             v = int(value)
             _check_setting_range(p, str(key), v)
             return p.cmd_setting(str(key), v)
-        return self._command(build, f"setting {key}={value}")
+        res = self._command(build, f"setting {key}={value}")
+        if res.get("ok") and str(key) == "tank_volume":
+            try:
+                v = int(value)
+            except (TypeError, ValueError):
+                v = 0
+            if 1 <= v <= 10:
+                with self._lock:
+                    self._last_heater_tank_idx = v
+                    if self.usage is not None:
+                        self._sync_tank(self.usage, 5.0 * v)
+        return res
 
     def prepare_for_sleep(self) -> None:
         """Windows is about to suspend: finish programmes now, as closing the app does."""
@@ -536,6 +570,7 @@ class HeaterController:
             self._history.clear()
             self._reassembler = self._make_reassembler(None)
         self._last_power = None
+        self._last_heater_tank_idx = None
         if not same and not resume:  # same heater (e.g. new PIN) or resumed session: programmes carry on
             self.programs = ProgramEngine(lambda: self.config)
         if not same or self.usage is None:
@@ -700,6 +735,13 @@ class HeaterController:
                     self._status_at, self._fresh = mono, True
                     if self.usage is not None:
                         self.usage.update(p.state, mono)
+                        idx = p.state.settings.get("tank_volume") if p.state.settings else None
+                        if isinstance(idx, int) and 1 <= idx <= 10:
+                            if self._last_heater_tank_idx is None:
+                                self._last_heater_tank_idx = idx
+                            elif self._last_heater_tank_idx != idx:
+                                self._last_heater_tank_idx = idx
+                                self._sync_tank(self.usage, 5.0 * idx)
                     actions = self.programs.tick(p.state, mono)
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
@@ -1027,4 +1069,5 @@ class HeaterController:
         with self._lock:
             self._link, self._proto, self._device = "idle", None, None
             self._demo, self._status_at, self._fresh = False, None, False
+            self._last_heater_tank_idx = None
         self._info("Disconnected")

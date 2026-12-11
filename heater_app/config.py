@@ -13,8 +13,13 @@ APP_DIR_NAME = "BluetoothDieselHeaterControl"
 LEGACY_APP_DIR_NAME = "SunsterHeater"  # settings folder used by versions 2.0.0 and earlier
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+THEMES = (
+    "system", "light", "dark", "colourful", "neon", "glass",
+    "colourful_light", "neon_light", "glass_light",
+)
+
 DEFAULTS = {
-    "theme": "system",            # system | dark | light | colourful | neon
+    "theme": "glass",             # system | dark | light | colourful | neon | glass | *_light
     "pin": 1234,
     "neo_password": 100000000,
     "mac_override": "",
@@ -39,12 +44,13 @@ DEFAULTS = {
     "notify_fuel": True,
     "notify_programme": True,
     "hints_dismissed": "",
+    "update_check": False,
 }
 
 INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
-    "calm_visuals", "diagnostics_log",
+    "calm_visuals", "diagnostics_log", "update_check",
     "notify_alerts", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
 
@@ -63,7 +69,7 @@ def _finite(value) -> Optional[float]:
 def coerce(key: str, value, current):
     """Validate one setting; returns `current` when `value` isn't acceptable."""
     if key == "theme":
-        return value if value in ("system", "light", "dark", "colourful", "neon", "glass") else current
+        return value if value in THEMES else current
     if key in ("neon_glow", "neon_accent"):
         return value.lower() if isinstance(value, str) and HEX_RE.match(value) else current
     if key in ("pin", "neo_password"):

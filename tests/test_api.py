@@ -19,7 +19,7 @@ def wait_for(pred, timeout=5.0):
 def test_config_roundtrip(tmp_path):
     path = tmp_path / "settings.json"
     cfg = config.load(path)
-    assert cfg["pin"] == 1234 and cfg["theme"] == "system"
+    assert cfg["pin"] == 1234 and cfg["theme"] == "glass"
     cfg["pin"] = 4321
     config.save(cfg, path)
     assert config.load(path)["pin"] == 4321
@@ -62,7 +62,7 @@ def test_load_coerces_hand_edited_values(tmp_path):
     path.write_text('{"poll_interval_s": "abc", "pin": "12x", "theme": 5, "auto_connect": "yes"}',
                     encoding="utf-8")
     cfg = config.load(path)
-    assert cfg["poll_interval_s"] == 1.0 and cfg["pin"] == 1234 and cfg["theme"] == "system"
+    assert cfg["poll_interval_s"] == 1.0 and cfg["pin"] == 1234 and cfg["theme"] == "glass"
     path.write_text('{"poll_interval_s": "2", "pin": "0042"}', encoding="utf-8")
     cfg = config.load(path)
     assert cfg["poll_interval_s"] == 2.0 and cfg["pin"] == 42
@@ -113,4 +113,40 @@ def test_set_config_rejects_bad_values():
     cfg = dict(config.DEFAULTS)
     api = Api(None, cfg, save=lambda c: None)
     out = api.set_config({"pin": "abc", "theme": "purple"})
-    assert out["pin"] == 1234 and out["theme"] == "system"
+    assert out["pin"] == 1234 and out["theme"] == "glass"
+
+
+def test_api_updater_bridge():
+    from heater_app.api import PUBLIC
+    for name in ("get_update_state", "check_updates", "download_update", "cancel_update", "install_update"):
+        assert name in PUBLIC
+
+    api = Api(None, dict(config.DEFAULTS), save=lambda c: None)
+    assert api.get_update_state()["state"] == "idle"
+    assert api.check_updates()["ok"] is False
+    assert api.download_update()["ok"] is False
+    assert api.cancel_update()["ok"] is False
+    assert api.install_update()["ok"] is False
+
+    class FakeUpdater:
+        def snapshot(self):
+            return {"state": "available", "latest_version": "2.5.0"}
+
+        def check(self, silent=False):
+            return {"ok": True, "silent": silent}
+
+        def download(self):
+            return {"ok": True, "state": "downloading"}
+
+        def cancel(self):
+            return {"ok": True, "state": "available"}
+
+        def install(self):
+            return {"ok": True}
+
+    wired = Api(None, dict(config.DEFAULTS), save=lambda c: None, updater=FakeUpdater())
+    assert wired.get_update_state() == {"state": "available", "latest_version": "2.5.0"}
+    assert wired.check_updates(True) == {"ok": True, "silent": True}
+    assert wired.download_update() == {"ok": True, "state": "downloading"}
+    assert wired.cancel_update() == {"ok": True, "state": "available"}
+    assert wired.install_update() == {"ok": True}

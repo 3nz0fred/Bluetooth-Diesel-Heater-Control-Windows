@@ -109,42 +109,76 @@ const levelTemp = (i) => 8 + (i - 1) * (28 / 9);
 
 /* ---------------- theme ---------------- */
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const isLightTheme = (t) => t === 'light' || (typeof t === 'string' && t.endsWith('_light'));
+const isNeonTheme = (t) => t === 'neon' || t === 'neon_light';
+const isColourfulTheme = (t) => t === 'colourful' || t === 'colourful_light';
+const THEME_LABELS = {
+  dark: 'Dark', light: 'Light',
+  colourful: 'Colourful Dark', colourful_light: 'Colourful Light',
+  neon: 'Neon Dark', neon_light: 'Neon Light',
+  glass: 'Glass Dark', glass_light: 'Glass Light',
+};
+function darkenHex(hex, factor = 0.45) {
+  const [r, g, b] = hexToRgb(hex);
+  const mix = (v) => Math.max(0, Math.min(255, Math.round(v * (1 - factor) + 15 * factor)));
+  return '#' + [mix(r), mix(g), mix(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
 function effectiveTheme() {
-  const raw = (S.cfg && S.cfg.theme) || 'system';
+  const raw = (S.cfg && S.cfg.theme) || 'glass';
   if (raw === 'system') {
     if (S.cfg && S.cfg.style === 'colourful') return 'colourful';
     return darkQuery.matches ? 'dark' : 'light';
   }
-  if ((raw === 'dark' || raw === 'light') && S.cfg && S.cfg.style === 'colourful') return 'colourful';
   return raw;
 }
+function setThemeMenuOpen(open) {
+  const menu = $('themeMenu');
+  const btn = $('themeToggle');
+  if (!menu || !btn) return;
+  menu.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+}
 function applyTheme() {
-  const choice = (S.cfg && S.cfg.theme) || 'system';
+  const choice = (S.cfg && S.cfg.theme) || 'glass';
   const resolved = effectiveTheme();
   const root = document.documentElement;
+  const glow = (S.cfg && S.cfg.neon_glow) || '#ff2bd6';
+  const accent = (S.cfg && S.cfg.neon_accent) || '#00f0ff';
   root.dataset.theme = resolved;
-  root.dataset.style = resolved === 'colourful' ? 'colourful' : 'simple';
+  root.dataset.style = isColourfulTheme(resolved) ? 'colourful' : 'simple';
   root.dataset.calm = (S.cfg && S.cfg.calm_visuals) ? 'true' : 'false';
-  root.style.setProperty('--neon-glow', (S.cfg && S.cfg.neon_glow) || '#ff2bd6');
-  root.style.setProperty('--neon-accent', (S.cfg && S.cfg.neon_accent) || '#00f0ff');
-  $('themeLabel').textContent = ({ dark: 'Dark', light: 'Light', colourful: 'Colourful', neon: 'Neon', glass: 'Glass' })[resolved] || 'Dark';
+  root.style.setProperty('--neon-glow', glow);
+  root.style.setProperty('--neon-accent', accent);
+  root.style.setProperty('--neon-glow-ink', isLightTheme(resolved) ? darkenHex(glow, 0.52) : glow);
+  root.style.setProperty('--neon-accent-ink', isLightTheme(resolved) ? darkenHex(accent, 0.56) : accent);
+  $('themeLabel').textContent = THEME_LABELS[resolved] || 'Glass Dark';
   document.querySelectorAll('[data-theme-choice]').forEach((b) =>
     b.setAttribute('aria-checked', String(b.dataset.themeChoice === choice)));
   const neonRow = $('neonCustomRow');
-  if (neonRow) neonRow.hidden = choice !== 'neon';
+  if (neonRow) neonRow.hidden = !isNeonTheme(choice);
   readColors();
   S.dialSig = '';
-  bridge.call('set_dark_titlebar', resolved !== 'light').catch(() => {});
+  bridge.call('set_dark_titlebar', !isLightTheme(resolved)).catch(() => {});
   safeRender();
 }
 darkQuery.addEventListener('change', applyTheme);
-$('themeToggle').addEventListener('click', () => {
-  const cur = effectiveTheme();
-  const next = cur === 'light' ? 'dark' : 'light';
-  saveConfig({ theme: next, style: 'simple' });
+$('themeToggle').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const menu = $('themeMenu');
+  setThemeMenuOpen(menu ? menu.hidden : false);
+});
+document.addEventListener('click', (e) => {
+  const menu = $('themeMenu');
+  if (menu && !menu.hidden && !e.target.closest('.theme-picker-wrap')) setThemeMenuOpen(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setThemeMenuOpen(false);
 });
 document.querySelectorAll('[data-theme-choice]').forEach((b) =>
-  b.addEventListener('click', () => saveConfig({ theme: b.dataset.themeChoice, style: b.dataset.themeChoice === 'colourful' ? 'colourful' : 'simple' })));
+  b.addEventListener('click', () => {
+    setThemeMenuOpen(false);
+    saveConfig({ theme: b.dataset.themeChoice, style: 'simple' });
+  }));
 
 /* ---------------- toasts ---------------- */
 function toast(msg, kind = 'info') {
@@ -318,11 +352,12 @@ function renderDial(s) {
     glow = { running: 0.35 + 0.065 * gear, ignition: 0.3, self_test: 0.12, cooldown: 0.18, ventilation: 0, cleaning: 0.45 }[s.phase] || 0;
   }
   const ember = $('ember');
-  const themeK = document.documentElement.dataset.theme === 'light' ? 0.55 : 1;
+  const curTheme = document.documentElement.dataset.theme || 'glass';
+  const themeK = isLightTheme(curTheme) ? 0.55 : 1;
   ember.style.opacity = (glow * themeK).toFixed(2);
   ember.classList.toggle('is-live', !!s && (s.phase === 'running' || s.phase === 'cleaning'));
   const hud = $('hudRing');
-  if (hud) hud.hidden = document.documentElement.dataset.theme !== 'neon';
+  if (hud) hud.hidden = !isNeonTheme(curTheme);
 
   // level inner ring in level mode
   const lvlRing = $('levelRing');
@@ -354,7 +389,9 @@ function renderDial(s) {
     }
   }
 
-  const anim = !s ? null : ({ running: 'flame', cleaning: 'flame', ignition: 'plug', self_test: 'plug', cooldown: 'fan', ventilation: 'fan' })[s.phase];
+  const anim = !s ? null
+    : (s.phase === 'running' && s.mode === 'ventilation') ? 'fan'
+    : ({ running: 'flame', cleaning: 'flame', ignition: 'plug', self_test: 'plug', cooldown: 'fan', ventilation: 'fan', shutting_down: 'fan' })[s.phase];
   if (anim) $('dialAnim').dataset.anim = anim; else delete $('dialAnim').dataset.anim;
   ensureDialFx();
   document.querySelector('.app').classList.toggle('is-warm', glow > 0.25);
@@ -403,21 +440,219 @@ $('targetMark').addEventListener('pointerup', () => {
   sendTarget(v);
 });
 
+function _wob(t, a, b, c, seed = 0) {
+  return Math.sin(t * a + seed) * 0.5 + Math.sin(t * b + 1.7 + seed * 1.3) * 0.3 + Math.sin(t * c + 4.1 - seed) * 0.2;
+}
+function _tongue(ctx, bx, baseY, hw, h, lean) {
+  ctx.beginPath();
+  ctx.moveTo(bx - hw, baseY);
+  ctx.bezierCurveTo(bx - hw * 1.15, baseY - h * 0.40, bx - hw * 0.35 + lean * 0.35, baseY - h * 0.72, bx + lean, baseY - h);
+  ctx.bezierCurveTo(bx + hw * 0.35 + lean * 0.35, baseY - h * 0.62, bx + hw * 1.15, baseY - h * 0.38, bx + hw, baseY);
+  ctx.bezierCurveTo(bx + hw * 0.6, baseY + hw * 0.55, bx - hw * 0.6, baseY + hw * 0.55, bx - hw, baseY);
+  ctx.closePath();
+}
+function _drawFlameGlyph(ctx, tt, intensity, curTheme, calm) {
+  ctx.save();
+  ctx.scale(2, 2); // 44x50 logical units on 88x100 retina canvas
+  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme), col = isColourfulTheme(curTheme);
+  const neonGlow = (S.cfg && S.cfg.neon_glow) || '#ff2bd6';
+  const neonAcc = (S.cfg && S.cfg.neon_accent) || '#00f0ff';
+  const top = neon ? (light ? darkenHex(neonAcc, 0.5) : neonAcc)
+    : col ? '#ffeb70' : light ? '#ffc21a' : '#ffe27a';
+  const mid = neon ? (light ? darkenHex(neonGlow, 0.48) : neonGlow)
+    : col ? '#ff7a59' : light ? '#f26b1d' : '#ff8a2b';
+  const bot = neon ? mid : col ? '#ff2d8a' : light ? '#d62f1f' : '#e0391f';
+
+  if (calm) {
+    if (neon) {
+      ctx.strokeStyle = mid; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(22, 4); ctx.bezierCurveTo(25, 13, 35, 18, 35, 31);
+      ctx.arc(22, 31, 13, 0, Math.PI, false); ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = top;
+      ctx.beginPath(); ctx.arc(22, 35, 5.5, 0, Math.PI * 2); ctx.fill();
+    } else {
+      const g = ctx.createLinearGradient(0, 6, 0, 45);
+      g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, bot);
+      ctx.fillStyle = g;
+      _tongue(ctx, 22, 42, 11, 34, 0); ctx.fill();
+      ctx.fillStyle = '#fff6d6';
+      _tongue(ctx, 22, 42, 4.5, 16, 0); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  const lv = Math.max(0, Math.min(1, intensity));
+  const tall = 27 + 13 * lv, baseY = 45, sway = 3.2 + 2.4 * lv;
+  const flick = 0.85 + 0.15 * (0.5 + 0.5 * _wob(tt, 9, 14, 23, 2));
+  const bloomR = 32;
+  const bg = ctx.createRadialGradient(22, 32, 0, 22, 32, bloomR);
+  bg.addColorStop(0, neon ? neonGlow : col ? 'rgba(255,77,166,.45)' : light ? 'rgba(255,138,61,.16)' : 'rgba(255,122,43,.45)');
+  bg.addColorStop(1, 'transparent');
+  ctx.save();
+  ctx.globalAlpha = (0.55 + 0.4 * lv) * flick;
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.arc(22, 32, bloomR, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  const lean = sway * _wob(tt, 2.3, 3.7, 6.1);
+  const hMain = tall * (1 + 0.07 * _wob(tt, 5.2, 8.3, 12, 1));
+  const hL = tall * 0.66 * (1 + 0.12 * _wob(tt, 6.1, 9.7, 13, 3));
+  const hR = tall * 0.58 * (1 + 0.12 * _wob(tt, 5.7, 8.9, 14, 7));
+
+  if (neon) {
+    const dip = ((tt * 0.37) % 1) > 0.96 ? 0.55 : 1;
+    ctx.save();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = mid; ctx.shadowColor = mid; ctx.shadowBlur = 8; ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.7 * dip;
+    _tongue(ctx, 14.5, baseY, 5.4, hL, -2.5 + sway * 1.1 * _wob(tt, 3.1, 4.9, 7.7, 5)); ctx.stroke();
+    _tongue(ctx, 29.5, baseY, 5.2, hR, 2.5 + sway * 1.1 * _wob(tt, 3.5, 5.3, 8.1, 9)); ctx.stroke();
+    ctx.globalAlpha = dip;
+    _tongue(ctx, 22, baseY, 8.6 + 2.6 * lv, hMain, lean); ctx.stroke();
+    ctx.shadowBlur = 0; ctx.strokeStyle = top; ctx.lineWidth = 1.1; ctx.globalAlpha = 0.9 * dip;
+    _tongue(ctx, 22, baseY, 5.4 + 1.5 * lv, tall * 0.62, lean * 0.55); ctx.stroke();
+    ctx.fillStyle = top; ctx.globalAlpha = 0.95 * dip;
+    _tongue(ctx, 22, baseY + 0.5, 2.9 + 0.8 * lv, tall * 0.34, lean * 0.25); ctx.fill();
+    const sy = baseY - ((tt * 0.55) % 1) * tall;
+    ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(12, sy); ctx.lineTo(32, sy); ctx.stroke();
+    ctx.restore();
+  } else {
+    const grad = ctx.createLinearGradient(0, 6, 0, 46);
+    grad.addColorStop(0, top); grad.addColorStop(0.45, mid); grad.addColorStop(1, bot);
+    ctx.fillStyle = grad;
+    ctx.globalAlpha = 0.85;
+    _tongue(ctx, 14.5, baseY, 5.4, hL, -2.5 + sway * 1.1 * _wob(tt, 3.1, 4.9, 7.7, 5)); ctx.fill();
+    _tongue(ctx, 29.5, baseY, 5.2, hR, 2.5 + sway * 1.1 * _wob(tt, 3.5, 5.3, 8.1, 9)); ctx.fill();
+    ctx.globalAlpha = 0.96;
+    _tongue(ctx, 22, baseY, 8.6 + 2.6 * lv, hMain, lean); ctx.fill();
+    if (light) {
+      ctx.strokeStyle = '#a3221a'; ctx.lineWidth = 1.1; ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    ctx.fillStyle = top; ctx.globalAlpha = 0.88;
+    _tongue(ctx, 22, baseY, 5.4 + 1.5 * lv, tall * 0.62, lean * 0.55); ctx.fill();
+    ctx.fillStyle = '#fff6d6'; ctx.globalAlpha = 1;
+    _tongue(ctx, 22, baseY + 0.5, 2.9 + 0.8 * lv, tall * 0.34, lean * 0.25); ctx.fill();
+  }
+  ctx.restore();
+}
+function _drawPlugGlyph(ctx, tt, curTheme, calm) {
+  ctx.save();
+  ctx.scale(2, 2);
+  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme);
+  const hot = neon ? ((S.cfg && S.cfg.neon_glow) || '#ff2bd6') : '#ff7a2b';
+  const hotInk = neon && light ? darkenHex(hot, 0.45) : hot;
+  const white = neon ? (light ? darkenHex((S.cfg && S.cfg.neon_accent) || '#00f0ff', 0.5) : ((S.cfg && S.cfg.neon_accent) || '#00f0ff')) : '#fff6d6';
+  const pulse = calm ? 1 : 0.5 + 0.5 * Math.sin(tt * 5.6);
+  const bw = 13, bx = 22 - bw / 2;
+  ctx.fillStyle = S.colors ? S.colors.muted : '#9eb0c4';
+  ctx.globalAlpha = 0.6;
+  ctx.beginPath(); ctx.roundRect(bx, 4, bw, 24, 4); ctx.fill();
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath(); ctx.roundRect(bx - 2.5, 17, bw + 5, 4.5, 1.5); ctx.fill();
+  ctx.globalAlpha = 1;
+  const cx = 22, cy = 36;
+  if (!calm) {
+    const hr = 18 + 8 * pulse;
+    const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, hr);
+    hg.addColorStop(0, hot); hg.addColorStop(1, 'transparent');
+    ctx.save(); ctx.globalAlpha = 0.55 * (0.5 + 0.5 * pulse); ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(cx, cy, hr, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    const u = (tt * 1.1) % 1;
+    ctx.strokeStyle = hotInk; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.5 * (1 - u);
+    ctx.beginPath(); ctx.arc(cx, cy, 7 + 16 * u, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = calm ? hotInk : (pulse > 0.55 ? white : hotInk);
+  ctx.beginPath(); ctx.roundRect(cx - bw * 0.42, 27, bw * 0.84, 14, bw * 0.42); ctx.fill();
+  if (!calm) {
+    ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const y = 30 + i * 3.2;
+      ctx.beginPath(); ctx.moveTo(cx - bw * 0.4, y); ctx.lineTo(cx + bw * 0.4, y); ctx.stroke();
+    }
+    for (let i = 0; i < 8; i++) {
+      const s = (tt * (1.7 + 0.13 * i) + i * 0.37) % 1;
+      const ang = (-160 + i * 20) * Math.PI / 180;
+      const reach = 5 + 18 * s, tail = Math.max(0, reach - 4.5 * (1 - s));
+      ctx.strokeStyle = white; ctx.globalAlpha = 1 - s; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * reach, cy + Math.sin(ang) * reach * 0.9);
+      ctx.lineTo(cx + Math.cos(ang) * tail, cy + Math.sin(ang) * tail * 0.9);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function _drawFanGlyph(ctx, tt, curTheme, calm) {
+  ctx.save();
+  ctx.scale(2, 2);
+  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme);
+  const col = neon ? (light ? darkenHex((S.cfg && S.cfg.neon_accent) || '#00f0ff', 0.5) : ((S.cfg && S.cfg.neon_accent) || '#00f0ff'))
+    : (S.colors ? S.colors.frost : '#6fa8d8');
+  const cx = 22, cy = 25, r = 18;
+  const angle = calm ? 0 : tt * 7.8;
+  const drawBlades = (ang, alpha) => {
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(ang); ctx.globalAlpha = alpha; ctx.fillStyle = col;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -0.1 * r);
+      ctx.bezierCurveTo(0.45 * r, -0.35 * r, 0.45 * r, -0.85 * r, 0, -r);
+      ctx.bezierCurveTo(-0.25 * r, -0.8 * r, -0.25 * r, -0.35 * r, 0, -0.1 * r);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  };
+  if (!calm) {
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.24;
+    ctx.beginPath(); ctx.arc(cx, cy, r, angle - 0.35, angle + 1.4); ctx.stroke();
+    ctx.globalAlpha = 0.14;
+    ctx.beginPath(); ctx.arc(cx, cy, r, angle + 2.8, angle + 4.5); ctx.stroke();
+    ctx.restore();
+    for (let j = 4; j >= 1; j--) drawBlades(angle - j * 0.22, 0.20 - j * 0.035);
+  }
+  if (neon && !calm) { ctx.shadowColor = col; ctx.shadowBlur = 7; }
+  drawBlades(angle, 0.92);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = S.colors ? S.colors.text : '#e8eef5';
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.14, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
 function ensureDialFx() {
   if (S.fxRunning) return;
   const cvs = $('dialFx');
+  const gCvs = $('dialGlyph');
   if (!cvs) return;
   S.fxRunning = true;
   const ctx = cvs.getContext('2d');
+  const gCtx = gCvs ? gCvs.getContext('2d') : null;
   const tickFx = () => {
     const calm = !!(S.cfg && S.cfg.calm_visuals);
     const s = st();
     const visible = S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
     ctx.clearRect(0, 0, 400, 400);
+    if (gCtx) gCtx.clearRect(0, 0, 88, 100);
+    const curTheme = document.documentElement.dataset.theme || 'glass';
+    const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme), col = isColourfulTheme(curTheme);
+    const tt = performance.now() / 1000;
+    const glyphKind = visible && $('dialAnim') ? $('dialAnim').dataset.anim : null;
+    if (gCtx && glyphKind) {
+      const gear = (s && (s.gear || s.set_level)) || 5;
+      const inten = Math.max(0, Math.min(1, (gear - 1) / 9));
+      if (glyphKind === 'flame') _drawFlameGlyph(gCtx, tt, inten, curTheme, calm);
+      else if (glyphKind === 'plug') _drawPlugGlyph(gCtx, tt, curTheme, calm);
+      else if (glyphKind === 'fan') _drawFanGlyph(gCtx, tt, curTheme, calm);
+    }
     if (!calm && visible && s) {
-      const neon = document.documentElement.dataset.theme === 'neon';
-      const now = performance.now() / 1000;
-      if (s.phase === 'running' || s.phase === 'cleaning') {
+      const now = tt;
+      if ((s.phase === 'running' || s.phase === 'cleaning') && s.mode !== 'ventilation') {
         const gear = s.gear || s.set_level || 5;
         const maxSparks = Math.min(18, 4 + gear * 2);
         while (S.sparks.length < maxSparks) {
@@ -440,12 +675,16 @@ function ensureDialFx() {
           const a = Math.max(0, 1 - sp.age / sp.life);
           if (a <= 0) { S.sparks.splice(i, 1); continue; }
           ctx.fillStyle = neon
-            ? `rgba(0, 240, 255, ${a.toFixed(2)})`
-            : `rgba(255, 196, 86, ${a.toFixed(2)})`;
+            ? (light ? `rgba(0, 128, 152, ${a.toFixed(2)})` : `rgba(0, 240, 255, ${a.toFixed(2)})`)
+            : col ? (light ? `rgba(219, 39, 119, ${a.toFixed(2)})` : `rgba(255, 77, 166, ${a.toFixed(2)})`)
+            : (light ? `rgba(194, 65, 12, ${a.toFixed(2)})` : `rgba(255, 196, 86, ${a.toFixed(2)})`);
           if (neon) ctx.fillRect(sp.x, sp.y, sp.size * 1.4, sp.size * 1.4);
           else { ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2); ctx.fill(); }
         }
-        ctx.strokeStyle = neon ? 'rgba(255, 43, 214, 0.14)' : 'rgba(240, 168, 64, 0.14)';
+        ctx.strokeStyle = neon
+          ? (light ? 'rgba(157, 0, 127, 0.14)' : 'rgba(255, 43, 214, 0.14)')
+          : col ? (light ? 'rgba(219, 39, 119, 0.14)' : 'rgba(255, 77, 166, 0.18)')
+          : (light ? 'rgba(194, 65, 12, 0.14)' : 'rgba(240, 168, 64, 0.14)');
         ctx.lineWidth = 1.4;
         for (let r = 0; r < 2; r++) {
           ctx.beginPath();
@@ -756,42 +995,87 @@ const fmtHours = (h) => {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m` : `${m} min`;
 };
 
+function _readingHtml([label, value, un, ico, chip, cls, extra], stale) {
+  return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
+    `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`;
+}
 function renderReadings(s) {
-  // [label, value, unit, icon, chip colour, extra class, extra html]
-  const items = [];
+  const primary = [];
+  const more = [];
   const u = S.snap && S.snap.usage;
   const age = S.snap ? S.snap.status_age : null;
   const stale = !!(S.snap && (S.snap.link === 'reconnecting' || (S.snap.link === 'connected' && age != null && age > 6)));
   if (s) {
-    items.push(['Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
+    primary.push(['Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
     const pv = (s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
     if (pv != null && pv > 16.0) S.prevAlert.is24v = true;
     const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
     const vWarn = pv != null && pv < vThresh;
-    items.push(['Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
-    if (u) {
-      items.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
-      items.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
-      items.push(['Fuel left (est.)', u.fuel_left_l.toFixed(1), `L (${Math.round(u.fuel_pct)} %)`, 'i-drop', 'var(--teal)',
-        u.low ? 'is-low' : '', `<div class="fuel-meter"><i style="width:${u.fuel_pct}%"></i></div><button class="btn btn-quiet btn-small" id="dashRefillBtn" style="margin-top:8px">Refilled</button>`]);
-      items.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
-    }
-    if (s.altitude != null) items.push(['Altitude', String(s.altitude), s.altitude_unit === 'ft' ? 'ft' : 'm', 'i-mountain', 'var(--steel)']);
-    if (s.co_ppm != null) items.push(['CO level', String(Math.round(s.co_ppm)), 'ppm', 'i-cloud', 'var(--hot)', s.co_ppm >= 50 ? 'is-warn' : '']);
+    primary.push(['Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
+    primary.push(['Fuel est.', u ? u.fuel_left_l.toFixed(1) : '--', u ? 'L' : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
+
+    if (s.co_ppm != null) more.push(['CO level', String(Math.round(s.co_ppm)), 'ppm', 'i-cloud', 'var(--hot)', s.co_ppm >= 50 ? 'is-warn' : '']);
+    if (s.altitude != null) more.push(['Altitude', String(s.altitude), s.altitude_unit === 'ft' ? 'ft' : 'm', 'i-mountain', 'var(--steel)']);
     if (s.remaining_min != null) {
-      items.push(['Run time left', `${Math.floor(s.remaining_min / 60)}:${String(s.remaining_min % 60).padStart(2, '0')}`, 'h', 'i-hourglass', 'var(--amber)']);
+      more.push(['Run time left', `${Math.floor(s.remaining_min / 60)}:${String(s.remaining_min % 60).padStart(2, '0')}`, 'h', 'i-hourglass', 'var(--amber)']);
     }
-    if (s.info && s.info['Heater clock']) items.push(['Heater clock', s.info['Heater clock'], '', 'i-clock', 'var(--steel)']);
+    if (s.info && s.info['Heater clock']) more.push(['Heater clock', s.info['Heater clock'], '', 'i-clock', 'var(--steel)']);
+    if (u) {
+      more.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      more.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
+      more.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
+    }
+    if (s.info) {
+      for (const [k, v] of Object.entries(s.info)) {
+        if (k === 'Heater clock' || v == null || v === '') continue;
+        more.push([k, String(v), '', 'i-info', 'var(--steel)']);
+      }
+    }
   }
-  const html = items.map(([label, value, un, ico, chip, cls, extra]) =>
-    `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
-    `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`).join('');
-  if ($('readings').dataset.sig !== html) {
-    $('readings').dataset.sig = html;
-    $('readings').innerHTML = html;
+  const pHtml = primary.map((it) => _readingHtml(it, stale)).join('');
+  if ($('primaryReadings').dataset.sig !== pHtml) {
+    $('primaryReadings').dataset.sig = pHtml;
+    $('primaryReadings').innerHTML = pHtml;
+  }
+  const wrap = $('moreReadingsWrap');
+  const mBox = $('moreReadings');
+  if (wrap && mBox) {
+    wrap.hidden = more.length === 0;
+    const mHtml = more.map((it) => _readingHtml(it, stale)).join('');
+    if (mBox.dataset.sig !== mHtml) {
+      mBox.dataset.sig = mHtml;
+      mBox.innerHTML = mHtml;
+    }
+    const open = !!S.moreReadingsOpen;
+    mBox.hidden = !open;
+    $('moreReadingsToggle').setAttribute('aria-expanded', String(open));
+    $('moreReadingsLabel').textContent = open ? 'Fewer readings' : 'More readings';
+  }
+  const fc = $('fuelCard');
+  if (fc) {
+    fc.hidden = !u;
+    if (u) {
+      const ratePart = isOn(s) && u.rate_lph ? `~${u.rate_lph.toFixed(2)} L/h · ${fmtHours(u.hours_left)} left` : `Tank ${u.tank_l} L`;
+      const fHtml =
+        `<div class="fuel-card-head">` +
+          `<div class="fuel-card-title"><svg class="ico r-ico" style="--chip:var(--teal)"><use href="#i-drop"/></svg>Fuel estimate</div>` +
+          `<button class="btn btn-quiet btn-small" id="dashRefillBtn" type="button">Refilled</button>` +
+        `</div>` +
+        `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${u.fuel_left_l.toFixed(1)} L · ${Math.round(u.fuel_pct)} % of ${u.tank_l} L</div>` +
+        `<div class="fuel-meter ${u.low ? 'is-low' : ''}"><i style="width:${u.fuel_pct}%"></i></div>` +
+        `<div class="fuel-card-sub">${ratePart}</div>`;
+      if (fc.dataset.sig !== fHtml) {
+        fc.dataset.sig = fHtml;
+        fc.innerHTML = fHtml;
+      }
+    }
   }
 }
-$('readings').addEventListener('click', (e) => {
+$('moreReadingsToggle').addEventListener('click', () => {
+  S.moreReadingsOpen = !S.moreReadingsOpen;
+  renderReadings(st());
+});
+$('fuelCard').addEventListener('click', (e) => {
   if (e.target.closest('#dashRefillBtn')) openRefillModal();
 });
 
@@ -1224,8 +1508,13 @@ async function saveConfig(patch) {
   S.cfg = await bridge.call('set_config', patch);
   if (S.cfg.notice) { toast(S.cfg.notice); delete S.cfg.notice; }
   for (const k of Object.keys(patch)) {
-    if (['pin', 'neo_password'].includes(k) && String(S.cfg[k]) !== String(patch[k]) && String(before[k]) === String(S.cfg[k])) {
-      toast(k === 'pin' ? 'The PIN must be a number from 0 to 9999.' : 'The Neo password must be a whole number.', 'error');
+    if (['pin', 'neo_password'].includes(k)) {
+      const parsed = /^\d+$/.test(String(patch[k]).trim()) ? parseInt(String(patch[k]).trim(), 10) : null;
+      if (parsed === null || Number(S.cfg[k]) !== parsed) {
+        if (Number(before[k]) === Number(S.cfg[k])) {
+          toast(k === 'pin' ? 'The PIN must be a number from 0 to 9999.' : 'The Neo password must be a whole number.', 'error');
+        }
+      }
     }
   }
   fillAppSettings();
@@ -1235,6 +1524,7 @@ function fillAppSettings() {
   const c = S.cfg;
   if (!c) return;
   $('cfgAuto').checked = !!c.auto_connect;
+  if ($('cfgUpdateCheck')) $('cfgUpdateCheck').checked = !!c.update_check;
   $('cfgCalm').checked = !!c.calm_visuals;
   $('cfgDiagLog').checked = c.diagnostics_log !== false;
   $('cfgNeonGlow').value = c.neon_glow || '#ff2bd6';
@@ -1305,10 +1595,15 @@ $('refillBtn').addEventListener('click', async () => {
       : 'Tank marked full.');
   }
 });
-$('tankLitres').addEventListener('change', (e) => { const v = num(e.target.value); if (v) runAction('set_tank', [v], 'set the tank size'); });
+$('tankLitres').addEventListener('change', (e) => {
+  const v = num(e.target.value);
+  if (v && v > 0) runAction('set_tank', [v], 'set the tank size');
+  else renderUsageSettings();
+});
 const saveRates = () => {
   const lo = num($('lphMin').value), hi = num($('lphMax').value);
-  if (lo && hi) runAction('set_rates', [lo, hi], 'set the fuel use');
+  if (lo && hi && lo > 0 && hi > 0) runAction('set_rates', [lo, hi], 'set the fuel use');
+  else renderUsageSettings();
 };
 $('lphMin').addEventListener('change', saveRates);
 $('lphMax').addEventListener('change', saveRates);
@@ -1344,6 +1639,7 @@ function renderUsageSettings() {
     (Math.abs(u.factor - 1) > 0.01 ? ` Calibrated by ${(u.factor * 100).toFixed(0)} % from your refills.` : '');
 }
 $('cfgAuto').addEventListener('change', (e) => saveConfig({ auto_connect: e.target.checked }));
+if ($('cfgUpdateCheck')) $('cfgUpdateCheck').addEventListener('change', (e) => saveConfig({ update_check: e.target.checked }));
 $('cfgPin').addEventListener('change', (e) => saveConfig({ pin: e.target.value }));
 $('cfgNeo').addEventListener('change', (e) => saveConfig({ neo_password: e.target.value }));
 $('cfgMac').addEventListener('change', (e) => saveConfig({ mac_override: e.target.value }));
@@ -1630,6 +1926,10 @@ function apply(snap) {
   }
   S.seq = snap.seq;
   S.snap = snap;
+  if (S.cfg && snap.last_device != null) {
+    S.cfg.last_device = snap.last_device;
+    S.cfg.last_device_name = snap.last_device_name || '';
+  }
   const s = snap.state;
   const pa = S.prevAlert;
   const fault = s && s.error_text ? `${s.error_text}${s.error_code ? ` (E-${String(s.error_code).padStart(2, '0')})` : ''}` : null;
@@ -1717,6 +2017,59 @@ async function tick() {
   }
 }
 
+let _updateTimer = null;
+async function refreshUpdatePanel() {
+  try {
+    const u = await bridge.call('get_update_state');
+    if (!u) return;
+    const status = $('updateStatus'), notes = $('updateNotes'), prog = $('updateProgress'),
+          fill = $('updateProgressFill'), pText = $('updateProgressText'), block = $('updateBlockNote'),
+          chk = $('updateCheckBtn'), dl = $('updateDownloadBtn'), can = $('updateCancelBtn'), inst = $('updateInstallBtn');
+    if (!status) return;
+    const stName = u.state || 'idle';
+    if (stName === 'checking') status.textContent = 'Checking GitHub Releases…';
+    else if (stName === 'up_to_date') status.textContent = `You have the latest version (${u.current_version || ''}).`;
+    else if (stName === 'available') {
+      const mb = u.size ? ` (${(u.size / 1048576).toFixed(1)} MB)` : '';
+      status.textContent = `Version ${u.latest_version} is available${mb}.`;
+    } else if (stName === 'downloading') status.textContent = `Downloading v${u.latest_version}…`;
+    else if (stName === 'ready') status.textContent = `v${u.latest_version} is ready to install.`;
+    else if (stName === 'failed') status.textContent = u.error || 'Update check failed.';
+    else status.textContent = 'Check GitHub Releases for a newer Windows version.';
+
+    if (notes) { notes.hidden = !(u.notes && ['available', 'downloading', 'ready'].includes(stName)); notes.textContent = u.notes || ''; }
+    if (prog) {
+      prog.hidden = stName !== 'downloading';
+      const pct = u.size ? Math.min(100, Math.round((u.downloaded || 0) * 100 / u.size)) : 0;
+      if (fill) fill.style.width = `${pct}%`;
+      if (pText) pText.textContent = u.size
+        ? `${pct}% (${((u.downloaded || 0) / 1048576).toFixed(1)} / ${(u.size / 1048576).toFixed(1)} MB)`
+        : `${((u.downloaded || 0) / 1048576).toFixed(1)} MB`;
+    }
+    if (block) { block.hidden = !u.blocked_reason; block.textContent = u.blocked_reason || ''; }
+    if (chk) chk.hidden = ['downloading', 'ready'].includes(stName);
+    if (chk) chk.disabled = stName === 'checking';
+    if (dl) { dl.hidden = stName !== 'available'; dl.disabled = !!u.blocked_reason; }
+    if (can) can.hidden = stName !== 'downloading';
+    if (inst) { inst.hidden = stName !== 'ready'; inst.disabled = !!u.blocked_reason; }
+    if (_updateTimer) { clearTimeout(_updateTimer); _updateTimer = null; }
+    if ((stName === 'downloading' || stName === 'checking') && S.view === 'info') {
+      _updateTimer = setTimeout(() => { _updateTimer = null; refreshUpdatePanel(); }, 400);
+    }
+  } catch (_) {}
+}
+document.querySelectorAll('.nav-item').forEach((b) =>
+  b.addEventListener('click', () => { if (b.dataset.view === 'info') refreshUpdatePanel(); }));
+if ($('updateCheckBtn')) {
+  $('updateCheckBtn').addEventListener('click', async () => { await bridge.call('check_updates'); refreshUpdatePanel(); });
+  $('updateDownloadBtn').addEventListener('click', async () => { await bridge.call('download_update'); refreshUpdatePanel(); });
+  $('updateCancelBtn').addEventListener('click', async () => { await bridge.call('cancel_update'); refreshUpdatePanel(); });
+  $('updateInstallBtn').addEventListener('click', async () => {
+    const r = await bridge.call('install_update');
+    if (r && !r.ok) toast(r.error || 'Could not launch installer.', 'error');
+  });
+}
+
 (async function init() {
   readColors();
   try {
@@ -1728,7 +2081,7 @@ async function tick() {
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
       'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC, Hcalory (MVP1) and HeatGenie / Boygu heaters. Open source under the MIT License.';
   } catch (e) {
-    S.cfg = { theme: 'system' };
+    S.cfg = { theme: 'glass' };
   }
   const REPO_URL = 'https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows';
   $('infoRepoBtn').addEventListener('click', () => bridge.call('open_url', REPO_URL));
@@ -1746,4 +2099,12 @@ async function tick() {
   fillAppSettings();
   applyTheme();
   tick();
+  setTimeout(async () => {
+    try {
+      const u = await bridge.call('get_update_state');
+      if (u && u.state === 'available' && u.latest_version && S.cfg && S.cfg.update_check) {
+        toast(`Update v${u.latest_version} is available (open Info → Updates).`);
+      }
+    } catch (_) {}
+  }, 2500);
 })();
