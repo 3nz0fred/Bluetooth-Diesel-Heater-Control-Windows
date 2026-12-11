@@ -132,6 +132,11 @@ class AAProtocol(Protocol):
         return Capabilities(modes=modes, settings=s)
 
     # -- parsing ----------------------------------------------------------
+    def frame_length(self, head: bytes) -> Optional[int]:
+        if len(head) >= 2 and (head[0] ^ KEY[0]) == 0xAA and (head[1] ^ KEY[1]) in (0x55, 0x66):
+            return 48
+        return None
+
     def parse(self, frame: bytes) -> bool:
         try:
             if len(frame) == 48 and frame[0] ^ KEY[0] == 0xAA and frame[1] ^ KEY[1] in (0x55, 0x66):

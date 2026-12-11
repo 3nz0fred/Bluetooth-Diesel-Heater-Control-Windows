@@ -125,6 +125,12 @@ class NeoProtocol(Protocol):
         return Capabilities(modes=["level", "temperature"], temp_range=self._range, settings=[])
 
     # -- parsing ------------------------------------------------------------
+    def frame_length(self, head: bytes) -> Optional[int]:
+        if len(head) >= 2 and head[0] in (0x5A, 0x5C, 0xA5, 0x5D):
+            n = head[1] + 2
+            return n if n >= 4 else None
+        return None
+
     def parse(self, frame: bytes) -> bool:
         if len(frame) < 4 or frame[1] != len(frame) - 2:
             return False

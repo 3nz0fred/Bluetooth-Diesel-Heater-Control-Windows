@@ -38,6 +38,7 @@ DEFAULTS = {
     "notify_faults": True,
     "notify_fuel": True,
     "notify_programme": True,
+    "hints_dismissed": "",
 }
 
 INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
@@ -62,7 +63,7 @@ def _finite(value) -> Optional[float]:
 def coerce(key: str, value, current):
     """Validate one setting; returns `current` when `value` isn't acceptable."""
     if key == "theme":
-        return value if value in ("system", "light", "dark", "colourful", "neon") else current
+        return value if value in ("system", "light", "dark", "colourful", "neon", "glass") else current
     if key in ("neon_glow", "neon_accent"):
         return value.lower() if isinstance(value, str) and HEX_RE.match(value) else current
     if key in ("pin", "neo_password"):
@@ -82,7 +83,7 @@ def coerce(key: str, value, current):
     if key == "poll_interval_s":
         v = _finite(value)
         return current if v is None else min(10.0, max(0.25, v))
-    if key in ("mac_override", "last_device", "last_device_name"):
+    if key in ("mac_override", "last_device", "last_device_name", "hints_dismissed"):
         return value.strip() if isinstance(value, str) else current
     return current
 

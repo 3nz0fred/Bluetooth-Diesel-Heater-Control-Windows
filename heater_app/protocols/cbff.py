@@ -188,6 +188,32 @@ class CBFFProtocol(Protocol):
         return Capabilities(modes=modes, settings=visible)
 
     # -- parsing ------------------------------------------------------------
+    def is_partial_head(self, head: bytes) -> bool:
+        if not (2 <= len(head) <= 5):
+            return False
+        candidates = [head] + ([crypt(head, self.mac)] if self.mac else [])
+        return any(h[0] == 0xFE and h[1] == 0xAA for h in candidates)
+
+    def is_complete_on_stale(self, buf: bytes) -> bool:
+        if len(buf) != 46:
+            return False
+        candidates = [buf] + ([crypt(buf, self.mac)] if self.mac else [])
+        return any(h[0] == 0xCB and h[1] == 0xFF for h in candidates)
+
+    def frame_length(self, head: bytes) -> Optional[int]:
+        candidates = [head] + ([crypt(head, self.mac)] if self.mac else [])
+        for h in candidates:
+            if len(h) >= 2 and h[0] == 0xCB and h[1] == 0xFF:
+                return 47
+            if len(h) >= 2 and h[0] == 0xAA and h[1] == 0x77:
+                return 10
+            if len(h) >= 2 and h[0] == 0xFE and h[1] == 0xAA:
+                if len(h) < 6:
+                    return None
+                n = h[4] | (h[5] << 8)
+                return n if n >= 9 else None
+        return None
+
     def parse(self, frame: bytes) -> bool:
         if not frame:
             return False

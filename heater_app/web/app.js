@@ -127,7 +127,7 @@ function applyTheme() {
   root.dataset.calm = (S.cfg && S.cfg.calm_visuals) ? 'true' : 'false';
   root.style.setProperty('--neon-glow', (S.cfg && S.cfg.neon_glow) || '#ff2bd6');
   root.style.setProperty('--neon-accent', (S.cfg && S.cfg.neon_accent) || '#00f0ff');
-  $('themeLabel').textContent = ({ dark: 'Dark', light: 'Light', colourful: 'Colourful', neon: 'Neon' })[resolved] || 'Dark';
+  $('themeLabel').textContent = ({ dark: 'Dark', light: 'Light', colourful: 'Colourful', neon: 'Neon', glass: 'Glass' })[resolved] || 'Dark';
   document.querySelectorAll('[data-theme-choice]').forEach((b) =>
     b.setAttribute('aria-checked', String(b.dataset.themeChoice === choice)));
   const neonRow = $('neonCustomRow');
@@ -1257,6 +1257,8 @@ function fillAppSettings() {
   $('cfgNotifyFaults').checked = c.notify_faults !== false;
   $('cfgNotifyFuel').checked = c.notify_fuel !== false;
   $('cfgNotifyProg').checked = c.notify_programme !== false;
+  const rh = $('resetHintsBtn');
+  if (rh) rh.disabled = !(c.hints_dismissed && c.hints_dismissed.trim());
 }
 $('cfgCalm').addEventListener('change', (e) => saveConfig({ calm_visuals: e.target.checked }));
 $('cfgDiagLog').addEventListener('change', (e) => {
@@ -1286,6 +1288,10 @@ $('cfgTurbo').addEventListener('change', (e) => saveConfig({ turbo_minutes: +e.t
 $('cfgLow').addEventListener('change', (e) => saveConfig({ low_fuel_pct: +e.target.value }));
 $('boMinus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) - 1 }));
 $('boPlus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) + 1 }));
+$('resetHintsBtn').addEventListener('click', async () => {
+  await saveConfig({ hints_dismissed: '' });
+  toast('One-time hints have been reset.');
+});
 
 /* fuel & run time (per heater; needs a connection) */
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
@@ -1665,6 +1671,37 @@ function apply(snap) {
   }
   if (pa.prog && !p.program && snap.link === 'connected' && notifyEnabled('notify_programme')) {
     toast(`${pa.prog === 'turbo' ? 'Turbo' : pa.prog === 'burn_off' ? 'Burn-off' : 'Shutdown'} finished.`);
+  }
+  if (snap.link === 'reconnecting' && (pa.prog === 'turbo' || pa.prog === 'burn_off')) {
+    pa.reconnectingProg = true;
+  } else if (snap.link === 'idle') {
+    pa.reconnectingProg = false;
+  }
+  if (snap.link === 'connected' && pa.reconnectingProg) {
+    if (!p.program) {
+      pa.reconnectingProg = false;
+      const dismissed = ((S.cfg && S.cfg.hints_dismissed) || '').split(',').map((x) => x.trim());
+      if (!dismissed.includes('programme_ending')) {
+        openModal({
+          title: 'Why did my programme end?',
+          bodyHtml: '<p class="muted">The heater came back in range after the connection dropped, so the app restored your previous setting.</p>',
+          buttons: [
+            {
+              label: "Don't show this again",
+              cls: 'btn btn-quiet',
+              onClick: () => {
+                closeModal();
+                const next = [...new Set([...dismissed.filter(Boolean), 'programme_ending'])].join(',');
+                saveConfig({ hints_dismissed: next });
+              },
+            },
+            { label: 'OK', cls: 'btn btn-primary', onClick: closeModal },
+          ],
+        });
+      }
+    } else if (snap.fresh) {
+      pa.reconnectingProg = false;
+    }
   }
   pa.prog = p.program || null;
   pa.link = snap.link;

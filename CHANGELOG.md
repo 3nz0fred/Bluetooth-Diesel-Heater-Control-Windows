@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.4.0] - 2026-12-11
+
+### Added
+- **Frosted Glass theme (`theme = "glass"`):** Midnight-slate ambient orb backdrop (`#0B1220`), native `backdrop-filter: blur(20px)` frosted cards/sidebar/modals, specular top-left highlight borders, and live theme preview card in Settings.
+- **Windows BLE `Reassembler` & 30 s status watchdog:** Ported Android's stream frame reassembler (`heater_app/protocols/reassembler.py`) across all 6 protocols (`AA`, `CBFF`, `NEO`, `ABBA`, `HCALORY`, `HEATGENIE`) for reliable 23-byte MTU multi-chunk framing, plus a 30 s status watchdog and 3-failure poll-reconnect limit in `controller.py`.
+- **Windows `ProgramStore` & `EndingHint`:** Persists active programmes across unexpected exits (`programme.json`, 12 h max age) and shows the dismissible one-time `"Why did my programme end?"` dialog with **Reset hints** in Settings.
+
 ## [2.3.0] - 2026-12-04
 
 ### Added

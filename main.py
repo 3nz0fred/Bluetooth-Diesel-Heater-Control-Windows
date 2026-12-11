@@ -15,6 +15,7 @@ from pathlib import Path
 from heater_app import APP_NAME, config, power
 from heater_app.api import PUBLIC, Api
 from heater_app.controller import HeaterController
+from heater_app.program_store import ProgramStore
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
@@ -95,12 +96,16 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = config.load()
-    controller = HeaterController(cfg, save_config=config.save,
-                                  usage_path=config.config_path().with_name("usage.json"))
+    controller = HeaterController(
+        cfg,
+        save_config=config.save,
+        usage_path=config.config_path().with_name("usage.json"),
+        program_store=ProgramStore(config.config_path().with_name("programme.json")),
+    )
     api = Api(controller, cfg)
     if args.demo:
         controller.start_demo()
-    elif cfg.get("auto_connect") and cfg.get("last_device"):
+    elif not controller.resume_saved() and cfg.get("auto_connect") and cfg.get("last_device"):
         controller.connect(cfg["last_device"], cfg.get("last_device_name") or None)
 
     # Lid closed / Sleep: finish programmes first so the heater isn't left at full power

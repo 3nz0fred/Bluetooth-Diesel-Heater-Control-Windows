@@ -1,0 +1,43 @@
+"""Tests for Windows ProgramStore persistence and Engine time-shift."""
+import time
+
+from heater_app.program_store import MAX_AGE_S, ProgramStore, deserialize_engine
+from heater_app.programs import ProgramEngine
+from heater_app.protocols.base import HeaterState
+
+
+def test_program_store_roundtrip_and_clear(tmp_path):
+    path = tmp_path / "programme.json"
+    store = ProgramStore(path)
+    eng = ProgramEngine(lambda: {"burn_off_minutes": 10})
+    s = HeaterState(power_on=True, phase="running", mode="level", set_level=4)
+    eng.start_turbo(s, now=100.0, minutes=15.0)
+    store.save("AA:BB:CC:DD:EE:FF", "Test Heater", eng.save_state())
+
+    loaded = store.load()
+    assert loaded is not None
+    assert loaded["address"] == "AA:BB:CC:DD:EE:FF"
+    restored = deserialize_engine(loaded["engine"])
+    eng2 = ProgramEngine(lambda: {"burn_off_minutes": 10})
+    eng2.load_state(restored)
+    eng2.shift_times(50.0)
+    assert eng2.active is not None
+    assert eng2.active.started_at == 150.0
+    assert eng2.active.ends_at == 1050.0
+
+    store.clear()
+    assert store.load() is None
+
+
+def test_program_store_drops_stale_or_corrupt(tmp_path):
+    path = tmp_path / "programme.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert ProgramStore(path).load() is None
+
+    store = ProgramStore(path)
+    eng = ProgramEngine(lambda: {"burn_off_minutes": 10})
+    eng.start_turbo(HeaterState(power_on=True, phase="running"), now=10.0, minutes=15.0)
+    store.save("AA:BB:CC:DD:EE:FF", "Old", eng.save_state())
+    # Age past 12h limit
+    store._mem["saved_at_wall"] = time.time() - (MAX_AGE_S + 60)
+    assert store.load() is None

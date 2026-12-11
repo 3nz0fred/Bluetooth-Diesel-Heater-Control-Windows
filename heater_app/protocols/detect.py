@@ -103,6 +103,36 @@ def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
     return None
 
 
+def frame_length(head: bytes, mac: Optional[str]) -> Optional[int]:
+    for fn in (
+        AAProtocol().frame_length,
+        CBFFProtocol(mac=mac).frame_length,
+        NeoProtocol().frame_length,
+        ABBAProtocol().frame_length,
+        HcaloryProtocol().frame_length,
+        HeatGenieProtocol().frame_length,
+    ):
+        n = fn(head)
+        if n is not None:
+            return n
+    return None
+
+
+def is_partial_head(head: bytes, mac: Optional[str]) -> bool:
+    return any(
+        fn(head)
+        for fn in (
+            CBFFProtocol(mac=mac).is_partial_head,
+            HcaloryProtocol().is_partial_head,
+            HeatGenieProtocol().is_partial_head,
+        )
+    )
+
+
+def is_complete_on_stale(head: bytes, mac: Optional[str]) -> bool:
+    return CBFFProtocol(mac=mac).is_complete_on_stale(head)
+
+
 def make(family: str, cfg: dict, mac: Optional[str],
          uuids: Optional[Tuple[str, str]] = None) -> Protocol:
     pin = int(cfg.get("pin", 1234))

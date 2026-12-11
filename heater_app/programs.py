@@ -255,6 +255,18 @@ class ProgramEngine:
     def load_state(self, saved: dict) -> None:
         self.__dict__.update(copy.deepcopy(saved))
 
+    def shift_times(self, delta: float) -> None:
+        """Shift monotonic timestamps when resuming a saved programme in a new process."""
+        if self.active is not None:
+            self.active.started_at += delta
+            if self.active.ends_at is not None:
+                self.active.ends_at += delta
+        if self._emergency is not None:
+            self._emergency["last"] += delta
+            self._emergency["at"] += delta
+        if self._finishing is not None:
+            self._finishing["last"] += delta
+
     def emergency_active(self) -> bool:
         return bool(self._emergency and self._emergency["state"] == "sending")
 

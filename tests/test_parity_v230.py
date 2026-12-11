@@ -65,7 +65,9 @@ def test_abba_cmd_level_clamps_out_of_range_state():
 def test_config_v230_keys():
     c = dict(config.DEFAULTS)
     assert config.coerce("theme", "neon", c["theme"]) == "neon"
+    assert config.coerce("theme", "glass", c["theme"]) == "glass"
     assert config.coerce("theme", "colourful", c["theme"]) == "colourful"
+    assert config.coerce("hints_dismissed", " programme_ending ", c["hints_dismissed"]) == "programme_ending"
     assert config.coerce("neon_glow", "#AA00FF", c["neon_glow"]) == "#aa00ff"
     assert config.coerce("neon_glow", "bad", c["neon_glow"]) == "#ff2bd6"
     assert config.coerce("calm_visuals", True, c["calm_visuals"]) is True

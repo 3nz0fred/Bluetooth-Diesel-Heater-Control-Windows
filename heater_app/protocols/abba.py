@@ -100,6 +100,11 @@ class ABBAProtocol(Protocol):
                             help="Adjusts fuel/air mix for thin air."),
             ])
 
+    def frame_length(self, head: bytes) -> Optional[int]:
+        if len(head) >= 4 and head[:4] == b"\xAB\xBA\x11\xCC":
+            return 21
+        return None
+
     def parse(self, frame: bytes) -> bool:
         if len(frame) < 21 or frame[:4] != b"\xAB\xBA\x11\xCC":
             return False

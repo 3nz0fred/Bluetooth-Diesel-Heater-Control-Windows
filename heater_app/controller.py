@@ -12,9 +12,11 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
+from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
 from .protocols.base import Protocol
+from .protocols.reassembler import Reassembler
 from .usage import UsageTracker
 
 FAMILY_LABELS = {
@@ -84,11 +86,12 @@ def default_factory(address: Optional[str]):
 class HeaterController:
     def __init__(self, config: dict, transport_factory: Optional[Callable] = None,
                  save_config: Optional[Callable[[dict], None]] = None,
-                 usage_path=None) -> None:
+                 usage_path=None, program_store: Optional[ProgramStore] = None) -> None:
         self.config = config
         self.programs = ProgramEngine(lambda: self.config)
         self.usage: Optional[UsageTracker] = None
         self._usage_path = usage_path      # None: run time / fuel kept in memory only
+        self._program_store = program_store
         self._cmd_tasks: set = set()
         self._emergency_epoch = 0        # bumped by every emergency stop
         self._awake = False
@@ -112,6 +115,7 @@ class HeaterController:
         self._fresh = False            # a status arrived since the last (re)connect
         self._last_power: Optional[tuple] = None   # (on, monotonic time) of the last power command
         self._voltage_ignored = False
+        self._reassembler: Optional[Reassembler] = None
         self._gen = 0                  # connect generation; bumps supersede older attempts
         self._connect_task: Optional[asyncio.Task] = None
         self._user_disconnect = True
@@ -137,7 +141,7 @@ class HeaterController:
                 "controls_locked": p.controls_locked if p else None,
                 "state": p.state.to_dict() if p else None,
                 "caps": p.capabilities().to_dict() if p else None,
-                "status_age": round(time.time() - self._status_at, 1) if self._status_at else None,
+                "status_age": round(time.monotonic() - self._status_at, 1) if self._status_at else None,
                 "fresh": self._fresh,
                 "program": self.programs.status(p.state, time.monotonic()) if p else None,
                 "usage": self.usage.snapshot() if self.usage else None,
@@ -154,8 +158,8 @@ class HeaterController:
         self._submit(self._scan(timeout))
         return {"ok": True}
 
-    def connect(self, address: str, name: Optional[str] = None) -> dict:
-        self._submit(self._begin_connect(address, name or address, demo=False))
+    def connect(self, address: str, name: Optional[str] = None, resume: bool = False) -> dict:
+        self._submit(self._begin_connect(address, name or address, demo=False, resume=resume))
         return {"ok": True}
 
     def start_demo(self) -> dict:
@@ -168,6 +172,43 @@ class HeaterController:
         except Exception as e:  # pragma: no cover - best effort
             return {"ok": False, "error": _desc(e)}
         return {"ok": True}
+
+    def resume_saved(self) -> bool:
+        """Resume an active programme persisted before an unexpected exit, if still valid."""
+        if self._program_store is None:
+            return False
+        saved = self._program_store.load()
+        if saved is None:
+            return False
+        try:
+            eng = deserialize_engine(saved["engine"])
+        except Exception:
+            self._program_store.clear()
+            return False
+        delta = (time.monotonic() - saved["saved_at_mono"]) - (time.time() - saved["saved_at_wall"])
+        with self._lock:
+            self.programs.load_state(eng)
+            self.programs.shift_times(delta)
+            if not self.programs.busy():
+                self._program_store.clear()
+                return False
+        kind = self.programs.active.kind if self.programs.active else "programme"
+        self._info(f"Resumed {kind.replace('_', '-')} from previous session; reconnecting to {saved['name']}…")
+        self.connect(saved["address"], saved["name"], resume=True)
+        return True
+
+    def _persist_program(self) -> None:
+        if self._program_store is None:
+            return
+        with self._lock:
+            if self._demo or not self._device or not self.programs.busy():
+                self._program_store.clear()
+                return
+            self._program_store.save(
+                self._device["address"],
+                self._device.get("name") or self._device["address"],
+                self.programs.save_state(),
+            )
 
     def clear_error(self) -> None:
         with self._lock:
@@ -456,11 +497,11 @@ class HeaterController:
                 self._scanning = False
 
     # connecting -----------------------------------------------------------
-    async def _begin_connect(self, address: str, name: str, demo: bool) -> None:
+    async def _begin_connect(self, address: str, name: str, demo: bool, resume: bool = False) -> None:
         """Single-flight: a new connect supersedes (and cleans up) any in progress."""
         await self._cancel_connect()
         self._gen += 1
-        self._connect_task = self._spawn(self._connect(self._gen, address, name, demo))
+        self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume))
 
     async def _cancel_connect(self) -> None:
         task = self._connect_task
@@ -478,10 +519,10 @@ class HeaterController:
         except BaseException:
             pass
 
-    async def _connect(self, gen: int, address: str, name: str, demo: bool) -> None:
+    async def _connect(self, gen: int, address: str, name: str, demo: bool, resume: bool = False) -> None:
         with self._lock:
             same = bool(self._device) and self._device["address"] == address
-        if not same:
+        if not same and not resume:
             await self._finish_programs()  # leaving a heater: don't park it at full power
         elif self.usage is not None:
             self.usage.save()
@@ -493,9 +534,11 @@ class HeaterController:
             self._device, self._demo = {"address": address, "name": name}, demo
             self._proto, self._status_at, self._fresh = None, None, False
             self._history.clear()
+            self._reassembler = self._make_reassembler(None)
         self._last_power = None
-        if not same or self.usage is None:  # same heater (e.g. new PIN): programmes carry on
+        if not same and not resume:  # same heater (e.g. new PIN) or resumed session: programmes carry on
             self.programs = ProgramEngine(lambda: self.config)
+        if not same or self.usage is None:
             with self._lock:
                 self.usage = UsageTracker(None if demo else self._usage_path, address,
                                           low_pct=float(self.config.get("low_fuel_pct", 15)))
@@ -548,6 +591,8 @@ class HeaterController:
         with self._lock:
             self._proto = proto
             self._link = "connected"
+            if proto is not None:
+                self._reassembler = self._make_reassembler(proto)
             if proto is None:
                 self._error = NO_PROTOCOL
         if proto is None:
@@ -610,7 +655,7 @@ class HeaterController:
                         with self._lock:
                             for f in backlog:
                                 if proto.parse(f):
-                                    self._status_at, self._fresh = time.time(), True
+                                    self._status_at, self._fresh = time.monotonic(), True
                             self._proto = proto
                         for f in proto.take_pending():
                             await self._write(write_uuid, f, "handshake")
@@ -619,8 +664,29 @@ class HeaterController:
                 self._detect_q = None
         return None
 
-    def _on_frame(self, data) -> None:
-        data = bytes(data)
+    def _make_reassembler(self, proto: Optional[Protocol]) -> Reassembler:
+        mac = self._mac()
+        if proto is not None:
+            return Reassembler(
+                length_of=proto.frame_length,
+                min_head=proto.min_head_length,
+                is_partial_head=proto.is_partial_head,
+                is_complete_on_stale=proto.is_complete_on_stale,
+            )
+        return Reassembler(
+            length_of=lambda head: detect.frame_length(head, mac),
+            is_partial_head=lambda head: detect.is_partial_head(head, mac),
+            is_complete_on_stale=lambda head: detect.is_complete_on_stale(head, mac),
+        )
+
+    def _on_frame(self, raw) -> None:
+        chunk = bytes(raw)
+        r = self._reassembler
+        frames = r.push(chunk) if r is not None else [chunk]
+        for data in frames:
+            self._handle_frame(data)
+
+    def _handle_frame(self, data: bytes) -> None:
         note = ""
         p = self._proto
         if p is not None:
@@ -630,8 +696,8 @@ class HeaterController:
                 if ok:
                     note = "status"
                     now = time.time()
-                    self._status_at, self._fresh = now, True
                     mono = time.monotonic()
+                    self._status_at, self._fresh = mono, True
                     if self.usage is not None:
                         self.usage.update(p.state, mono)
                     actions = self.programs.tick(p.state, mono)
@@ -650,12 +716,6 @@ class HeaterController:
                             "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
                             "case": s.case_temp, "voltage": None if bad_v else s.voltage,
                             "target": s.set_temp if s.mode == "temperature" else None})
-                        self._last_hist = now
-                        s = p.state
-                        self._history.append({
-                            "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
-                            "case": s.case_temp, "voltage": None if bad_v else s.voltage,
-                            "target": s.set_temp if s.mode == "temperature" else None})
                 pending = p.take_pending()
                 problem = p.problem
             for f in pending:
@@ -666,26 +726,44 @@ class HeaterController:
                 self._spawn(self._run_program_actions(p, actions, "programme", epoch))
             if problem and problem != self._error:
                 self._set_error(problem)
+        self._persist_program()
         self._add_log("rx", data, note)
         if self._detect_q is not None:
             self._detect_q.put_nowait(data)
 
     # polling / reconnect --------------------------------------------------
     def _start_poll(self) -> None:
+        with self._lock:
+            self._status_at = time.monotonic()
         if self._poll_task and not self._poll_task.done():
             self._poll_task.cancel()
         self._poll_task = self._spawn(self._poll_loop())
 
     async def _poll_loop(self) -> None:
+        fails = 0
         while True:
             with self._lock:
-                link, p = self._link, self._proto
+                link, p, at = self._link, self._proto, self._status_at
             if link != "connected" or p is None:
+                return
+            if at is not None and time.monotonic() - at > 30.0:
+                self._info("No reply from the heater for 30 s — reconnecting…")
+                if self._transport is not None:
+                    await self._close(self._transport)
+                self._on_disconnect()
                 return
             try:
                 await self._write(p.write_uuid, p.status_request(), "status request")
+                fails = 0
             except Exception as e:
+                fails += 1
                 self._add_log("error", b"", f"Poll failed: {_desc(e)}")
+                if fails >= 3:
+                    self._info("Three status polls failed — reconnecting…")
+                    if self._transport is not None:
+                        await self._close(self._transport)
+                    self._on_disconnect()
+                    return
             interval = float(self.config.get("poll_interval_s", 1.0))
             if self._emergency_busy():
                 interval = min(interval, 1.0)
@@ -721,6 +799,7 @@ class HeaterController:
                         await asyncio.sleep(FRAME_GAP_S)
                 with self._lock:
                     self._link, self._error = "connected", None
+                    self._reassembler = self._make_reassembler(p)
                 self._info("Reconnected")
                 self._start_poll()
                 return
@@ -859,6 +938,7 @@ class HeaterController:
         res = self._command(lambda _proto: frames, label, epoch)
         if res["ok"] and powers:
             self._last_power = (powers[-1], time.monotonic())
+        self._persist_program()
         return res
 
     async def _run_program_actions(self, p: Protocol, actions, label: str,
@@ -941,6 +1021,8 @@ class HeaterController:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
         await self._finish_programs()
+        if self._program_store is not None:
+            self._program_store.clear()
         await self._teardown()
         with self._lock:
             self._link, self._proto, self._device = "idle", None, None

@@ -138,6 +138,17 @@ class Protocol(ABC):
     def cmd_prime(self, start: bool) -> List[bytes]:
         raise ValueError(f"Fuel pump priming is not supported by {self.family}")
 
+    min_head_length: int = 6
+
+    def is_partial_head(self, head: bytes) -> bool:
+        return False
+
+    def is_complete_on_stale(self, buf: bytes) -> bool:
+        return False
+
+    def frame_length(self, head: bytes) -> Optional[int]:
+        return None
+
     @abstractmethod
     def capabilities(self) -> Capabilities: ...
 

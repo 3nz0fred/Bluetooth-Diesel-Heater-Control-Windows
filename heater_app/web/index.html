@@ -269,13 +269,14 @@
           <h2>This app</h2>
           <div class="row row-stack">
             <div class="row-text"><span class="row-label">Theme</span>
-              <span class="row-help">System, Dark, Light, Colourful (vivid gradients), or Neon (HUD).</span></div>
+              <span class="row-help">System, Dark, Light, Colourful (vivid gradients), Neon (HUD), or Glass (frosted).</span></div>
             <div class="theme-cards" id="themeSeg" role="radiogroup" aria-label="Theme">
               <button class="theme-card" data-theme-choice="system"><span class="tc-prev tc-system"><i></i></span><span>System</span></button>
               <button class="theme-card" data-theme-choice="dark"><span class="tc-prev tc-dark"><i></i></span><span>Dark</span></button>
               <button class="theme-card" data-theme-choice="light"><span class="tc-prev tc-light"><i></i></span><span>Light</span></button>
               <button class="theme-card" data-theme-choice="colourful"><span class="tc-prev tc-colourful"><i></i></span><span>Colourful</span></button>
               <button class="theme-card" data-theme-choice="neon"><span class="tc-prev tc-neon"><i></i></span><span>Neon</span></button>
+              <button class="theme-card" data-theme-choice="glass"><span class="tc-prev tc-glass"><i></i></span><span>Glass</span></button>
             </div>
           </div>
           <div id="neonCustomRow" hidden>
@@ -354,6 +355,11 @@
               <div class="row-text"><label class="row-label" for="cfgMac">Heater Bluetooth address</label>
                 <span class="row-help">Sunster V2.1 heaters encrypt with their address. Set it here if Windows reports a different one, e.g. DC:32:62:35:28:D3.</span></div>
               <input class="input" id="cfgMac" placeholder="Automatic">
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Reset hints</span>
+                <span class="row-help">Show one-time explanations you dismissed again.</span></div>
+              <button class="btn btn-quiet btn-small" id="resetHintsBtn" type="button">Reset hints</button>
             </div>
           </details>
           <p class="muted small about" id="about"></p>

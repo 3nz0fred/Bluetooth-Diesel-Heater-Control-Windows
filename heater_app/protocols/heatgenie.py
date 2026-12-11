@@ -144,6 +144,26 @@ class HeatGenieProtocol(Protocol):
             ],
         )
 
+    min_head_length: int = 8
+
+    def is_partial_head(self, head: bytes) -> bool:
+        return (
+            1 <= len(head) < self.min_head_length
+            and head[0] == FRAME_PREFIX
+            and (len(head) < 2 or head[1] in (0, 9))
+        )
+
+    def frame_length(self, head: bytes) -> Optional[int]:
+        if len(head) < 8 or head[0] != FRAME_PREFIX:
+            return None
+        if head[1] == 0 and head[2] in (0x41, 0x46) and heatgenie_crc16(head, 8) == 0:
+            return 8
+        if head[1] != 9 or head[7] != STATUS_TYPE:
+            return None
+        if len(head) >= 50 and heatgenie_crc16(head, 50) == 0:
+            return 50
+        return 52
+
     def parse(self, frame: bytes) -> bool:
         if len(frame) not in (50, 52) or frame[0] != FRAME_PREFIX or frame[1] != 9:
             return False

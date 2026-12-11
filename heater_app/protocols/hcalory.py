@@ -4,7 +4,7 @@ Frame: 00 02 00 01 00 01 00 | dpID (0E 04) | 00 00 | LEN | payload | CHK.
 from __future__ import annotations
 
 import struct
-from typing import List
+from typing import List, Optional
 
 from . import errors
 from .base import Capabilities, Protocol, clamp, uuid16
@@ -83,6 +83,19 @@ class HcaloryProtocol(Protocol):
             absolute_level=False,
             settings=[],
         )
+
+    min_head_length: int = 12
+
+    def is_partial_head(self, head: bytes) -> bool:
+        if not head or len(head) >= self.min_head_length:
+            return False
+        n = min(len(head), len(HCALORY_PREFIX))
+        return head[:n] == HCALORY_PREFIX[:n]
+
+    def frame_length(self, head: bytes) -> Optional[int]:
+        if len(head) < 12 or not has_hcalory_prefix(head):
+            return None
+        return 12 + head[11] + 1
 
     def parse(self, frame: bytes) -> bool:
         if len(frame) < STATUS_MIN or not has_hcalory_prefix(frame):

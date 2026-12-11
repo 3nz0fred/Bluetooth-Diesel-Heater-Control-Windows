@@ -45,7 +45,7 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app e
 programme safely: a shutdown sequence stops the heater, and turbo or burn-off returns it to
 your previous setting. On heaters without a Bluetooth priming command, use the heater's own panel.
 
-**Themes & Visuals:** Settings offers 5 themes (**System**, **Dark**, **Light**, **Colourful**, and **Neon** with 5 presets + custom glow/accent colour pickers), plus a **Calm visuals** toggle to pause animations and glows. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
+**Themes & Visuals:** Settings offers 6 themes (**System**, **Dark**, **Light**, **Colourful**, **Neon** with 5 presets + custom glow/accent colour pickers, and **Glass** with frosted translucent surfaces and ambient backdrop orbs), plus a **Calm visuals** toggle to pause animations and glows. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
 
 ## Supported heater protocols
 Compatible heaters use different Bluetooth protocols depending on their controller board.
