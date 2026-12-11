@@ -1,15 +1,26 @@
 # Bluetooth Diesel Heater Control for Windows
 
+[![Latest Release](https://img.shields.io/github/v/release/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows?label=Download&color=38bdf8)](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6)](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Android Companion](https://img.shields.io/badge/Android-Companion%20App-3DDC84)](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control)
+
 > Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
 
-A Windows desktop app that controls and monitors a diesel heater
-(e.g. the 8 kW all-in-one) over Bluetooth LE.
+An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
-- **Windows Installer:** `dist\BluetoothDieselHeaterControl-2.5.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `dist\BluetoothDieselHeaterControl.exe`
+- **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
+- **Windows Installer:** `BluetoothDieselHeaterControl-2.5.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.5.0-win64.exe`
+- **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Windows Dashboard" width="760">
+<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.5.0 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and fuel estimate" width="820">
+</p>
+
+<p align="center">
+<img src="docs/screenshots/win-settings.png" alt="Bluetooth Diesel Heater Control for Windows Settings in Glass Dark showing 9 Dark and Light themes and heater configuration" width="49%">
+<img src="docs/screenshots/win-info.png" alt="Bluetooth Diesel Heater Control for Windows Info tab in Glass Dark showing connected heater protocol and integrated GitHub Releases updater" width="49%">
 </p>
 
 ## Using it
@@ -88,7 +99,7 @@ Settings are stored in `%APPDATA%\BluetoothDieselHeaterControl\settings.json`.
 ## Versions and releases
 Changes are listed in [CHANGELOG.md](CHANGELOG.md) and follow semantic versioning. The version
 lives in heater_app/__init__.py. Release builds also record the git revision and build date:
-see Settings → About in the app, or the .exe's Properties → Details. Builds are attached to the
+see the **Info** tab in the app, or the `.exe`'s Properties → Details. Builds are attached to the
 GitHub release for each version tag (X.Y.Z).
 
 ## Licence

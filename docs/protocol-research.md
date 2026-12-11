@@ -1,4 +1,4 @@
-# Diesel heater BLE protocols — reference (researched 2026-11-18)
+# Diesel heater BLE protocols — reference (updated v2.5.0)
 
 Sources (abbrev.):
 - [SP-lib] https://github.com/Spettacolo83/diesel-heater-ble (protocol.py, const.py, tests/test_protocol.py)
@@ -23,7 +23,8 @@ Depends on display/board:
 | older LCD units (AirHeaterBLE app) | AA55/AA66 |
 
 ## Detection (from [SP-HA] coordinator.py)
-1. Services: BD39 → Hcalory MVP2 (unsupported). FFF0 with FFF1 notify + FFF2 write → ABBA.
+1. Services: BD39 → Hcalory MVP2 (recognised only). 181A (with AA..F2 status) → HeatGenie / Boygu.
+   FFF0 with FFF1 notify + FFF2 write → ABBA (`AB BA`) or Hcalory MVP1 (`00 02`).
    FFF0 with FFF1 write + FFF2 notify → Neo. FFE0/FFE1 → AA55/AA66/CBFF.
 2. Subscribe, send the family query, classify the reply header:
    `AA 55` 18/20 B → AA55 · `AA 66` 20 B → AA66 · 48 B → XOR "password" then AA55/AA66 ·
@@ -229,7 +230,8 @@ on temp 30 alt 1500 `a509015a021e05dc011ee7` · off same `a509015c021e05dc0178e7
 
 Status `5A 25` (39 B): b3 raw state · b6 voltage /10 (u8) · b15 target temp · b32-33 altitude BE ·
 b34 run type · b35 cabin temp. States: 1 self-check; 1,2,4,5 running; 7,8 shutting down;
-0 off; 160 standby; 171 fan. Other bytes unmapped (log them).
+0 off; 160 standby; 170 cleaning; 171 fan. `5C 16` (24 B) startup reply: byte 4 min target,
+byte 5 max target, plus tank/pump/work-mode metadata. Other bytes unmapped (log them).
 
 ---
 ## 4. ABBA (HeaterCC) — FFF0, NOTIFY = FFF1, WRITE = FFF2
@@ -257,3 +259,39 @@ Synthetic samples: `abba11cc01000700010c002e02bc000104d2000000` and
 `abba11cc06ff2a00010c002d012c00010000000000`.
 Errors: 2 voltage, 3 igniter, 4 fuel pump, 5 over-temp, 6 fan, 7 communication, 8 flameout,
 9 sensor, 10 startup failure, 11/192 CO alarm.
+
+---
+## 5. Hcalory MVP1 / W1 (`0E04`) — FFF0, WRITE = FFF2, NOTIFY = FFF1
+7-byte prefix `00 02 00 01 00 01 00`, dpID `0E 04`, `00 00`, length `0x09`, 9 payload bytes
+(8 × `00` + arg), trailing `CHK = sum(frame[8:21]) & 0xFF`.
+
+| Action | Arg |
+|---|---|
+| query | `0x00` |
+| stop | `0x01` |
+| start | `0x02` |
+| step up / down | `0x03` / `0x04` |
+| mode temp / level | `0x06` / `0x07` |
+
+Status (≥32 B, header `00 02 00 01 00 01 00`): b20 state/step nibbles · b21 mode ·
+b22 level (1–6), target temp, or fault code · b24–25 voltage u16 BE / 10 (fallback b25 u8 / 10) ·
+b26/27–28 case temp sign + u16 BE / 10 · b29/30–31 cabin temp sign + u16 BE / 10.
+
+---
+## 6. HeatGenie / Boygu (`AA F2`) — Service `0x181A` (dynamic write + notify chars)
+Protocol constants, nibble-wise CRC16-CCITT (poly `0x1021`, init `0x0000`), register map, and
+E01–E16 fault bitmask adapted from Sebastian Majchrzak's MIT-licensed `diesel-heater-ble` /
+`homeassistant-diesel-heater` (Copyright (c) 2025 Sebastian Majchrzak).
+
+Command frame (8 bytes): `AA 00 CMD P1 P2 P3 CRC_HI CRC_LO`.
+- `0x61` button (`P1`: `1` on, `2` off, `8` °C, `10` °F, `11` pump on, `12` pump off; `P2` nonce)
+- `0x62` manual pump (`P1=1` start / `0` stop, `P2=20` seconds)
+- `0x65` poll (`02 14 1E`)
+- `0x66` short param (`P1`: `0` mode [`0` temp / `1` level], `1` target temp, `2` target gear, `3` clock `[h, m]`)
+
+Status (`AA .. F2`, 50/52 B, 40 register bytes from offset 8):
+reg 0 state (`7` priming, `8` ventilation) · reg 1 flags (pump, fan, glow, °F, mode) ·
+reg 2–3 voltage u16 LE / 10 · reg 4–5 altitude u16 LE · reg 6–7 cabin i16 LE / 10 ·
+reg 8–9 case i16 LE / 10 · reg 12–13 priming seconds remaining u16 LE ·
+reg 16–17 intake temp · reg 18–19 outlet temp (`32760` = absent) ·
+reg 20–21 error bitmask u16 LE (lowest set bit → `E01`–`E16`) · reg 32 set level · reg 33 set temp.
