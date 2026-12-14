@@ -13,6 +13,45 @@ from .protocols.base import HeaterState
 MAX_GAP_S = 15.0
 SAVE_EVERY_S = 30.0
 MIN_CALIBRATION_L = 1.0
+SOOT_DUE_PCT = 75.0
+
+FUEL_PROFILES = {
+    "diesel": {
+        "label": "Standard Diesel",
+        "density_kg_l": 0.835,
+        "mj_l": 35.8,
+        "rate_factor": 1.00,
+        "soot_factor": 1.00,
+    },
+    "red_diesel": {
+        "label": "Red Diesel",
+        "density_kg_l": 0.840,
+        "mj_l": 35.8,
+        "rate_factor": 1.00,
+        "soot_factor": 1.05,
+    },
+    "winter_diesel": {
+        "label": "Winter Diesel",
+        "density_kg_l": 0.815,
+        "mj_l": 35.0,
+        "rate_factor": 1.02,
+        "soot_factor": 0.70,
+    },
+    "kerosene": {
+        "label": "Kerosene / Paraffin",
+        "density_kg_l": 0.800,
+        "mj_l": 35.3,
+        "rate_factor": 1.015,
+        "soot_factor": 0.25,
+    },
+    "hvo": {
+        "label": "HVO (Renewable)",
+        "density_kg_l": 0.780,
+        "mj_l": 34.4,
+        "rate_factor": 1.04,
+        "soot_factor": 0.10,
+    },
+}
 
 
 def _clamp(v, lo, hi):
@@ -35,6 +74,8 @@ class UsageTracker:
         self.lph_max = self.LPH_MAX_DEFAULT
         self.factor = 1.0
         self.used_since_refill = 0.0
+        self.fuel_type = "diesel"
+        self.soot_pct = 0.0
         self.rate_lph: Optional[float] = None
         self._last_now: Optional[float] = None
         self._last_save: Optional[float] = None
@@ -70,6 +111,9 @@ class UsageTracker:
         self.lph_max = _clamp(num("lph_max", self.LPH_MAX_DEFAULT), 0.05, 2.0)
         self.factor = _clamp(num("factor", 1.0), 0.5, 2.0)
         self.used_since_refill = max(0.0, num("used_since_refill", 0.0))
+        ft = rec.get("fuel_type")
+        self.fuel_type = ft if ft in FUEL_PROFILES else "diesel"
+        self.soot_pct = _clamp(num("soot_pct", 0.0), 0.0, 100.0)
 
     def save(self) -> None:
         if self.path is None:
@@ -84,6 +128,8 @@ class UsageTracker:
                 "lph_max": self.lph_max,
                 "factor": self.factor,
                 "used_since_refill": self.used_since_refill,
+                "fuel_type": self.fuel_type,
+                "soot_pct": self.soot_pct,
             }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(self.path.name + ".tmp")
@@ -93,11 +139,15 @@ class UsageTracker:
             pass
 
     # updates -------------------------------------------------------------
+    def _profile(self) -> dict:
+        return FUEL_PROFILES.get(self.fuel_type, FUEL_PROFILES["diesel"])
+
     def _rate_for(self, level: int) -> float:
         base = self.lph_min + (self.lph_max - self.lph_min) * (level - 1) / 9
-        return base * self.factor
+        return base * self.factor * self._profile()["rate_factor"]
 
-    def update(self, state: HeaterState, now: Optional[float] = None) -> None:
+    def update(self, state: HeaterState, now: Optional[float] = None,
+               burn_off_active: bool = False) -> None:
         if now is None:
             now = time.time()
         dt = 0.0 if self._last_now is None else now - self._last_now
@@ -122,6 +172,18 @@ class UsageTracker:
             burned = self.rate_lph * dt / 3600.0
             self.fuel_left_l = max(0.0, self.fuel_left_l - burned)
             self.used_since_refill += burned
+            if state.mode != "ventilation":
+                if burn_off_active:
+                    delta_soot = -180.0 * dt / 3600.0
+                elif level <= 4:
+                    delta_soot = 4.0 * self._profile()["soot_factor"] * dt / 3600.0
+                elif level <= 7:
+                    delta_soot = 1.4 * self._profile()["soot_factor"] * dt / 3600.0
+                else:
+                    delta_soot = -2.5 * dt / 3600.0
+                self.soot_pct = _clamp(self.soot_pct + delta_soot, 0.0, 100.0)
+        elif state.phase == "cleaning" and dt > 0:
+            self.soot_pct = _clamp(self.soot_pct - 180.0 * dt / 3600.0, 0.0, 100.0)
 
         if self._last_save is None or now - self._last_save >= SAVE_EVERY_S:
             self._last_save = now
@@ -173,12 +235,23 @@ class UsageTracker:
         self.total_run_s = 0.0
         self.save()
 
+    def set_fuel_type(self, fuel_type: str) -> None:
+        if fuel_type in FUEL_PROFILES and self.fuel_type != fuel_type:
+            self.fuel_type = fuel_type
+            self.save()
+
+    def reset_soot(self) -> None:
+        self.soot_pct = 0.0
+        self.save()
+
     def snapshot(self) -> dict:
         tank = self.tank_l if self.tank_l is not None else 5.0
         fuel = self.fuel_left_l if self.fuel_left_l is not None else tank
         pct = round(_clamp(fuel / tank * 100.0, 0.0, 100.0), 1) if tank > 0 else 0.0
         rate = round(self.rate_lph, 3) if self.rate_lph is not None else None
         hours = round(fuel / self.rate_lph, 2) if self.rate_lph else None
+        prof = self._profile()
+        soot = round(self.soot_pct, 1)
         return {
             "session_run_s": float(self.session_run_s),
             "total_run_s": float(self.total_run_s),
@@ -191,4 +264,9 @@ class UsageTracker:
             "lph_max": float(self.lph_max),
             "factor": float(self.factor),
             "low": pct <= self.low_pct,
+            "fuel_type": self.fuel_type,
+            "fuel_weight_kg": round(fuel * prof["density_kg_l"], 2),
+            "tank_weight_kg": round(tank * prof["density_kg_l"], 2),
+            "soot_pct": soot,
+            "soot_due": soot >= SOOT_DUE_PCT,
         }

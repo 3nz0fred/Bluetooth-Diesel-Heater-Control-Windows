@@ -93,7 +93,8 @@ def test_programme_and_style_settings_are_validated():
     out = api.set_config({"style": "colourful", "burn_off_minutes": "45", "turbo_minutes": "0",
                           "burn_off_on_stop": True, "low_fuel_pct": 2, "fan_only_opt_in": "yes"})
     assert out["style"] == "colourful"
-    assert out["burn_off_minutes"] == 30            # clamped to 1-30
+    assert out["burn_off_minutes"] == 45            # 1-60 allowed; clamped at 60
+    assert api.set_config({"burn_off_minutes": "90"})["burn_off_minutes"] == 60
     assert out["turbo_minutes"] == 0                # 0 = until changed
     assert out["burn_off_on_stop"] is True
     assert out["low_fuel_pct"] == 5                 # clamped to 5-50

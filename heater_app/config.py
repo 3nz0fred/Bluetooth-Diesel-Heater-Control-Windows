@@ -17,6 +17,7 @@ THEMES = (
     "system", "light", "dark", "colourful", "neon", "glass",
     "colourful_light", "neon_light", "glass_light",
 )
+FUEL_TYPES = ("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 
 DEFAULTS = {
     "theme": "glass",             # system | dark | light | colourful | neon | glass | *_light
@@ -34,6 +35,7 @@ DEFAULTS = {
     "burn_off_on_stop": False,
     "turbo_minutes": 30,          # 0 = until changed
     "low_fuel_pct": 15,
+    "fuel_type": "diesel",        # diesel | red_diesel | winter_diesel | kerosene | hvo
     "neon_glow": "#ff2bd6",
     "neon_accent": "#00f0ff",
     "calm_visuals": False,
@@ -47,7 +49,7 @@ DEFAULTS = {
     "update_check": False,
 }
 
-INT_RANGES = {"burn_off_minutes": (1, 30), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
+INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "diagnostics_log", "update_check",
@@ -70,6 +72,8 @@ def coerce(key: str, value, current):
     """Validate one setting; returns `current` when `value` isn't acceptable."""
     if key == "theme":
         return value if value in THEMES else current
+    if key == "fuel_type":
+        return value if value in FUEL_TYPES else current
     if key in ("neon_glow", "neon_accent"):
         return value.lower() if isinstance(value, str) and HEX_RE.match(value) else current
     if key in ("pin", "neo_password"):

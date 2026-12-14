@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.0] - 2026-12-14
+
+### Added
+- **Wall-Clock Timer Delta Across Disconnects:** Disconnecting or closing the app during a timed **Turbo** or **Burn-off** programme now persists the programme without throttling the heater down, and subtracts elapsed wall-clock time on reconnect (restoring the previous setting immediately if already elapsed). Emergency stop, shutdown, and untimed "Until changed" turbo keep their safety-first exit paths.
+- **Custom Timers & Tank Capacity:** Expanded **Burn-off length** to `1–60` minutes with a direct numeric input alongside the stepper, added a custom **Turbo** duration input (`1–240` minutes), and supports custom decimal tank capacities (`0.5–200 L`).
+- **Fuel Type Profiles & Weight:** Added 5 fuel profiles (`Standard Diesel`, `Red Diesel`, `Winter Diesel`, `Kerosene / Paraffin`, `HVO Renewable`) with energy-density burn-rate multipliers (`1.00×–1.04×`), live fuel weight (`kg`), and soot accumulation factors (`0.10×–1.05×`).
+- **Animated Fuel Tank & Soot Buildup Cards:** Replaced the static fuel bar with a speed-reactive animated `#fuelTankCanvas` (dual-phase liquid slosh, rising micro-bubbles, fuel-feed pipe droplets to a pulsing burner node, low-fuel red pulse) and added a **Soot buildup (estimate)** `#sootCanvas` card (chamber wire-mesh gauge with progressive carbon specks, ember burn-off animation, and `Cleaned` reset; respects **Calm visuals**).
+
 ## [2.5.0] - 2026-12-11
 
 ### Added

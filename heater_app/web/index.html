@@ -255,6 +255,7 @@
           <div class="readings more-readings-grid" id="moreReadings" hidden></div>
         </div>
         <div class="fuel-card" id="fuelCard" hidden></div>
+        <div class="soot-card" id="sootCard" hidden></div>
 
         <div class="mini">
           <div class="mini-head">
@@ -439,10 +440,10 @@
           <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
           <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
           <div class="row">
-            <div class="row-text"><span class="row-label">Burn-off length</span></div>
+            <div class="row-text"><span class="row-label">Burn-off length (1–60 min)</span></div>
             <div class="stepper stepper-sm">
               <button class="step" id="boMinus" aria-label="Shorter burn-off"><svg class="ico"><use href="#i-minus"/></svg></button>
-              <output class="step-value" id="boMinutes">10</output>
+              <input class="input step-input" id="boMinutes" inputmode="numeric" aria-label="Burn-off length in minutes" value="10">
               <button class="step" id="boPlus" aria-label="Longer burn-off"><svg class="ico"><use href="#i-plus"/></svg></button>
             </div>
           </div>
@@ -459,10 +460,14 @@
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgTurbo">Turbo runs for</label>
               <span class="row-help">Then the heater goes back to your previous setting.</span></div>
-            <select class="input" id="cfgTurbo">
-              <option value="15">15 min</option><option value="30">30 min</option>
-              <option value="60">1 hour</option><option value="0">Until changed</option>
-            </select>
+            <div class="row-ctl">
+              <select class="input" id="cfgTurbo">
+                <option value="15">15 min</option><option value="30">30 min</option>
+                <option value="60">1 hour</option><option value="0">Until changed</option>
+                <option value="custom">Custom…</option>
+              </select>
+              <input class="input input-sm" id="cfgTurboCustom" inputmode="numeric" placeholder="min" aria-label="Custom turbo minutes" hidden>
+            </div>
           </div>
         </div>
 
@@ -492,8 +497,25 @@
               </div>
             </div>
             <div class="row">
-              <div class="row-text"><label class="row-label" for="tankLitres">Tank size (litres)</label></div>
+              <div class="row-text"><label class="row-label" for="tankLitres">Tank size (litres)</label>
+                <span class="row-help">Any custom capacity from 0.5 to 200 L.</span></div>
               <input class="input input-sm" id="tankLitres" inputmode="decimal">
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgFuelType">Fuel type</label>
+                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight (kg), and soot profile.</span></div>
+              <select class="input" id="cfgFuelType">
+                <option value="diesel">Standard Diesel (EN 590)</option>
+                <option value="red_diesel">Red Diesel (Gas Oil)</option>
+                <option value="winter_diesel">Winter / Arctic Diesel</option>
+                <option value="kerosene">Kerosene / Paraffin (28-sec)</option>
+                <option value="hvo">HVO (Renewable Diesel)</option>
+              </select>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Soot buildup (estimate)</span>
+                <span class="row-help" id="sootSettingHelp">0 % · Clean</span></div>
+              <button class="btn btn-quiet btn-small" id="resetSootBtn">Reset (Cleaned)</button>
             </div>
             <div class="row">
               <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>

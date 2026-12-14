@@ -16,6 +16,7 @@ PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power"
           "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
+          "set_fuel_type", "reset_soot",
           "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
 _REPO_URL = "https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"
@@ -118,6 +119,12 @@ class Api:
 
     def reset_run_total(self):
         return self._c.reset_run_total()
+
+    def set_fuel_type(self, fuel_type):
+        return self._c.set_fuel_type(str(fuel_type))
+
+    def reset_soot(self):
+        return self._c.reset_soot()
 
     def clear_error(self):
         self._c.clear_error()

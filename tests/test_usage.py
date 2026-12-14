@@ -208,3 +208,31 @@ def test_refill_typo_cannot_drag_calibration_far():
     burn_one_litre(t)
     t.refill(0.1)                                             # meant 1.0
     assert t.snapshot()["factor"] >= 0.8
+
+
+def test_fuel_profiles_weight_and_soot(tmp_path):
+    p = tmp_path / "usage.json"
+    t = UsageTracker(p, "f")
+    t.set_tank(20.0)
+    t.set_fuel_type("hvo")
+    t.update(run(10), now=0)
+    t.update(run(10), now=10)
+    s = t.snapshot()
+    assert s["fuel_type"] == "hvo"
+    assert s["rate_lph"] == pytest.approx(round(0.52 * 1.04, 3))
+    assert s["tank_weight_kg"] == pytest.approx(round(20.0 * 0.780, 2))
+    assert s["fuel_weight_kg"] < s["tank_weight_kg"]
+
+    # Low level builds soot on diesel; burn-off clears it
+    t.set_fuel_type("diesel")
+    for sec in range(25, 325, 15):
+        t.update(run(2), now=sec)
+    soot_diesel = t.snapshot()["soot_pct"]
+    assert soot_diesel > 0.0
+
+    for sec in range(325, 400, 15):
+        t.update(run(10), now=sec, burn_off_active=True)
+    assert t.snapshot()["soot_pct"] < soot_diesel
+
+    t.reset_soot()
+    assert t.snapshot()["soot_pct"] == 0.0

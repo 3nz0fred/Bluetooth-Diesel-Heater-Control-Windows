@@ -188,10 +188,14 @@ class HeaterController:
         except Exception:
             self._program_store.clear()
             return False
-        delta = (time.monotonic() - saved["saved_at_mono"]) - (time.time() - saved["saved_at_wall"])
+        away = max(0.0, time.time() - saved["saved_at_wall"])
+        delta = (time.monotonic() - saved["saved_at_mono"]) - away
         with self._lock:
             self.programs.load_state(eng)
             self.programs.shift_times(delta)
+            p = self.programs.active
+            if p is not None and p.ends_at is None and p.duration_s is not None and away >= 15.0:
+                p.ends_at = p.started_at + p.duration_s
             if not self.programs.busy():
                 self._program_store.clear()
                 return False
@@ -317,8 +321,8 @@ class HeaterController:
                 m = float(minutes)
             except (TypeError, ValueError):
                 return {"ok": False, "error": "Invalid burn-off duration."}
-            if not math.isfinite(m) or m < 1 or m > 30:
-                return {"ok": False, "error": "Burn-off duration must be between 1 and 30 minutes."}
+            if not math.isfinite(m) or m < 1 or m > 60:
+                return {"ok": False, "error": "Burn-off duration must be between 1 and 60 minutes."}
             minutes = m
         return self._program_call(
             lambda s, now: self.programs.start_burn_off(s, now, minutes),
@@ -406,6 +410,29 @@ class HeaterController:
     def reset_run_total(self) -> dict:
         return self._usage_call(lambda u: u.reset_total())
 
+    def set_fuel_type(self, fuel_type: str) -> dict:
+        if fuel_type not in ("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo"):
+            return {"ok": False, "error": "Unknown fuel type."}
+        self.config["fuel_type"] = fuel_type
+        if self._save:
+            try:
+                self._save(self.config)
+            except OSError:
+                pass
+        with self._lock:
+            u = self.usage
+            if u is None:
+                return {"ok": True}
+            u.set_fuel_type(fuel_type)
+            if self._proto is not None:
+                s = self._proto.state
+                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
+                u.rate_lph = u._rate_for(lvl)
+        return {"ok": True}
+
+    def reset_soot(self) -> dict:
+        return self._usage_call(lambda u: u.reset_soot())
+
     def apply_options(self) -> None:
         """Push changed app settings into the live protocol / trackers."""
         with self._lock:
@@ -414,6 +441,12 @@ class HeaterController:
                 p.allow_ventilation = bool(self.config.get("fan_only_opt_in"))
             if self.usage is not None:
                 self.usage.low_pct = float(self.config.get("low_fuel_pct", 15))
+                ft = self.config.get("fuel_type", "diesel")
+                self.usage.set_fuel_type(ft)
+                if p is not None:
+                    s = p.state
+                    lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
+                    self.usage.rate_lph = self.usage._rate_for(lvl)
             if not bool(self.config.get("diagnostics_log", True)):
                 self._log.clear()
 
@@ -573,10 +606,25 @@ class HeaterController:
         self._last_heater_tank_idx = None
         if not same and not resume:  # same heater (e.g. new PIN) or resumed session: programmes carry on
             self.programs = ProgramEngine(lambda: self.config)
+            if not demo and self._program_store is not None:
+                saved = self._program_store.load()
+                if saved is not None and saved.get("address") == address:
+                    try:
+                        eng = deserialize_engine(saved["engine"])
+                        away = max(0.0, time.time() - saved["saved_at_wall"])
+                        delta = (time.monotonic() - saved["saved_at_mono"]) - away
+                        self.programs.load_state(eng)
+                        self.programs.shift_times(delta)
+                        p = self.programs.active
+                        if p is not None and p.ends_at is None and p.duration_s is not None and away >= 15.0:
+                            p.ends_at = p.started_at + p.duration_s
+                    except Exception:
+                        self._program_store.clear()
         if not same or self.usage is None:
             with self._lock:
                 self.usage = UsageTracker(None if demo else self._usage_path, address,
                                           low_pct=float(self.config.get("low_fuel_pct", 15)))
+                self.usage.set_fuel_type(self.config.get("fuel_type", "diesel"))
         self._user_disconnect = False
         t = self._factory(address)
         self._transport = t
@@ -734,7 +782,9 @@ class HeaterController:
                     mono = time.monotonic()
                     self._status_at, self._fresh = mono, True
                     if self.usage is not None:
-                        self.usage.update(p.state, mono)
+                        burn_off_active = (self.programs.active is not None
+                                           and self.programs.active.kind in ("burn_off", "shutdown"))
+                        self.usage.update(p.state, mono, burn_off_active=burn_off_active)
                         idx = p.state.settings.get("tank_volume") if p.state.settings else None
                         if isinstance(idx, int) and 1 <= idx <= 10:
                             if self._last_heater_tank_idx is None:
@@ -1059,12 +1109,24 @@ class HeaterController:
                 pass
         self._keep_awake(False)
 
+    def _has_timed_programme(self) -> bool:
+        with self._lock:
+            p = self.programs.active
+            return (p is not None and p.kind in ("turbo", "burn_off")
+                    and p.duration_s is not None and not self.programs.emergency_active())
+
     async def _disconnect(self) -> None:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
-        await self._finish_programs()
-        if self._program_store is not None:
-            self._program_store.clear()
+        if self._has_timed_programme() and not self._demo:
+            self._persist_program()
+            if self.usage is not None:
+                self.usage.save()
+            self._keep_awake(False)
+        else:
+            await self._finish_programs()
+            if self._program_store is not None:
+                self._program_store.clear()
         await self._teardown()
         with self._lock:
             self._link, self._proto, self._device = "idle", None, None

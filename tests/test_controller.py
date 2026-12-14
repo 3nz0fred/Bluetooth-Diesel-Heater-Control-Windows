@@ -401,9 +401,43 @@ def test_stop_now_skips_burn_off(make_ctrl):
     assert build(3, 0) in t.writes
 
 
-def test_disconnect_finishes_programmes_safely(make_ctrl):
+def test_disconnect_keeps_timed_turbo_and_computes_delta(tmp_path):
+    from heater_app.program_store import ProgramStore
+    store = ProgramStore(tmp_path / "prog.json")
+    t1 = FakeTransport()
+    c1 = HeaterController(dict(CFG), transport_factory=lambda _a: t1, program_store=store)
+    try:
+        assert c1.connect("AA:BB:CC:DD:EE:FF", "Heater")["ok"] is True
+        assert wait_for(lambda: c1.snapshot(0)["fresh"])
+        assert c1.turbo(15)["ok"] is True
+        n = len(t1.writes)
+        c1.disconnect()
+        assert build(4, 8) not in t1.writes[n:]       # timed turbo is NOT throttled down on disconnect
+        saved = store.load()
+        assert saved is not None
+    finally:
+        c1.shutdown()
+
+    # Simulate 11 minutes passing on wall clock before reconnecting
+    saved["saved_at_wall"] -= 11 * 60
+    store._path.write_text(__import__("json").dumps(saved), encoding="utf-8")
+    store._mem = None
+
+    t2 = FakeTransport()
+    c2 = HeaterController(dict(CFG), transport_factory=lambda _a: t2, program_store=store)
+    try:
+        assert c2.connect("AA:BB:CC:DD:EE:FF", "Heater")["ok"] is True
+        assert wait_for(lambda: c2.snapshot(0)["fresh"])
+        prog = c2.snapshot(0)["program"]
+        assert prog["program"] == "turbo"
+        assert 220 <= prog["remaining_s"] <= 250        # ~4 min left out of 15 min
+    finally:
+        c2.shutdown()
+
+
+def test_disconnect_finishes_untimed_programmes_safely(make_ctrl):
     c, t = _connected(make_ctrl)
-    c.turbo(30)
+    c.turbo(0)                                         # "until changed": untimed -> still restores on disconnect
     n = len(t.writes)
     c.disconnect()
     assert build(4, 8) in t.writes[n:]                # back to the level it had before turbo
