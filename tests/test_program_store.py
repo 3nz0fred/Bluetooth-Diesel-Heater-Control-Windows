@@ -41,3 +41,30 @@ def test_program_store_drops_stale_or_corrupt(tmp_path):
     # Age past 12h limit
     store._mem["saved_at_wall"] = time.time() - (MAX_AGE_S + 60)
     assert store.load() is None
+
+
+def test_program_store_clear_skips_repeated_unlink(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "programme.json"
+    store = ProgramStore(path)
+    calls = []
+    orig_unlink = Path.unlink
+
+    def tracked_unlink(self, missing_ok=False):
+        if self == path:
+            calls.append(1)
+        return orig_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", tracked_unlink)
+    store.clear()
+    store.clear()
+    store.clear()
+    assert len(calls) == 1
+
+    eng = ProgramEngine(lambda: {"burn_off_minutes": 10})
+    eng.start_turbo(HeaterState(power_on=True, phase="running"), now=10.0, minutes=15.0)
+    store.save("AA:BB:CC:DD:EE:FF", "Test", eng.save_state())
+    store.clear()
+    store.clear()
+    assert len(calls) == 2

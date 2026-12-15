@@ -116,6 +116,7 @@ def main() -> None:
         config.config_path().with_name("updates"),
         lambda: controller.snapshot(0),
         on_launch_exit=_on_update_launch_exit,
+        before_launch=controller.disconnect,
     )
     api = Api(controller, cfg, updater=updater)
     if args.demo:

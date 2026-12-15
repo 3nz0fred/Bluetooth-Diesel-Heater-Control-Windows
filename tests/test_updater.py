@@ -222,13 +222,15 @@ def test_updater_check_download_cancel_and_install(tmp_path, monkeypatch):
     snap_state = {"program": {"program": None, "emergency": None}}
     launched = []
     exited = []
-    monkeypatch.setattr(os, "startfile", lambda p: launched.append(p), raising=False)
+    events = []
+    monkeypatch.setattr(os, "startfile", lambda p: (launched.append(p), events.append("launch")), raising=False)
 
     up = AppUpdater(
         "2.4.0",
         tmp_path / "updates",
         lambda: snap_state,
-        on_launch_exit=lambda: exited.append(True),
+        on_launch_exit=lambda: (exited.append(True), events.append("exit")),
+        before_launch=lambda: events.append("before"),
         opener_factory=lambda: _FakeOpener(fake_handler),
     )
 
@@ -248,11 +250,12 @@ def test_updater_check_download_cancel_and_install(tmp_path, monkeypatch):
     assert ready_snap["progress"] == 1.0
     assert (tmp_path / "updates" / "BluetoothDieselHeaterControl-2.5.0-win64-setup.exe").is_file()
 
-    # Safety block prevents install
+    # Safety block prevents install and before_launch
     snap_state["program"]["program"] = "burn_off"
     blocked = up.install()
     assert blocked["ok"] is False
     assert not launched
+    assert events == []
 
     # Unblock and verify path-escape guard
     snap_state["program"]["program"] = None
@@ -262,14 +265,16 @@ def test_updater_check_download_cancel_and_install(tmp_path, monkeypatch):
         saved_path = up._file_path
         up._file_path = str(evil)
     assert up.install()["ok"] is False
+    assert events == []
     with up._lock:
         up._file_path = saved_path
 
-    # Install succeeds and triggers on_launch_exit
+    # Install calls before_launch strictly before launching, then on_launch_exit
     res = up.install()
     assert res == {"ok": True}
     assert len(launched) == 1
     assert exited == [True]
+    assert events == ["before", "launch", "exit"]
 
 
 def test_updater_silent_check_failure_stays_idle(tmp_path):

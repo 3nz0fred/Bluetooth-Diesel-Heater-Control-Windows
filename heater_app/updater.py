@@ -179,12 +179,14 @@ class AppUpdater:
         updates_dir: Path,
         snap_fn: Callable[[], dict],
         on_launch_exit: Optional[Callable[[], None]] = None,
+        before_launch: Optional[Callable[[], None]] = None,
         opener_factory: Callable[[], urllib.request.OpenerDirector] = _build_opener,
     ) -> None:
         self._current_version = str(current_version)
         self._updates_dir = Path(updates_dir)
         self._snap_fn = snap_fn
         self._on_launch_exit = on_launch_exit
+        self._before_launch = before_launch
         self._opener_factory = opener_factory
 
         self._lock = threading.RLock()
@@ -477,6 +479,12 @@ class AppUpdater:
             return {"ok": False, "error": f"Could not inspect update file: {e}"}
         if size <= 0 or size > MAX_DOWNLOAD_BYTES:
             return {"ok": False, "error": "Update file size exceeds allowed limit."}
+
+        if self._before_launch is not None:
+            try:
+                self._before_launch()
+            except Exception:
+                pass
 
         try:
             if hasattr(os, "startfile"):

@@ -290,12 +290,133 @@
     <!-- SETTINGS ------------------------------------------------------- -->
     <section class="view" id="view-settings" hidden aria-label="Settings">
       <header class="view-head"><h1>Settings</h1></header>
-      <div class="settings-grid">
+      <div class="settings-cols">
+        <div class="settings-col">
         <div class="sheet">
           <h2>Heater</h2>
           <p class="muted small" id="heaterSettingsNote">Connect to a heater to change its settings.</p>
           <div id="heaterSettings"></div>
         </div>
+
+        <div class="sheet">
+          <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
+          <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
+          <div class="row">
+            <div class="row-text"><span class="row-label">Burn-off length (1–60 min)</span></div>
+            <div class="stepper stepper-sm">
+              <button class="step" id="boMinus" aria-label="Shorter burn-off"><svg class="ico"><use href="#i-minus"/></svg></button>
+              <input class="input step-input" id="boMinutes" inputmode="numeric" aria-label="Burn-off length in minutes" value="10">
+              <button class="step" id="boPlus" aria-label="Longer burn-off"><svg class="ico"><use href="#i-plus"/></svg></button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgBoStart">Burn off after each start</label>
+              <span class="row-help">Once the heater is fully lit, full power for the set time, then back to your setting.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgBoStart"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgBoStop">Burn off before each stop</label>
+              <span class="row-help">Stop runs full power for the set time first, then shuts down. "Stop now" skips it.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgBoStop"><span></span></label>
+          </div>
+          <div class="row row-stack">
+            <div class="row-text"><span class="row-label">Turbo runs for</span>
+              <span class="row-help">Then the heater goes back to your previous setting.</span></div>
+            <div class="choice-chips" id="turboChips" role="radiogroup" aria-label="Turbo duration">
+              <button class="choice-chip" type="button" data-turbo="15">15 min</button>
+              <button class="choice-chip" type="button" data-turbo="30">30 min</button>
+              <button class="choice-chip" type="button" data-turbo="60">1 hour</button>
+              <button class="choice-chip" type="button" data-turbo="0">Until changed</button>
+            </div>
+            <div class="row-ctl" style="margin-top:6px;">
+              <input class="input input-sm" id="cfgTurboCustom" inputmode="numeric" placeholder="Custom (1–240 min)" aria-label="Custom turbo minutes">
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <h2><svg class="ico h-ico"><use href="#i-drop"/></svg>Fuel and run time</h2>
+          <p class="muted small" id="usageNote">Connect to a heater to track its fuel and run time.</p>
+          <div id="usageRows">
+            <div class="row">
+              <div class="row-text"><span class="row-label">Fuel left (estimate)</span>
+                <span class="row-help" id="fuelHelp">Counted from heat output while the app is connected.</span></div>
+              <div class="fuel-big" id="fuelBig"></div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="refillLitres">I've refilled the tank</label>
+                <span class="row-help">Enter the litres you added to calibrate the estimate (optional).</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="refillLitres" inputmode="decimal" placeholder="Litres">
+                <button class="btn btn-quiet btn-small" id="refillBtn"><svg class="ico"><use href="#i-refill"/></svg>Refilled</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="setFuelInput">Set fuel left manually</label>
+                <span class="row-help">Override the estimated litres remaining without marking the tank full.</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="setFuelInput" inputmode="decimal" placeholder="Litres">
+                <button class="btn btn-quiet btn-small" id="setFuelBtn">Set</button>
+              </div>
+            </div>
+            <div class="row row-stack">
+              <div class="row-text"><label class="row-label" for="tankLitres">Tank size</label>
+                <span class="row-help">Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.</span></div>
+              <div class="choice-chips" id="tankChips" role="radiogroup" aria-label="Tank size presets">
+                <button class="choice-chip" type="button" data-tank="5">5 L</button>
+                <button class="choice-chip" type="button" data-tank="10">10 L</button>
+                <button class="choice-chip" type="button" data-tank="15">15 L</button>
+                <button class="choice-chip" type="button" data-tank="20">20 L</button>
+                <button class="choice-chip" type="button" data-tank="25">25 L</button>
+                <button class="choice-chip" type="button" data-tank="30">30 L</button>
+                <button class="choice-chip" type="button" data-tank="40">40 L</button>
+                <button class="choice-chip" type="button" data-tank="50">50 L</button>
+              </div>
+              <div class="row-ctl" style="margin-top:6px;">
+                <input class="input input-sm" id="tankLitres" inputmode="decimal" placeholder="Custom (0.5–200 L)" aria-label="Custom tank size in litres">
+              </div>
+            </div>
+            <div class="row row-stack">
+              <div class="row-text"><span class="row-label">Fuel type</span>
+                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight (kg), and soot profile.</span></div>
+              <div class="choice-chips" id="fuelTypeChips" role="radiogroup" aria-label="Fuel type">
+                <button class="choice-chip" type="button" data-fuel-type="diesel">Diesel</button>
+                <button class="choice-chip" type="button" data-fuel-type="red_diesel">Red Diesel</button>
+                <button class="choice-chip" type="button" data-fuel-type="winter_diesel">Winter</button>
+                <button class="choice-chip" type="button" data-fuel-type="kerosene">Kerosene</button>
+                <button class="choice-chip" type="button" data-fuel-type="hvo">HVO</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Soot buildup (estimate)</span>
+                <span class="row-help" id="sootSettingHelp">0 % · Clean</span></div>
+              <button class="btn btn-quiet btn-small" id="resetSootBtn">Reset (Cleaned)</button>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>
+                <span class="row-help">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
+              <div class="row-ctl">
+                <input class="input input-sm" id="lphMin" inputmode="decimal" aria-label="Litres per hour at level 1">
+                <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="cfgLow">Low fuel warning at</label></div>
+              <select class="input input-sm" id="cfgLow">
+                <option value="10">10 %</option><option value="15">15 %</option>
+                <option value="20">20 %</option><option value="25">25 %</option>
+              </select>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-label">Total heating time</span>
+                <span class="row-help" id="totalRun">--</span></div>
+              <button class="btn btn-quiet btn-small" id="resetRun">Reset</button>
+            </div>
+          </div>
+        </div>
+        </div>
+
+        <div class="settings-col">
         <div class="sheet">
           <h2>This app</h2>
           <div class="row row-stack">
@@ -437,110 +558,6 @@
             <label class="switch"><input type="checkbox" id="cfgNotifyProg"><span></span></label>
           </div>
         </div>
-
-        <div class="sheet">
-          <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
-          <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
-          <div class="row">
-            <div class="row-text"><span class="row-label">Burn-off length (1–60 min)</span></div>
-            <div class="stepper stepper-sm">
-              <button class="step" id="boMinus" aria-label="Shorter burn-off"><svg class="ico"><use href="#i-minus"/></svg></button>
-              <input class="input step-input" id="boMinutes" inputmode="numeric" aria-label="Burn-off length in minutes" value="10">
-              <button class="step" id="boPlus" aria-label="Longer burn-off"><svg class="ico"><use href="#i-plus"/></svg></button>
-            </div>
-          </div>
-          <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgBoStart">Burn off after each start</label>
-              <span class="row-help">Once the heater is fully lit, full power for the set time, then back to your setting.</span></div>
-            <label class="switch"><input type="checkbox" id="cfgBoStart"><span></span></label>
-          </div>
-          <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgBoStop">Burn off before each stop</label>
-              <span class="row-help">Stop runs full power for the set time first, then shuts down. "Stop now" skips it.</span></div>
-            <label class="switch"><input type="checkbox" id="cfgBoStop"><span></span></label>
-          </div>
-          <div class="row row-stack">
-            <div class="row-text"><span class="row-label">Turbo runs for</span>
-              <span class="row-help">Then the heater goes back to your previous setting.</span></div>
-            <div class="choice-chips" id="turboChips" role="radiogroup" aria-label="Turbo duration">
-              <button class="choice-chip" type="button" data-turbo="15">15 min</button>
-              <button class="choice-chip" type="button" data-turbo="30">30 min</button>
-              <button class="choice-chip" type="button" data-turbo="60">1 hour</button>
-              <button class="choice-chip" type="button" data-turbo="0">Until changed</button>
-            </div>
-            <div class="row-ctl" style="margin-top:6px;">
-              <input class="input input-sm" id="cfgTurboCustom" inputmode="numeric" placeholder="Custom (1–240 min)" aria-label="Custom turbo minutes">
-            </div>
-          </div>
-        </div>
-
-        <div class="sheet">
-          <h2><svg class="ico h-ico"><use href="#i-drop"/></svg>Fuel and run time</h2>
-          <p class="muted small" id="usageNote">Connect to a heater to track its fuel and run time.</p>
-          <div id="usageRows">
-            <div class="row">
-              <div class="row-text"><span class="row-label">Fuel left (estimate)</span>
-                <span class="row-help" id="fuelHelp">Counted from heat output while the app is connected.</span></div>
-              <div class="fuel-big" id="fuelBig"></div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="refillLitres">I've refilled the tank</label>
-                <span class="row-help">Enter the litres you added to calibrate the estimate (optional).</span></div>
-              <div class="row-ctl">
-                <input class="input input-sm" id="refillLitres" inputmode="decimal" placeholder="Litres">
-                <button class="btn btn-quiet btn-small" id="refillBtn"><svg class="ico"><use href="#i-refill"/></svg>Refilled</button>
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="setFuelInput">Set fuel left manually</label>
-                <span class="row-help">Override the estimated litres remaining without marking the tank full.</span></div>
-              <div class="row-ctl">
-                <input class="input input-sm" id="setFuelInput" inputmode="decimal" placeholder="Litres">
-                <button class="btn btn-quiet btn-small" id="setFuelBtn">Set</button>
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="tankLitres">Tank size (litres)</label>
-                <span class="row-help">Any custom capacity from 0.5 to 200 L.</span></div>
-              <input class="input input-sm" id="tankLitres" inputmode="decimal">
-            </div>
-            <div class="row row-stack">
-              <div class="row-text"><span class="row-label">Fuel type</span>
-                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight (kg), and soot profile.</span></div>
-              <div class="choice-chips" id="fuelTypeChips" role="radiogroup" aria-label="Fuel type">
-                <button class="choice-chip" type="button" data-fuel-type="diesel">Diesel</button>
-                <button class="choice-chip" type="button" data-fuel-type="red_diesel">Red Diesel</button>
-                <button class="choice-chip" type="button" data-fuel-type="winter_diesel">Winter</button>
-                <button class="choice-chip" type="button" data-fuel-type="kerosene">Kerosene</button>
-                <button class="choice-chip" type="button" data-fuel-type="hvo">HVO</button>
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><span class="row-label">Soot buildup (estimate)</span>
-                <span class="row-help" id="sootSettingHelp">0 % · Clean</span></div>
-              <button class="btn btn-quiet btn-small" id="resetSootBtn">Reset (Cleaned)</button>
-            </div>
-            <div class="row">
-              <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>
-                <span class="row-help">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
-              <div class="row-ctl">
-                <input class="input input-sm" id="lphMin" inputmode="decimal" aria-label="Litres per hour at level 1">
-                <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="cfgLow">Low fuel warning at</label></div>
-              <select class="input input-sm" id="cfgLow">
-                <option value="10">10 %</option><option value="15">15 %</option>
-                <option value="20">20 %</option><option value="25">25 %</option>
-              </select>
-            </div>
-            <div class="row">
-              <div class="row-text"><span class="row-label">Total heating time</span>
-                <span class="row-help" id="totalRun">--</span></div>
-              <button class="btn btn-quiet btn-small" id="resetRun">Reset</button>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -569,7 +586,8 @@
     <!-- INFO ----------------------------------------------------------- -->
     <section class="view" id="view-info" hidden aria-label="Info">
       <header class="view-head"><h1>Info</h1></header>
-      <div class="settings-grid">
+      <div class="settings-cols">
+        <div class="settings-col">
         <div class="sheet">
           <h2>This app</h2>
           <dl class="info-list">
@@ -584,6 +602,8 @@
           <h2>Connected heater</h2>
           <dl class="info-list" id="infoHeater"></dl>
         </div>
+        </div>
+        <div class="settings-col">
         <div class="sheet" id="updatePanel">
           <h2>Updates</h2>
           <p class="muted small" id="updateStatus">Check GitHub Releases for a newer Windows version.</p>
@@ -609,6 +629,7 @@
             <button class="btn btn-quiet" id="infoChangelogBtn">Changelog</button>
             <button class="btn btn-quiet" id="infoIssuesBtn">Report a problem</button>
           </div>
+        </div>
         </div>
       </div>
     </section>

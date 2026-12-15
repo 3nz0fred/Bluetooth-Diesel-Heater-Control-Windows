@@ -18,6 +18,12 @@ $exeDst = Join-Path $TargetDir 'BluetoothDieselHeaterControl.exe'
 $icoDst = Join-Path $TargetDir 'icon.ico'
 $uninstDst = Join-Path $TargetDir 'uninstall.ps1'
 
+for ($i = 0; $i -lt 25; $i++) {
+    $running = Get-Process -Name 'BluetoothDieselHeaterControl' -ErrorAction SilentlyContinue
+    if (-not $running) { break }
+    Start-Sleep -Milliseconds 200
+}
+
 Copy-Item $exeSrc $exeDst -Force
 if (Test-Path $icoSrc) { Copy-Item $icoSrc $icoDst -Force }
 if (Test-Path $uninstSrc) { Copy-Item $uninstSrc $uninstDst -Force }

@@ -10,12 +10,12 @@
 An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
 - **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.1-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.1-win64.exe`
+- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.2-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.2-win64.exe`
 - **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.1 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and fuel estimate" width="820">
+<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.2 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW C
 |---|---|
 | Dashboard | Room-temperature dial (drag the notch to set the target, live procedural Flame/GlowPlug/SpinningFan & sparks), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), top 3 primary readings + collapsible **More readings** drop-down panel, animated speed-reactive **Fuel Tank** & **Soot buildup** cards, fault banner with plain-language fault text |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
-| Settings | Every setting the heater reports: temperature and altitude units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. App settings: 9 themes (Glass Dark default), Neon presets/pickers, Calm visuals, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
+| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: 9 themes (Glass Dark default), Neon presets/pickers, Calm visuals, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
 | Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
 | Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install), MIT licence, and third-party notices |
 

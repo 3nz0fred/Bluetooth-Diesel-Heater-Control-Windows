@@ -19,6 +19,7 @@ class ProgramStore:
     def __init__(self, path: Optional[Path] = None) -> None:
         self._path = Path(path) if path else None
         self._mem: Optional[dict] = None
+        self._on_disk: Optional[bool] = None
 
     def save(self, address: str, name: str, engine_state: dict) -> None:
         payload = {
@@ -37,16 +38,20 @@ class ProgramStore:
             tmp = self._path.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             tmp.replace(self._path)
+            self._on_disk = True
         except OSError:
             pass
 
     def clear(self) -> None:
+        if self._mem is None and self._on_disk is False:
+            return
         self._mem = None
         if self._path is not None:
             try:
                 self._path.unlink(missing_ok=True)
             except OSError:
                 pass
+        self._on_disk = False
 
     def load(self) -> Optional[dict]:
         data = self._mem

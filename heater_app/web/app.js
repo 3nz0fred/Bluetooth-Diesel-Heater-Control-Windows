@@ -1710,14 +1710,15 @@ function renderHeaterSettings() {
   const box = $('heaterSettings');
   $('heaterSettingsNote').hidden = !!(c && live());
   if (!c || !live()) { box.innerHTML = ''; S.settingsSig = ''; return; }
-  const sig = c.settings.map((x) => x.key).join(',') + (S.snap.family || '');
+  const specs = c.settings.filter((x) => x.key !== 'tank_volume');
+  const sig = specs.map((x) => x.key).join(',') + (S.snap.family || '');
   if (sig !== S.settingsSig) {
     S.settingsSig = sig;
     box.innerHTML = '';
-    if (!c.settings.length) {
+    if (!specs.length) {
       box.innerHTML = '<p class="muted small">This heater does not expose any settings over Bluetooth.</p>';
     }
-    for (const spec of c.settings) box.append(settingRow(spec));
+    for (const spec of specs) box.append(settingRow(spec));
   }
   box.querySelectorAll('[data-key]').forEach((row) => {
     const key = row.dataset.key;
@@ -1905,7 +1906,7 @@ document.querySelectorAll('#turboChips .choice-chip').forEach((b) =>
 $('cfgTurboCustom').addEventListener('change', (e) => {
   const v = Math.round(num(e.target.value) || 0);
   if (v >= 1 && v <= 240) saveConfig({ turbo_minutes: v });
-  else renderConfig();
+  else fillAppSettings();
 });
 document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) =>
   b.addEventListener('click', () => runAction('set_fuel_type', [b.dataset.fuelType], 'set fuel type')));
@@ -1916,7 +1917,7 @@ $('boPlus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cf
 $('boMinutes').addEventListener('change', (e) => {
   const v = Math.round(num(e.target.value) || 0);
   if (v >= 1 && v <= 60) saveConfig({ burn_off_minutes: v });
-  else renderConfig();
+  else fillAppSettings();
 });
 $('resetHintsBtn').addEventListener('click', async () => {
   await saveConfig({ hints_dismissed: '' });
@@ -1935,9 +1936,28 @@ $('refillBtn').addEventListener('click', async () => {
       : 'Tank marked full.');
   }
 });
+async function applyTankSize(litres) {
+  if (litres == null || litres < 0.5 || litres > 200) {
+    renderUsageSettings();
+    return;
+  }
+  const res = await runAction('set_tank', [litres], 'set the tank size');
+  if (res && res.ok && controllable()) {
+    const c = caps(), s = st();
+    const hasHeaterTank = c && c.settings && c.settings.some((x) => x.key === 'tank_volume');
+    if (hasHeaterTank && litres >= 5 && litres <= 50 && Math.abs(litres % 5) < 1e-6) {
+      const idx = Math.round(litres / 5);
+      if ((s && s.settings ? s.settings.tank_volume : null) !== idx) {
+        bridge.call('set_setting', 'tank_volume', idx).catch(() => {});
+      }
+    }
+  }
+}
+document.querySelectorAll('#tankChips .choice-chip').forEach((b) =>
+  b.addEventListener('click', () => applyTankSize(+b.dataset.tank)));
 $('tankLitres').addEventListener('change', (e) => {
   const v = num(e.target.value);
-  if (v && v > 0) runAction('set_tank', [v], 'set the tank size');
+  if (v != null && v >= 0.5 && v <= 200) applyTankSize(v);
   else renderUsageSettings();
 });
 const saveRates = () => {
@@ -1971,6 +1991,11 @@ function renderUsageSettings() {
   $('fuelBig').innerHTML = `${u.fuel_left_l.toFixed(1)} L<small>${Math.round(u.fuel_pct)} % of ${u.tank_l} L` +
     `${u.rate_lph ? `, using about ${u.rate_lph.toFixed(2)} L/h` : ''}</small>`;
   const focus = document.activeElement;
+  document.querySelectorAll('#tankChips .choice-chip').forEach((b) => {
+    const active = Math.abs(Number(b.dataset.tank) - u.tank_l) < 0.05;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
   if (focus !== $('tankLitres')) $('tankLitres').value = u.tank_l;
   const ft = u.fuel_type || 'diesel';
   document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) => {
@@ -2159,6 +2184,7 @@ function renderConnection() {
         list.append(li);
       }
     }
+    list.querySelectorAll('.device').forEach((x) => { x.disabled = busy; });
   }
 
   // surface new errors once as a toast

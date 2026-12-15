@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.2] - 2026-12-15
+
+### Changed
+- **Unified Tank Size Setting:** Merged Heater `Fuel tank volume` and Fuel `Tank size (litres)` into a single **Tank size** setting under **Fuel and run time** with preset chips (`5 L`–`50 L`) plus custom `0.5–200 L` capacity (auto-syncing the heater's onboard `tank_volume` when supported).
+- **Balanced Two-Column Settings & Info Layout:** Switched Settings and Info to a two-column flex-stack layout (`.settings-cols` / `.settings-col`), eliminating large vertical gaps between cards.
+
+### Fixed
+- **In-App Updater BLE Handoff:** `AppUpdater.install()` now disconnects BLE synchronously before launching the installer (`before_launch=controller.disconnect`), and `install.ps1` waits up to 5 seconds for the running process to exit before overwriting `BluetoothDieselHeaterControl.exe`.
+- **Stuck Device Buttons & Settings Input Errors:** `renderConnection()` now syncs `.device` button `disabled` state to `busy` after failed connects, and fixed `ReferenceError: renderConfig is not defined` on invalid custom Turbo/Burn-off inputs (`fillAppSettings()`).
+- **Choice-Chip Contrast Across All 8 Themes:** Defined explicit `--accent`, `--on-accent`, and `--accent-text` tokens for every theme so active Fuel type, Turbo, and Tank size chips stay crisp and legible (fixing black-on-dark in Colourful Dark).
+- **Idle ProgramStore Churn:** `ProgramStore.clear()` now tracks on-disk state and skips redundant `unlink()` calls on idle RX frames.
+
 ## [2.6.1] - 2026-12-14
 
 ### Changed
