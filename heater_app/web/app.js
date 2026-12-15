@@ -995,6 +995,8 @@ const fmtHours = (h) => {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m` : `${m} min`;
 };
 
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 function _readingHtml([label, value, un, ico, chip, cls, extra], stale) {
   return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
     `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`;
@@ -1051,26 +1053,27 @@ function renderReadings(s) {
     $('moreReadingsToggle').setAttribute('aria-expanded', String(open));
     $('moreReadingsLabel').textContent = open ? 'Fewer readings' : 'More readings';
   }
+  const grid = $('fuelSootGrid');
   const fc = $('fuelCard');
   const sc = $('sootCard');
+  if (grid) grid.hidden = !u;
   if (fc) {
     fc.hidden = !u;
     if (u) {
+      fc.classList.toggle('is-danger', !!u.low);
       const fp = FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel;
-      const ratePart = isOn(s) && u.rate_lph ? `~${u.rate_lph.toFixed(2)} L/h · ${fmtHours(u.hours_left)} left` : `Tank ${u.tank_l} L`;
+      const tankLabel = u.tank_l === Math.floor(u.tank_l) ? String(u.tank_l) : u.tank_l.toFixed(1);
+      const weightLine = `${(u.fuel_weight_kg ?? 0).toFixed(1)} kg · ${isOn(s) && u.hours_left != null ? `${fmtHours(u.hours_left)} left` : 'Standby'}`;
       const fHtml =
-        `<div class="fuel-card-head">` +
-          `<div class="fuel-card-title"><svg class="ico r-ico" style="--chip:var(--teal)"><use href="#i-drop"/></svg>Fuel estimate <span class="fuel-pill">${esc(fp.label)} · ${fp.mj.toFixed(1)} MJ/L</span></div>` +
-          `<button class="btn btn-quiet btn-small" id="dashRefillBtn" type="button">Refilled</button>` +
-        `</div>` +
-        `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${u.fuel_left_l.toFixed(1)} L · ${Math.round(u.fuel_pct)} % of ${u.tank_l} L</div>` +
-        `<canvas class="fuel-canvas" id="fuelTankCanvas" width="520" height="108"></canvas>` +
-        `<div class="fuel-card-stats">` +
-          `<div class="fuel-stat"><div class="fuel-stat-k">Estimated runtime</div><div class="fuel-stat-v">${isOn(s) && u.hours_left != null ? fmtHours(u.hours_left) : 'Standby'}</div></div>` +
-          `<div class="fuel-stat"><div class="fuel-stat-k">Fuel weight</div><div class="fuel-stat-v">${(u.fuel_weight_kg ?? 0).toFixed(1)} kg / ${(u.tank_weight_kg ?? 0).toFixed(1)} kg</div></div>` +
-          `<div class="fuel-stat"><div class="fuel-stat-k">Carbon / soot</div><div class="fuel-stat-v">${esc(fp.soot)}</div></div>` +
-        `</div>` +
-        `<div class="fuel-card-sub">${ratePart}</div>`;
+        `<canvas class="fuel-tank-canvas" id="fuelTankCanvas" width="208" height="284"></canvas>` +
+        `<div class="fs-col">` +
+          `<div class="fs-head"><span class="fs-kicker">FUEL TANK</span><span class="fs-tag">${esc(fp.label)}</span></div>` +
+          `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${u.fuel_left_l.toFixed(1)} L · ${Math.round(u.fuel_pct)} % of ${tankLabel} L</div>` +
+          `<div class="fuel-card-sub">${weightLine}</div>` +
+          (u.rate_lph ? `<div class="fuel-card-sub">Using about ${u.rate_lph.toFixed(2)} L/h</div>` : '') +
+          (u.low ? `<div class="fuel-card-sub" style="color:var(--hot);font-weight:700;">Fuel is low: refill soon.</div>` : '') +
+          `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Refilled</button>` +
+        `</div>`;
       if (fc.dataset.sig !== fHtml) {
         fc.dataset.sig = fHtml;
         fc.innerHTML = fHtml;
@@ -1085,26 +1088,24 @@ function renderReadings(s) {
       const sp = Math.round(u.soot_pct ?? 0);
       const prog = S.snap && S.snap.program && S.snap.program.program;
       const burn = prog === 'burn_off' || prog === 'shutdown' || (s && s.phase === 'cleaning');
-      const badgeCls = burn ? 'is-burn' : (u.soot_due ? 'is-due' : '');
-      const badgeTxt = burn ? 'Burning off' : u.soot_due ? 'Burn-off due' : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
+      const due = !!(u.soot_due && !burn);
+      sc.classList.toggle('is-danger', due);
+      const badgeTxt = burn ? 'Burning off' : due ? 'Burn-off due' : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
       const advice = burn
-        ? 'High-heat burn-off active: clearing carbon from the glow screen.'
-        : u.soot_due
-          ? 'Heavy buildup estimated — run a Burn-off to keep the glow plug clean.'
-          : `${fp.label} (${fp.sootFactor.toFixed(2)}× soot). Low levels build soot; L8–L10 or Burn-off clears it.`;
+        ? 'High-heat burn-off clearing carbon deposits.'
+        : due
+          ? 'Run a Burn-off to keep the glow-plug screen clean.'
+          : 'Low levels build soot; L8–L10 or Burn-off clears it.';
+      const controllable = S.snap && S.snap.link === 'connected' && S.snap.fresh && !(S.snap.controls_locked);
       const sHtml =
-        `<div class="fuel-card-head">` +
-          `<div class="fuel-card-title"><svg class="ico r-ico" style="--chip:var(--amber)"><use href="#i-burn"/></svg>Soot buildup (estimate) <span class="soot-badge ${badgeCls}">${badgeTxt}</span></div>` +
+        `<canvas class="soot-canvas" id="sootCanvas" width="192" height="192"></canvas>` +
+        `<div class="fs-col">` +
+          `<div class="fs-head"><span class="fs-kicker">SOOT BUILDUP (ESTIMATE)</span><span class="fs-tag ${due ? 'is-danger' : ''}">${badgeTxt}</span></div>` +
+          `<div class="fuel-card-val">${sp} % · ${esc(fp.label)} (${fp.sootFactor.toFixed(2)}×)</div>` +
+          `<div class="fuel-card-sub">${advice}</div>` +
           `<div class="soot-actions">` +
-            `<button class="btn btn-quiet btn-small" id="dashBurnSootBtn" type="button">Burn off</button>` +
+            `<button class="btn btn-quiet btn-small" id="dashBurnSootBtn" type="button"${(!controllable || burn) ? ' disabled' : ''}>Burn off</button>` +
             `<button class="btn btn-quiet btn-small" id="dashCleanSootBtn" type="button">Cleaned</button>` +
-          `</div>` +
-        `</div>` +
-        `<div class="soot-wrap">` +
-          `<canvas class="soot-canvas" id="sootCanvas" width="112" height="112"></canvas>` +
-          `<div class="soot-meta">` +
-            `<div class="fuel-card-val">${sp} % <span class="muted" style="font-size:13px;font-weight:500;">chamber &amp; glow screen</span></div>` +
-            `<div class="fuel-card-sub">${advice}</div>` +
           `</div>` +
         `</div>`;
       if (sc.dataset.sig !== sHtml) {
@@ -1183,52 +1184,58 @@ function _drawWinFuelTank(canvas, u, lvl, calm, t) {
   const fp = FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel;
   const pal = u.low ? { top: '#fda4af', mid: '#ef4444', bot: '#991b1b', glow: 'rgba(239,68,68,0.72)' } : fp;
   const intensity = lvl === 0 ? 0.08 : lvl === 11 ? 1.25 : 0.15 + (lvl / 10) * 0.85;
-  const tx = 8, ty = 10, tw = w * 0.80, th = h - 20;
+  const pad = 16, capH = 14;
+  const tx = pad, ty = pad + capH, tw = w - pad * 2, th = h - pad * 2 - capH - 24;
+  const r = 26;
+
+  _rrect(ctx, w / 2 - 28, pad - 2, 56, capH + 4, 8);
+  ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.18)';
+  ctx.fill();
 
   if (!calm && (intensity > 0.55 || u.low)) {
-    const pulse = 0.5 + 0.5 * Math.sin(t * (2.5 + intensity * 4.5));
+    const pulse = 0.5 + 0.5 * Math.sin(t * (2.5 + intensity * 4.2));
     ctx.save();
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 10 + intensity * 14 * pulse;
-    _rrect(ctx, tx, ty, tw, th, 14);
+    ctx.shadowBlur = 16 + intensity * 18 * pulse;
+    _rrect(ctx, tx - 3, ty - 3, tw + 6, th + 6, r + 3);
     ctx.strokeStyle = pal.top;
     ctx.globalAlpha = 0.25 + 0.35 * pulse;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
   }
 
   ctx.save();
-  _rrect(ctx, tx, ty, tw, th, 14);
-  ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.07)' : 'rgba(2, 6, 23, 0.45)';
+  _rrect(ctx, tx, ty, tw, th, r);
+  ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.07)' : 'rgba(2, 6, 23, 0.52)';
   ctx.fill();
   ctx.clip();
 
   const frac = Math.max(0.05, Math.min(0.96, (u.fuel_pct || 0) / 100));
   const surfY = ty + th * (1 - frac);
-  const amp = calm ? 0 : (1.3 + intensity * 5.0);
-  const speed = calm ? 0 : (1.5 + intensity * 5.6);
+  const amp = calm ? 0 : (2.0 + intensity * 8.4);
+  const speed = calm ? 0 : (1.5 + intensity * 5.4);
 
   ctx.beginPath();
   ctx.moveTo(tx, ty + th);
   for (let x = 0; x <= tw; x += 4) {
-    ctx.lineTo(tx + x, surfY + Math.sin((x / tw) * Math.PI * 5 - t * speed * 0.8) * amp * 0.7);
+    ctx.lineTo(tx + x, surfY + Math.sin((x / tw) * Math.PI * 2.4 - t * speed * 0.85) * amp * 0.72);
   }
   ctx.lineTo(tx + tw, ty + th);
   ctx.closePath();
   ctx.fillStyle = pal.bot;
-  ctx.globalAlpha = 0.5;
+  ctx.globalAlpha = 0.55;
   ctx.fill();
 
-  const grad = ctx.createLinearGradient(0, surfY - 8, 0, ty + th);
+  const grad = ctx.createLinearGradient(0, surfY - 12, 0, ty + th);
   grad.addColorStop(0, pal.top);
-  grad.addColorStop(0.5, pal.mid);
+  grad.addColorStop(0.48, pal.mid);
   grad.addColorStop(1, pal.bot);
   ctx.beginPath();
   ctx.moveTo(tx, ty + th);
   for (let x = 0; x <= tw; x += 3) {
-    ctx.lineTo(tx + x, surfY + Math.sin((x / tw) * Math.PI * 4.2 + t * speed) * amp
-      + Math.cos((x / tw) * Math.PI * 8.4 - t * speed * 1.4) * amp * 0.25);
+    ctx.lineTo(tx + x, surfY + Math.sin((x / tw) * Math.PI * 2.1 + t * speed) * amp
+      + Math.cos((x / tw) * Math.PI * 4.2 - t * speed * 1.3) * amp * 0.25);
   }
   ctx.lineTo(tx + tw, ty + th);
   ctx.closePath();
@@ -1238,73 +1245,80 @@ function _drawWinFuelTank(canvas, u, lvl, calm, t) {
 
   ctx.beginPath();
   for (let x = 0; x <= tw; x += 3) {
-    const y = surfY + Math.sin((x / tw) * Math.PI * 4.2 + t * speed) * amp
-      + Math.cos((x / tw) * Math.PI * 8.4 - t * speed * 1.4) * amp * 0.25;
+    const y = surfY + Math.sin((x / tw) * Math.PI * 2.1 + t * speed) * amp
+      + Math.cos((x / tw) * Math.PI * 4.2 - t * speed * 1.3) * amp * 0.25;
     if (x === 0) ctx.moveTo(tx + x, y); else ctx.lineTo(tx + x, y);
   }
   ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2.6;
   ctx.stroke();
 
   if (!calm && lvl > 0) {
-    const count = Math.floor(4 + intensity * 18);
+    const count = Math.floor(3 + intensity * 12);
     for (let i = 0; i < Math.min(count, _fuelBubbles.length); i++) {
       const b = _fuelBubbles[i];
-      const prog = (b.y + t * b.s * (0.28 + intensity * 0.95)) % 1;
-      const by = ty + th - prog * (th * frac - 6);
-      const bx = tx + 14 + b.x * (tw - 28) + Math.sin(t * 3 + b.p) * (2 + intensity * 3);
-      if (by > surfY + 4) {
+      const prog = (b.y + t * b.s * (0.28 + intensity * 0.9)) % 1;
+      const by = ty + th - prog * (th * frac - 10);
+      const bx = tx + 16 + b.x * (tw - 32) + Math.sin(t * 3 + b.p) * (3 + intensity * 4);
+      if (by > surfY + 6) {
         ctx.beginPath();
-        ctx.arc(bx, by, b.r * (0.7 + intensity * 0.45), 0, Math.PI * 2);
+        ctx.arc(bx, by, b.r * (1.2 + intensity * 0.7), 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,255,255,0.42)';
         ctx.fill();
       }
     }
   }
+
+  ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 2;
+  for (let m = 1; m <= 3; m++) {
+    const my = ty + (th * m) / 4;
+    ctx.beginPath();
+    ctx.moveTo(tx + tw - 18, my);
+    ctx.lineTo(tx + tw - 4, my);
+    ctx.stroke();
+  }
+
+  const sheen = ctx.createLinearGradient(tx, 0, tx + tw * 0.45, 0);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.24)');
+  sheen.addColorStop(0.35, 'rgba(255,255,255,0.04)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(tx, ty, tw * 0.45, th);
   ctx.restore();
 
-  _rrect(ctx, tx, ty, tw, th, 14);
-  ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.25)';
-  ctx.lineWidth = 1.5;
+  _rrect(ctx, tx, ty, tw, th, r);
+  ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.24)' : 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  const pipeY = ty + th * 0.55, pipeStart = tx + tw + 2, burnerX = w - 24;
-  ctx.beginPath();
-  ctx.moveTo(pipeStart, pipeY);
-  ctx.lineTo(burnerX - 13, pipeY);
-  ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.2)' : 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  ctx.stroke();
-
-  if (lvl > 0) {
-    const drops = lvl >= 8 ? 4 : 3;
-    const len = burnerX - 13 - pipeStart;
-    for (let i = 0; i < drops; i++) {
-      const pos = calm ? (i + 0.5) / drops : ((t * (0.45 + intensity * 1.4) + i / drops) % 1);
-      ctx.beginPath();
-      ctx.arc(pipeStart + pos * len, pipeY, 2.6 + intensity * 0.8, 0, Math.PI * 2);
-      ctx.fillStyle = pal.top;
-      ctx.fill();
-    }
-  }
-  const pulse = (!calm && lvl > 0) ? ((t * (1.2 + intensity * 3.6)) % 1) : 0;
-  if (lvl > 0 && !calm) {
+  const px = w / 2, py = ty + th + 14;
+  if (!calm && lvl > 0) {
+    const pf = (t * (1.2 + intensity * 3.5)) % 1;
     ctx.beginPath();
-    ctx.arc(burnerX, pipeY, 11 + pulse * 9, 0, Math.PI * 2);
+    ctx.arc(px, py, 5 + pf * 12, 0, Math.PI * 2);
     ctx.strokeStyle = pal.top;
-    ctx.globalAlpha = (1 - pulse) * 0.65;
-    ctx.lineWidth = 2;
+    ctx.globalAlpha = (1 - pf) * 0.85;
+    ctx.lineWidth = 2.6;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
   ctx.beginPath();
-  ctx.arc(burnerX, pipeY, 12, 0, Math.PI * 2);
-  ctx.fillStyle = lvl === 0 ? 'rgba(100,116,139,0.28)' : pal.mid;
+  ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = lvl === 0 ? '#64748b' : pal.top;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
+
+  const pctInt = Math.round(Math.max(0, Math.min(100, u.fuel_pct || 0)));
+  ctx.font = '700 30px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = (isLight && pctInt < 48) ? '#0f172a' : '#ffffff';
+  if (!isLight || pctInt >= 48) {
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 8;
+  }
+  ctx.fillText(`${pctInt}%`, w / 2, ty + th / 2);
+  ctx.shadowBlur = 0;
 }
 
 function _drawSootGauge(canvas, sootPct, burn, calm, t) {
@@ -1312,36 +1326,37 @@ function _drawSootGauge(canvas, sootPct, burn, calm, t) {
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
   const isLight = (document.documentElement.dataset.theme || '').includes('light');
-  const cx = w / 2, cy = h / 2, R = 44;
+  const cx = w / 2, cy = h / 2, R = w * 0.41;
   const frac = Math.max(0, Math.min(1, sootPct / 100));
   const ringColor = burn ? '#fb923c' : frac >= 0.75 ? '#ef4444' : frac >= 0.4 ? '#f59e0b' : '#38bdf8';
 
   ctx.save();
   ctx.beginPath();
-  ctx.arc(cx, cy, R - 7, 0, Math.PI * 2);
-  ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.1)' : 'rgba(2, 6, 23, 0.7)';
+  ctx.arc(cx, cy, R - 11, 0, Math.PI * 2);
+  ctx.fillStyle = isLight ? 'rgba(15, 23, 42, 0.09)' : 'rgba(2, 6, 23, 0.72)';
   ctx.fill();
   ctx.clip();
 
   if (burn) {
     const pulse = calm ? 0.85 : (0.72 + 0.28 * Math.sin(t * 7));
-    const eg = ctx.createRadialGradient(cx, cy, 4, cx, cy, R - 7);
+    const eg = ctx.createRadialGradient(cx, cy, 6, cx, cy, R - 11);
     eg.addColorStop(0, `rgba(255, 237, 213, ${0.9 * pulse})`);
     eg.addColorStop(0.5, `rgba(249, 115, 22, ${0.75 * pulse})`);
-    eg.addColorStop(1, 'rgba(124, 45, 18, 0.5)');
+    eg.addColorStop(1, 'rgba(124, 45, 18, 0.45)');
     ctx.fillStyle = eg;
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   } else if (frac > 0.02) {
-    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, R - 7);
-    cg.addColorStop(0, `rgba(15, 23, 42, ${0.15 + frac * 0.55})`);
-    cg.addColorStop(1, `rgba(2, 6, 23, ${0.25 + frac * 0.7})`);
+    const cg = ctx.createRadialGradient(cx, cy, 6, cx, cy, R - 11);
+    cg.addColorStop(0, `rgba(15, 23, 42, ${0.2 + frac * 0.55})`);
+    cg.addColorStop(1, `rgba(2, 6, 23, ${0.3 + frac * 0.65})`);
     ctx.fillStyle = cg;
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   }
 
   ctx.strokeStyle = burn ? 'rgba(255,237,213,0.35)' : (isLight ? 'rgba(15,23,42,0.16)' : 'rgba(148,163,184,0.18)');
-  ctx.lineWidth = 1;
-  for (let d = -32; d <= 32; d += 8) {
+  ctx.lineWidth = 1.6;
+  const step = 14;
+  for (let d = -R; d <= R; d += step) {
     ctx.beginPath(); ctx.moveTo(cx + d, cy - R); ctx.lineTo(cx + d, cy + R); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(cx - R, cy + d); ctx.lineTo(cx + R, cy + d); ctx.stroke();
   }
@@ -1349,13 +1364,13 @@ function _drawSootGauge(canvas, sootPct, burn, calm, t) {
   const vis = Math.floor(frac * _sootSpecks.length);
   for (let i = 0; i < vis; i++) {
     const sp = _sootSpecks[i];
-    const drift = (calm || !burn) ? 0 : Math.sin(t * 4 + sp.ph) * 2.2;
-    const rise = (calm || !burn) ? 0 : ((t * 14 + sp.ph * 8) % 20);
-    const sx = cx + Math.cos(sp.a) * sp.r * (R - 12) + drift;
-    const sy = cy + Math.sin(sp.a) * sp.r * (R - 12) - rise;
+    const drift = (calm || !burn) ? 0 : Math.sin(t * 4 + sp.ph) * 4;
+    const rise = (calm || !burn) ? 0 : ((t * 24 + sp.ph * 12) % 28);
+    const sx = cx + Math.cos(sp.a) * sp.r * (R - 20) + drift;
+    const sy = cy + Math.sin(sp.a) * sp.r * (R - 20) - rise;
     ctx.beginPath();
-    ctx.arc(sx, sy, sp.sz, 0, Math.PI * 2);
-    ctx.fillStyle = burn ? `rgba(253,186,116,${Math.max(0.15, 1 - rise / 20)})` : 'rgba(15,23,42,0.88)';
+    ctx.arc(sx, sy, sp.sz * 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = burn ? `rgba(253,186,116,${Math.max(0.15, 1 - rise / 28)})` : 'rgba(15,23,42,0.9)';
     ctx.fill();
   }
   ctx.restore();
@@ -1363,14 +1378,14 @@ function _drawSootGauge(canvas, sootPct, burn, calm, t) {
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
   ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.12)';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 10;
   ctx.stroke();
 
   if (frac > 0.005 || burn) {
     ctx.beginPath();
     ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (burn ? 1 : frac));
     ctx.strokeStyle = ringColor;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 10;
     ctx.lineCap = 'round';
     ctx.stroke();
   }
@@ -1835,14 +1850,23 @@ function fillAppSettings() {
   $('cfgPoll').value = ['0.5', '1', '2', '5'].includes(poll) ? poll : String(parseFloat(poll));
   $('cfgFan').checked = !!c.fan_only_opt_in;
   if (document.activeElement !== $('boMinutes')) $('boMinutes').value = c.burn_off_minutes;
+  $('boMinus').disabled = (c.burn_off_minutes || 10) <= 1;
+  $('boPlus').disabled = (c.burn_off_minutes || 10) >= 60;
   $('cfgBoStart').checked = !!c.burn_off_on_start;
   $('cfgBoStop').checked = !!c.burn_off_on_stop;
-  const tv = String(c.turbo_minutes);
-  const preset = ['15', '30', '60', '0'].includes(tv);
-  $('cfgTurbo').value = preset ? tv : 'custom';
-  $('cfgTurboCustom').hidden = preset;
-  if (!preset && document.activeElement !== $('cfgTurboCustom')) $('cfgTurboCustom').value = tv;
-  if ($('cfgFuelType')) $('cfgFuelType').value = c.fuel_type || 'diesel';
+  const tv = Number(c.turbo_minutes);
+  document.querySelectorAll('#turboChips .choice-chip').forEach((b) => {
+    const active = Number(b.dataset.turbo) === tv;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
+  if (document.activeElement !== $('cfgTurboCustom')) $('cfgTurboCustom').value = tv > 0 ? String(tv) : '';
+  const ft = c.fuel_type || 'diesel';
+  document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) => {
+    const active = b.dataset.fuelType === ft;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
   $('cfgLow').value = ['10', '15', '20', '25'].includes(String(c.low_fuel_pct)) ? String(c.low_fuel_pct) : '15';
   $('cfgNotifyAlerts').checked = c.notify_alerts !== false;
   $('cfgNotifyLink').checked = c.notify_link !== false;
@@ -1876,22 +1900,15 @@ $('cfgNotifyProg').addEventListener('change', (e) => saveConfig({ notify_program
 $('cfgFan').addEventListener('change', (e) => saveConfig({ fan_only_opt_in: e.target.checked }));
 $('cfgBoStart').addEventListener('change', (e) => saveConfig({ burn_off_on_start: e.target.checked }));
 $('cfgBoStop').addEventListener('change', (e) => saveConfig({ burn_off_on_stop: e.target.checked }));
-$('cfgTurbo').addEventListener('change', (e) => {
-  if (e.target.value === 'custom') {
-    $('cfgTurboCustom').hidden = false;
-    $('cfgTurboCustom').value = String(S.cfg.turbo_minutes || 45);
-    $('cfgTurboCustom').focus();
-  } else {
-    $('cfgTurboCustom').hidden = true;
-    saveConfig({ turbo_minutes: +e.target.value });
-  }
-});
+document.querySelectorAll('#turboChips .choice-chip').forEach((b) =>
+  b.addEventListener('click', () => saveConfig({ turbo_minutes: +b.dataset.turbo })));
 $('cfgTurboCustom').addEventListener('change', (e) => {
   const v = Math.round(num(e.target.value) || 0);
   if (v >= 1 && v <= 240) saveConfig({ turbo_minutes: v });
   else renderConfig();
 });
-$('cfgFuelType').addEventListener('change', (e) => runAction('set_fuel_type', [e.target.value], 'set fuel type'));
+document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) =>
+  b.addEventListener('click', () => runAction('set_fuel_type', [b.dataset.fuelType], 'set fuel type')));
 $('resetSootBtn').addEventListener('click', () => runAction('reset_soot', [], 'reset soot estimate'));
 $('cfgLow').addEventListener('change', (e) => saveConfig({ low_fuel_pct: +e.target.value }));
 $('boMinus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) - 1 }));
@@ -1955,7 +1972,12 @@ function renderUsageSettings() {
     `${u.rate_lph ? `, using about ${u.rate_lph.toFixed(2)} L/h` : ''}</small>`;
   const focus = document.activeElement;
   if (focus !== $('tankLitres')) $('tankLitres').value = u.tank_l;
-  if ($('cfgFuelType') && focus !== $('cfgFuelType')) $('cfgFuelType').value = u.fuel_type || 'diesel';
+  const ft = u.fuel_type || 'diesel';
+  document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) => {
+    const active = b.dataset.fuelType === ft;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-checked', String(active));
+  });
   if ($('sootSettingHelp')) $('sootSettingHelp').textContent = `${Math.round(u.soot_pct ?? 0)} % · ${u.soot_due ? 'Burn-off due' : 'Chamber & glow screen'}`;
   if (focus !== $('lphMin')) $('lphMin').value = u.lph_min.toFixed(2);
   if (focus !== $('lphMax')) $('lphMax').value = u.lph_max.toFixed(2);

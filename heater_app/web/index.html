@@ -254,8 +254,10 @@
           </button>
           <div class="readings more-readings-grid" id="moreReadings" hidden></div>
         </div>
-        <div class="fuel-card" id="fuelCard" hidden></div>
-        <div class="soot-card" id="sootCard" hidden></div>
+        <div class="fuel-soot-grid" id="fuelSootGrid" hidden>
+          <div class="fuel-card" id="fuelCard" hidden></div>
+          <div class="soot-card" id="sootCard" hidden></div>
+        </div>
 
         <div class="mini">
           <div class="mini-head">
@@ -457,16 +459,17 @@
               <span class="row-help">Stop runs full power for the set time first, then shuts down. "Stop now" skips it.</span></div>
             <label class="switch"><input type="checkbox" id="cfgBoStop"><span></span></label>
           </div>
-          <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgTurbo">Turbo runs for</label>
+          <div class="row row-stack">
+            <div class="row-text"><span class="row-label">Turbo runs for</span>
               <span class="row-help">Then the heater goes back to your previous setting.</span></div>
-            <div class="row-ctl">
-              <select class="input" id="cfgTurbo">
-                <option value="15">15 min</option><option value="30">30 min</option>
-                <option value="60">1 hour</option><option value="0">Until changed</option>
-                <option value="custom">Custom…</option>
-              </select>
-              <input class="input input-sm" id="cfgTurboCustom" inputmode="numeric" placeholder="min" aria-label="Custom turbo minutes" hidden>
+            <div class="choice-chips" id="turboChips" role="radiogroup" aria-label="Turbo duration">
+              <button class="choice-chip" type="button" data-turbo="15">15 min</button>
+              <button class="choice-chip" type="button" data-turbo="30">30 min</button>
+              <button class="choice-chip" type="button" data-turbo="60">1 hour</button>
+              <button class="choice-chip" type="button" data-turbo="0">Until changed</button>
+            </div>
+            <div class="row-ctl" style="margin-top:6px;">
+              <input class="input input-sm" id="cfgTurboCustom" inputmode="numeric" placeholder="Custom (1–240 min)" aria-label="Custom turbo minutes">
             </div>
           </div>
         </div>
@@ -501,16 +504,16 @@
                 <span class="row-help">Any custom capacity from 0.5 to 200 L.</span></div>
               <input class="input input-sm" id="tankLitres" inputmode="decimal">
             </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="cfgFuelType">Fuel type</label>
+            <div class="row row-stack">
+              <div class="row-text"><span class="row-label">Fuel type</span>
                 <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight (kg), and soot profile.</span></div>
-              <select class="input" id="cfgFuelType">
-                <option value="diesel">Standard Diesel (EN 590)</option>
-                <option value="red_diesel">Red Diesel (Gas Oil)</option>
-                <option value="winter_diesel">Winter / Arctic Diesel</option>
-                <option value="kerosene">Kerosene / Paraffin (28-sec)</option>
-                <option value="hvo">HVO (Renewable Diesel)</option>
-              </select>
+              <div class="choice-chips" id="fuelTypeChips" role="radiogroup" aria-label="Fuel type">
+                <button class="choice-chip" type="button" data-fuel-type="diesel">Diesel</button>
+                <button class="choice-chip" type="button" data-fuel-type="red_diesel">Red Diesel</button>
+                <button class="choice-chip" type="button" data-fuel-type="winter_diesel">Winter</button>
+                <button class="choice-chip" type="button" data-fuel-type="kerosene">Kerosene</button>
+                <button class="choice-chip" type="button" data-fuel-type="hvo">HVO</button>
+              </div>
             </div>
             <div class="row">
               <div class="row-text"><span class="row-label">Soot buildup (estimate)</span>

@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.1] - 2026-12-14
+
+### Changed
+- **Windows ↔ Android Fuel & Soot UI Parity:** Matched the Windows Dashboard **Fuel Tank** and **Soot Buildup** cards 1:1 with Android's layout and graphics (vertical 3D animated glass fuel tank with cap, dual-phase waves, rising micro-bubbles, quarter ticks, and bottom pump pulse indicator alongside the combustion-chamber soot gauge, safety-gated `Burn off` button, and side-by-side grid). Replaced Turbo and Fuel Type dropdowns in Settings with quick-tap choice chips and an always-visible custom Turbo duration input.
+
+### Fixed
+- **Fuel / Soot / Mini-Chart Rendering:** Added the missing `esc` HTML-escaping helper in `heater_app/web/app.js` that caused a `ReferenceError` in `renderReadings()`.
+
 ## [2.6.0] - 2026-12-14
 
 ### Added
