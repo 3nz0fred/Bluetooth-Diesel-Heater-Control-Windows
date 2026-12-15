@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.3] - 2026-12-15
+
+### Fixed
+- **HeatGenie / Boygu Fuel Pump Priming:** Switched priming to a confirmed two-stage handshake (`0x62` setup → wait for `0x57` manual pump state with live countdown and inactive actuators → `0x61 0x0B` start + confirm `pump_active`, with clean `0x61 0x0C` → `0x61 0x02` stop/exit), added `0x42` 8-byte ACK framing, and decoded `pump_active`, `fan_active`, and `glow_plug_active` component flags from status frames.
+- **Fan-Only Mode Handling & Settings Availability:** Preserved `"ventilation"` mode in `AA` and `CBFF` `cmd_level()` when adjusting fan speed, exposed the Dashboard level control during `"ventilation"` on `AA*`/`CBFF`, and disabled **Try fan-only on this heater** in Settings with an explanation when connected to protocols without a Bluetooth fan-only command (`HEATGENIE`, `NEO`, `HCALORY`, `ABBA`).
+
 ## [2.6.2] - 2026-12-15
 
 ### Changed

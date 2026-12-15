@@ -84,6 +84,9 @@ class HeatGenieProtocol(Protocol):
         self.notify_uuid = ""
         self._clock = clock or (lambda: (datetime.now().hour, datetime.now().minute))
         self._next_nonce = next_nonce or _default_nonce()
+        self.pump_active: bool = False
+        self.fan_active: bool = False
+        self.glow_plug_active: bool = False
 
     def status_request(self) -> bytes:
         return build_heatgenie(CMD_AUTO_UPDATE, 2, 20, 30)
@@ -121,16 +124,22 @@ class HeatGenieProtocol(Protocol):
             return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, h, m)]
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
 
+    def cmd_prime_setup(self) -> bytes:
+        return build_heatgenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, self._next_nonce() % 255, 0)
+
+    def cmd_prime_start(self) -> bytes:
+        return build_heatgenie(CMD_BUTTON, BTN_PUMP_ON, self._next_nonce() % 255, 0)
+
+    def cmd_prime_stop(self) -> bytes:
+        return build_heatgenie(CMD_BUTTON, BTN_PUMP_OFF, self._next_nonce() % 255, 0)
+
+    def cmd_prime_exit(self) -> bytes:
+        return build_heatgenie(CMD_BUTTON, BTN_OFF, self._next_nonce() % 255, 0)
+
     def cmd_prime(self, start: bool) -> List[bytes]:
         if start:
-            return [
-                build_heatgenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, self._next_nonce() % 255, 0),
-                build_heatgenie(CMD_BUTTON, BTN_PUMP_ON, self._next_nonce() % 255, 0),
-            ]
-        return [
-            build_heatgenie(CMD_BUTTON, BTN_PUMP_OFF, self._next_nonce() % 255, 0),
-            build_heatgenie(CMD_BUTTON, BTN_OFF, self._next_nonce() % 255, 0),
-        ]
+            return [self.cmd_prime_setup(), self.cmd_prime_start()]
+        return [self.cmd_prime_stop(), self.cmd_prime_exit()]
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -156,7 +165,7 @@ class HeatGenieProtocol(Protocol):
     def frame_length(self, head: bytes) -> Optional[int]:
         if len(head) < 8 or head[0] != FRAME_PREFIX:
             return None
-        if head[1] == 0 and head[2] in (0x41, 0x46) and heatgenie_crc16(head, 8) == 0:
+        if head[1] == 0 and head[2] in (0x41, 0x42, 0x46) and heatgenie_crc16(head, 8) == 0:
             return 8
         if head[1] != 9 or head[7] != STATUS_TYPE:
             return None
@@ -190,6 +199,9 @@ class HeatGenieProtocol(Protocol):
         s.priming_remaining_s = struct.unpack_from("<H", f, reg + 12)[0] if raw_state == 7 else None
 
         flags = f[reg + 1]
+        self.pump_active = bool(flags & 0x03)
+        self.fan_active = bool(flags & 0x04)
+        self.glow_plug_active = bool(flags & 0x08)
         unit_f = bool(flags & 0x10)
         s.temp_unit = "F" if unit_f else "C"
         s.mode = {0: "temperature", 1: "level"}.get((flags >> 5) & 0x03, "manual")

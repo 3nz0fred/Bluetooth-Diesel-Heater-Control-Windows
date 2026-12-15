@@ -1833,6 +1833,26 @@ async function saveConfig(patch) {
   fillAppSettings();
   if ('theme' in patch || 'style' in patch || 'calm_visuals' in patch || 'neon_glow' in patch || 'neon_accent' in patch) applyTheme();
 }
+const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
+function updateFanOptInUi() {
+  const el = $('cfgFan'), help = $('cfgFanHelp');
+  if (!el || !help) return;
+  const snap = S.snap;
+  const fam = snap && snap.link === 'connected' ? snap.family : null;
+  if (!fam) {
+    el.disabled = false;
+    help.textContent = "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.";
+  } else if (fam === 'ABBA') {
+    el.disabled = true;
+    help.textContent = 'This heater already supports Fan only natively.';
+  } else if (!FAN_LEVEL_FAMILIES.includes(fam)) {
+    el.disabled = true;
+    help.textContent = 'Not available over Bluetooth on this heater protocol (AirHeaterBLE / Sunster V2.1 boards only).';
+  } else {
+    el.disabled = false;
+    help.textContent = "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.";
+  }
+}
 function fillAppSettings() {
   const c = S.cfg;
   if (!c) return;
@@ -1850,6 +1870,7 @@ function fillAppSettings() {
   const poll = String(c.poll_interval_s);
   $('cfgPoll').value = ['0.5', '1', '2', '5'].includes(poll) ? poll : String(parseFloat(poll));
   $('cfgFan').checked = !!c.fan_only_opt_in;
+  updateFanOptInUi();
   if (document.activeElement !== $('boMinutes')) $('boMinutes').value = c.burn_off_minutes;
   $('boMinus').disabled = (c.burn_off_minutes || 10) <= 1;
   $('boPlus').disabled = (c.burn_off_minutes || 10) >= 60;
@@ -2211,8 +2232,9 @@ function renderDashboard() {
   renderModes(s, c);
   const mode = S.pending.mode ? S.pending.mode.value : (s && s.mode);
   const thermo = mode === 'temperature';
+  const showLevel = mode === 'level' || (mode === 'ventilation' && FAN_LEVEL_FAMILIES.includes(S.snap && S.snap.family));
   $('targetField').hidden = !thermo;
-  $('levelField').hidden = thermo;
+  $('levelField').hidden = !showLevel;
   $('targetField').classList.toggle('is-disabled', !ok);
   $('levelField').classList.toggle('is-disabled', !ok);
   const target = S.targetDraft != null ? S.targetDraft : (S.pending.temp ? S.pending.temp.value : (s && s.set_temp));
@@ -2266,7 +2288,7 @@ function render() {
   renderConnection();
   renderEmergency();
   if (S.view === 'dashboard') renderDashboard();
-  if (S.view === 'settings') { renderHeaterSettings(); renderUsageSettings(); }
+  if (S.view === 'settings') { renderHeaterSettings(); renderUsageSettings(); updateFanOptInUi(); }
   if (S.view === 'diagnostics') {
     const on = !S.cfg || S.cfg.diagnostics_log !== false;
     $('logOffNote').hidden = on;

@@ -222,3 +222,11 @@ def test_capabilities_lists_settings():
     keys = {s["key"] for s in caps["settings"]}
     assert {"language", "temp_unit", "tank_volume", "pump_type", "temp_offset", "sync_clock"} <= keys
     assert caps["modes"] == ["level", "temperature"]
+
+
+def test_cmd_level_preserves_ventilation_mode():
+    f = bytearray(_enc_plain_frame())
+    f[5], f[8] = 6, 3                                 # step 6, mode 3 (ventilation)
+    p = AAProtocol()
+    p.parse(xor_password(bytes(f)))
+    assert p.cmd_level(7) == [build(2, 3, 1234), build(4, 7, 1234)]

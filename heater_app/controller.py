@@ -110,6 +110,8 @@ class HeaterController:
         self._proto: Optional[Protocol] = None
         self._transport = None
         self._status_at: Optional[float] = None
+        self._status_seq = 0
+        self._status_evt: Optional[asyncio.Event] = None
         self._last_hist = 0.0
         self._detect_q: Optional[asyncio.Queue] = None
         self._fresh = False            # a status arrived since the last (re)connect
@@ -256,6 +258,7 @@ class HeaterController:
         with self._lock:
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
+            epoch = self._emergency_epoch
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
         if not fresh:
@@ -269,6 +272,22 @@ class HeaterController:
                 return {"ok": False, "error": "Clear the heater fault before priming the fuel pump."}
             if p.state.power_on or p.state.phase not in ("off", "standby"):
                 return {"ok": False, "error": "Fuel pump priming is only allowed when the heater is in standby."}
+            if getattr(p, "pump_active", False) or getattr(p, "fan_active", False) or getattr(p, "glow_plug_active", False):
+                return {"ok": False, "error": "Wait until the heater fan, glow plug, and pump are off before priming."}
+        if hasattr(p, "cmd_prime_setup"):
+            fut = self._submit(self._run_heatgenie_prime(p, start, epoch))
+            try:
+                fut.result(float(self.config.get("command_timeout_s", 15.0)))
+            except concurrent.futures.TimeoutError:
+                fut.cancel()
+                msg = "The heater didn't respond in time, so fuel priming was cancelled."
+                self._add_log("error", b"", msg)
+                return {"ok": False, "error": msg}
+            except Exception as e:
+                msg = _desc(e)
+                self._add_log("error", b"", f"{'prime pump' if start else 'stop priming'} failed: {msg}")
+                return {"ok": False, "error": msg}
+            return {"ok": True}
         return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming")
 
     # user changes win over any running programme (turbo, burn-off, shutdown)
@@ -781,6 +800,10 @@ class HeaterController:
                     now = time.time()
                     mono = time.monotonic()
                     self._status_at, self._fresh = mono, True
+                    self._status_seq += 1
+                    evt = self._status_evt
+                    if evt is not None:
+                        self._loop.call_soon_threadsafe(evt.set)
                     if self.usage is not None:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
@@ -958,6 +981,98 @@ class HeaterController:
                 await self._write(p.write_uuid, p.status_request(), "status request")
             except Exception as e:
                 self._add_log("error", b"", f"Status request after {label} failed: {_desc(e)}")
+        finally:
+            self._cmd_tasks.discard(task)
+
+    async def _wait_status(self, p: Protocol, predicate, start_seq: int, timeout_s: float = 5.0) -> bool:
+        if self._status_evt is None:
+            self._status_evt = asyncio.Event()
+        deadline = self._loop.time() + timeout_s
+        while True:
+            with self._lock:
+                if self._proto is not p or self._link != "connected":
+                    return False
+                if self._status_seq > start_seq and predicate(p):
+                    return True
+                self._status_evt.clear()
+            remaining = deadline - self._loop.time()
+            if remaining <= 0:
+                return False
+            try:
+                await asyncio.wait_for(self._status_evt.wait(), remaining)
+            except asyncio.TimeoutError:
+                return False
+
+    async def _run_heatgenie_prime(self, p: Protocol, start: bool, epoch: int) -> None:
+        if self._cmd_lock is None:
+            self._cmd_lock = asyncio.Lock()
+        task = asyncio.current_task()
+        self._cmd_tasks.add(task)
+        try:
+            async with self._cmd_lock:
+                if epoch != self._emergency_epoch:
+                    raise RuntimeError("Cancelled by the emergency stop.")
+                if start:
+                    with self._lock:
+                        seq = self._status_seq
+                        setup_frame = p.cmd_prime_setup()
+                    await self._write(p.write_uuid, setup_frame, "prime pump setup")
+                    ready = await self._wait_status(
+                        p,
+                        lambda pr: (
+                            pr.state.phase_raw == 7
+                            and (pr.state.error_code or 0) == 0
+                            and not getattr(pr, "fan_active", False)
+                            and not getattr(pr, "glow_plug_active", False)
+                            and not getattr(pr, "pump_active", False)
+                            and pr.state.priming_remaining_s is not None
+                            and 0 < pr.state.priming_remaining_s <= 20
+                        ),
+                        seq,
+                        timeout_s=5.0,
+                    )
+                    if not ready:
+                        raise RuntimeError("The heater didn't enter fuel priming mode.")
+                    with self._lock:
+                        seq = self._status_seq
+                        start_frame = p.cmd_prime_start()
+                    await self._write(p.write_uuid, start_frame, "prime pump start")
+                    started = await self._wait_status(
+                        p,
+                        lambda pr: pr.state.phase_raw == 7 and getattr(pr, "pump_active", False),
+                        seq,
+                        timeout_s=5.0,
+                    )
+                    if not started:
+                        if p.state.phase_raw == 7:
+                            try:
+                                await self._write(p.write_uuid, p.cmd_prime_exit(), "prime pump exit")
+                            except Exception:
+                                pass
+                        raise RuntimeError("The heater entered priming mode but didn't start the fuel pump.")
+                else:
+                    if p.state.phase_raw == 7 and getattr(p, "pump_active", False):
+                        with self._lock:
+                            seq = self._status_seq
+                            stop_frame = p.cmd_prime_stop()
+                        await self._write(p.write_uuid, stop_frame, "stop priming")
+                        await self._wait_status(
+                            p,
+                            lambda pr: pr.state.phase_raw != 7 or not getattr(pr, "pump_active", False),
+                            seq,
+                            timeout_s=5.0,
+                        )
+                    if p.state.phase_raw == 7:
+                        with self._lock:
+                            seq = self._status_seq
+                            exit_frame = p.cmd_prime_exit()
+                        await self._write(p.write_uuid, exit_frame, "exit priming")
+                        await self._wait_status(
+                            p,
+                            lambda pr: pr.state.phase_raw != 7,
+                            seq,
+                            timeout_s=5.0,
+                        )
         finally:
             self._cmd_tasks.discard(task)
 

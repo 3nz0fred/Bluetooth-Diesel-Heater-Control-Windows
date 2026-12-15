@@ -10,12 +10,12 @@
 An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
 - **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.2-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.2-win64.exe`
+- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.3-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.3-win64.exe`
 - **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.2 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
+<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.3 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
 </p>
 
 <p align="center">
@@ -49,8 +49,8 @@ displays a value the heater hasn't reported.
 | **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). |
 | **Stop / shutdown sequence** | Burn-off (if enabled), then fuel off, then fan cool-down (with approximate progress), then standby. Pressing Stop again, or "Stop now", skips the burn-off. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. |
-| **Fuel pump priming** | Supported on HeatGenie / Boygu (standby-only, fault-free safety gate with live countdown and Stop priming). |
+| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, or Hcalory. |
+| **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby-only, fault-free safety gate with live countdown and Stop priming). |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap "Refilled" (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.

@@ -191,3 +191,12 @@ def test_setpoint_frames_after_a_stop_never_say_power_on():
     assert p.cmd_level(4)[0][6:8] == b"\x01\x00"     # state still says 'on' until the next status
     assert p.cmd_power(True)[0][6:8] == b"\x01\x01"
     assert p.cmd_level(4)[0][6:8] == b"\x01\x01"
+
+
+def test_cmd_level_preserves_ventilation_mode():
+    f = bytearray(CAPTURED)
+    f[10], f[11], f[12] = 2, 3, 5                     # running, mode 3 (ventilation), level 5
+    p = CBFFProtocol()
+    p.parse(_fix_checksum(f))
+    frame = p.cmd_level(8)[0]
+    assert frame[6:10] == b"\x01\x01\x03\x08"         # stays mode 3 (ventilation), level 8

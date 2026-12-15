@@ -83,7 +83,8 @@ class AAProtocol(Protocol):
     # so always restate the mode first rather than trusting the last poll.
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
-        return self.cmd_mode("level") + [self._b(CMD_VALUE, int(clamp(n, lo, hi)))]
+        mode = "ventilation" if self.state.mode == "ventilation" else "level"
+        return self.cmd_mode(mode) + [self._b(CMD_VALUE, int(clamp(n, lo, hi)))]
 
     def cmd_temp(self, c: float) -> List[bytes]:
         lo, hi = self._temp_range()

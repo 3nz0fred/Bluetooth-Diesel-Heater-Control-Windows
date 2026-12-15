@@ -146,3 +146,106 @@ def test_legacy_heatgenie_opt_in_config_ignored(tmp_path):
     loaded = config.load(cfg_path)
     assert loaded["pin"] == 4321
     assert "heatgenie_controls_opt_in" not in loaded
+
+
+def test_ack_0x42_and_component_flags_decoded():
+    p = HeatGenieProtocol()
+    ack42 = bytes.fromhex("aa 00 42 14 03 00 2e 2e")
+    assert p.frame_length(ack42) == 8
+    f = bytearray(_status_frame(52))
+    f[8] = 0x57        # raw_state = 7 (priming)
+    f[9] = 0x21        # level mode + pump bit 0 active
+    f[8 + 12] = 19
+    f[8 + 13] = 0
+    crc = heatgenie_crc16(bytes(f[:50]))
+    f[50] = (crc >> 8) & 0xFF
+    f[51] = crc & 0xFF
+    assert p.parse(bytes(f))
+    assert p.pump_active is True
+    assert p.fan_active is False
+    assert p.glow_plug_active is False
+    assert p.state.priming_remaining_s == 19
+
+
+def test_two_stage_priming_waits_for_state7_before_pump_on():
+    import time
+    from heater_app.config import DEFAULTS
+    from heater_app.controller import HeaterController
+
+    class _FakeHGTransport:
+        def __init__(self):
+            self.writes = []
+            self.on_frame = None
+            self.services = {uuid16(0x181A)}
+            self.service_chars = {uuid16(0x181A): {"aaaa", "bbbb"}}
+            self._state = 5
+            self._flags = 0x20
+            self._rem = 0
+
+        def _status(self):
+            f = bytearray(_status_frame(50))
+            f[8] = self._state
+            f[9] = self._flags
+            f[8 + 12] = self._rem & 0xFF
+            f[8 + 13] = (self._rem >> 8) & 0xFF
+            crc = heatgenie_crc16(bytes(f[:48]))
+            f[48] = (crc >> 8) & 0xFF
+            f[49] = crc & 0xFF
+            return bytes(f)
+
+        async def connect(self, addr, on_frame, on_disc):
+            self.on_frame = on_frame
+            return {"aaaa": {"write"}, "bbbb": {"notify"}}
+
+        async def start_notify(self, uuid):
+            pass
+
+        async def write(self, uuid, data):
+            self.writes.append(bytes(data))
+            cmd = data[2]
+            if cmd == 0x65:
+                self.on_frame(self._status())
+            elif cmd == 0x62:
+                # Real hardware sends 0x42 ACK, then a stale standby frame, then state=7 rem=20
+                self.on_frame(bytes.fromhex("aa 00 42 14 03 00 2e 2e"))
+                self.on_frame(self._status())
+                self._state, self._rem = 7, 20
+                self.on_frame(self._status())
+            elif cmd == 0x61 and data[3] == 11:
+                self._flags = 0x21
+                self.on_frame(self._status())
+            elif cmd == 0x61 and data[3] == 12:
+                self._flags = 0x20
+                self.on_frame(self._status())
+            elif cmd == 0x61 and data[3] == 2:
+                self._state, self._rem = 5, 0
+                self.on_frame(self._status())
+
+        async def disconnect(self):
+            pass
+
+    t = _FakeHGTransport()
+    c = HeaterController(dict(DEFAULTS), transport_factory=lambda _a: t)
+    try:
+        c.connect("C1:00:A9:67:FE:67", "HeatGenie")
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if c.snapshot(0)["fresh"]:
+                break
+            time.sleep(0.02)
+        assert c.snapshot(0)["family"] == "HEATGENIE"
+
+        res = c.prime_pump(True)
+        assert res == {"ok": True}
+        non_polls = [(w[2], w[3]) for w in t.writes if w[2] != 0x65]
+        assert non_polls == [(0x62, 20), (0x61, 11)]
+        assert c.snapshot(0)["state"]["phase"] == "priming"
+        assert c.snapshot(0)["state"]["priming_remaining_s"] == 20
+
+        res_stop = c.prime_pump(False)
+        assert res_stop == {"ok": True}
+        non_polls_after = [(w[2], w[3]) for w in t.writes if w[2] != 0x65]
+        assert non_polls_after == [(0x62, 20), (0x61, 11), (0x61, 12), (0x61, 2)]
+        assert c.snapshot(0)["state"]["phase"] == "standby"
+    finally:
+        c.shutdown()
