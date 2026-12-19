@@ -630,19 +630,47 @@ function ensureDialFx() {
   const cvs = $('dialFx');
   const gCvs = $('dialGlyph');
   if (!cvs) return;
-  S.fxRunning = true;
   const ctx = cvs.getContext('2d');
   const gCtx = gCvs ? gCvs.getContext('2d') : null;
-  const tickFx = () => {
+  const shouldAnimate = () => {
     const calm = !!(S.cfg && S.cfg.calm_visuals);
     const s = st();
-    const visible = S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
+    const visible = !document.hidden && S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
+    const activePhase = s && !['off', 'standby', 'unknown'].includes(s.phase);
+    return !calm && visible && activePhase;
+  };
+  const drawStaticOnce = () => {
+    ctx.clearRect(0, 0, 400, 400);
+    if (gCtx) gCtx.clearRect(0, 0, 88, 100);
+    const s = st();
+    const visible = !document.hidden && S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
+    const glyphKind = visible && $('dialAnim') ? $('dialAnim').dataset.anim : null;
+    if (gCtx && glyphKind) {
+      const curTheme = document.documentElement.dataset.theme || 'glass';
+      const gear = (s && (s.gear || s.set_level)) || 5;
+      const inten = Math.max(0, Math.min(1, (gear - 1) / 9));
+      const calm = !!(S.cfg && S.cfg.calm_visuals);
+      if (glyphKind === 'flame') _drawFlameGlyph(gCtx, 0, inten, curTheme, calm);
+      else if (glyphKind === 'plug') _drawPlugGlyph(gCtx, 0, curTheme, calm);
+      else if (glyphKind === 'fan') _drawFanGlyph(gCtx, 0, curTheme, calm);
+    }
+  };
+  if (!shouldAnimate()) { drawStaticOnce(); return; }
+  S.fxRunning = true;
+  let lastTs = 0;
+  const tickFx = (ms) => {
+    if (!shouldAnimate()) { S.fxRunning = false; drawStaticOnce(); return; }
+    if (ms - lastTs < 32) { requestAnimationFrame(tickFx); return; }
+    const dt = lastTs ? Math.min(0.1, (ms - lastTs) / 1000) : 0.033;
+    lastTs = ms;
+    const calm = false;
+    const s = st();
     ctx.clearRect(0, 0, 400, 400);
     if (gCtx) gCtx.clearRect(0, 0, 88, 100);
     const curTheme = document.documentElement.dataset.theme || 'glass';
     const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme), col = isColourfulTheme(curTheme);
-    const tt = performance.now() / 1000;
-    const glyphKind = visible && $('dialAnim') ? $('dialAnim').dataset.anim : null;
+    const tt = ms / 1000;
+    const glyphKind = $('dialAnim') ? $('dialAnim').dataset.anim : null;
     if (gCtx && glyphKind) {
       const gear = (s && (s.gear || s.set_level)) || 5;
       const inten = Math.max(0, Math.min(1, (gear - 1) / 9));
@@ -650,7 +678,7 @@ function ensureDialFx() {
       else if (glyphKind === 'plug') _drawPlugGlyph(gCtx, tt, curTheme, calm);
       else if (glyphKind === 'fan') _drawFanGlyph(gCtx, tt, curTheme, calm);
     }
-    if (!calm && visible && s) {
+    if (s) {
       const now = tt;
       if ((s.phase === 'running' || s.phase === 'cleaning') && s.mode !== 'ventilation') {
         const gear = s.gear || s.set_level || 5;
@@ -666,7 +694,6 @@ function ensureDialFx() {
             size: 1.5 + Math.random() * 2,
           });
         }
-        const dt = 0.016;
         for (let i = S.sparks.length - 1; i >= 0; i--) {
           const sp = S.sparks[i];
           sp.age += dt;
@@ -1143,12 +1170,13 @@ const _sootSpecks = Array.from({ length: 40 }, (_, i) => ({
   a: i * 2.39996, r: Math.sqrt((i + 0.5) / 40), sz: 1.3 + (i % 4) * 0.7, ph: i * 0.9,
 }));
 let _tankAnimId = 0;
+let _tankLastMs = 0;
 
 function ensureTankAnimLoop() {
   if (_tankAnimId) return;
-  const tick = (ms) => {
+  const drawOnce = (ms) => {
     const u = S.snap && S.snap.usage;
-    if (!u || document.hidden) { _tankAnimId = 0; return; }
+    if (!u) return false;
     const fc = $('fuelTankCanvas'), sc = $('sootCanvas');
     const t = ms / 1000;
     const calm = !!(S.cfg && S.cfg.calm_visuals);
@@ -1160,10 +1188,15 @@ function ensureTankAnimLoop() {
     const lvl = !on ? 0 : (isTurbo ? 11 : Math.max(1, Math.min(10, (s && (s.gear || s.set_level)) || 5)));
     if (fc) _drawWinFuelTank(fc, u, lvl, calm, t);
     if (sc) _drawSootGauge(sc, u.soot_pct ?? 0, isBurn, calm, t);
-    if (!calm) _tankAnimId = requestAnimationFrame(tick);
+    return !calm && !document.hidden && S.view === 'dashboard' && lvl > 0;
+  };
+  const tick = (ms) => {
+    if (ms - _tankLastMs < 32) { _tankAnimId = requestAnimationFrame(tick); return; }
+    _tankLastMs = ms;
+    if (drawOnce(ms)) _tankAnimId = requestAnimationFrame(tick);
     else _tankAnimId = 0;
   };
-  _tankAnimId = requestAnimationFrame(tick);
+  if (drawOnce(performance.now())) _tankAnimId = requestAnimationFrame(tick);
 }
 
 function _rrect(ctx, x, y, w, h, r) {
@@ -1195,11 +1228,9 @@ function _drawWinFuelTank(canvas, u, lvl, calm, t) {
   if (!calm && (intensity > 0.55 || u.low)) {
     const pulse = 0.5 + 0.5 * Math.sin(t * (2.5 + intensity * 4.2));
     ctx.save();
-    ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 16 + intensity * 18 * pulse;
     _rrect(ctx, tx - 3, ty - 3, tw + 6, th + 6, r + 3);
     ctx.strokeStyle = pal.top;
-    ctx.globalAlpha = 0.25 + 0.35 * pulse;
+    ctx.globalAlpha = 0.22 + 0.32 * pulse;
     ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
@@ -1314,11 +1345,11 @@ function _drawWinFuelTank(canvas, u, lvl, calm, t) {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = (isLight && pctInt < 48) ? '#0f172a' : '#ffffff';
   if (!isLight || pctInt >= 48) {
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 8;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+    ctx.strokeText(`${pctInt}%`, w / 2, ty + th / 2);
   }
   ctx.fillText(`${pctInt}%`, w / 2, ty + th / 2);
-  ctx.shadowBlur = 0;
 }
 
 function _drawSootGauge(canvas, sootPct, burn, calm, t) {
@@ -1674,7 +1705,13 @@ function renderLegend(box, entries) {
   box.innerHTML = entries.map(([name, style, dash]) =>
     `<span><i class="${dash ? 'dash' : ''}" style="${style}"></i>${name}</span>`).join('');
 }
-function renderCharts() {
+let _chartSig = '';
+function renderCharts(force = false) {
+  const lastH = S.history.length ? S.history[S.history.length - 1].seq : 0;
+  const theme = document.documentElement.dataset.theme || 'glass';
+  const sig = `${S.view}|${$('panel').hidden}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${theme}`;
+  if (!force && sig === _chartSig) return;
+  _chartSig = sig;
   const heatGrad = `background:linear-gradient(90deg, ${heatColor(10)}, ${heatColor(22)}, ${heatColor(32)})`;
   if (S.view === 'dashboard' && !$('panel').hidden) {
     drawChart($('miniChart'), miniPanes(), 15, null);
@@ -1702,7 +1739,10 @@ document.querySelectorAll('#rangeSeg button').forEach((b) => b.addEventListener(
   document.querySelectorAll('#rangeSeg button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
   renderCharts();
 }));
-window.addEventListener('resize', () => renderCharts());
+window.addEventListener('resize', () => renderCharts(true));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S.view === 'dashboard') { ensureDialFx(); ensureTankAnimLoop(); }
+});
 
 /* ---------------- settings ---------------- */
 function renderHeaterSettings() {
@@ -2404,7 +2444,7 @@ function apply(snap) {
 async function tick() {
   try {
     const snap = await bridge.call('get_snapshot', S.seq);
-    if (snap) { apply(snap); safeRender(); }
+    if (snap && !snap.unchanged) { apply(snap); safeRender(); }
   } catch (e) {
     console.error('snapshot failed', e);
   } finally {

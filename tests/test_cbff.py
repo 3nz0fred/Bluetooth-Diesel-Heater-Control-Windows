@@ -200,3 +200,13 @@ def test_cmd_level_preserves_ventilation_mode():
     p.parse(_fix_checksum(f))
     frame = p.cmd_level(8)[0]
     assert frame[6:10] == b"\x01\x01\x03\x08"         # stays mode 3 (ventilation), level 8
+
+
+def test_cmd_mode_ventilation_from_standby_turns_power_on():
+    f = bytearray(CAPTURED)
+    f[10], f[11], f[12] = 0, 1, 5                     # standby/off
+    p = CBFFProtocol()
+    p.parse(_fix_checksum(f))
+    p.allow_ventilation = True
+    frame = p.cmd_mode("ventilation")[0]
+    assert frame[6:9] == b"\x01\x01\x03"              # power=1, mode=3 (ventilation)

@@ -74,10 +74,13 @@ def families_for_gatt(
     if ENV_SENSING in sv:
         scoped = {k.lower() for k in (service_chars or {}).get(ENV_SENSING, ())}
         pool = {k: v for k, v in chars.items() if k in scoped} if scoped else chars
-        write_c = next((k for k, v in pool.items() if v & WRITES), None)
-        notify_c = next((k for k, v in pool.items() if v & NOTIFIES), None)
-        if write_c and notify_c:
-            out.append(("HEATGENIE", write_c, notify_c))
+        writes = [k for k, v in pool.items() if v & WRITES]
+        notifies = [k for k, v in pool.items() if "notify" in v] + [
+            k for k, v in pool.items() if "notify" not in v and "indicate" in v
+        ]
+        for w in writes:
+            for n in notifies:
+                out.append(("HEATGENIE", w, n))
     return out
 
 

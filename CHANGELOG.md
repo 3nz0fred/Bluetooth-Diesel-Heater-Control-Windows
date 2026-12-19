@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.4] - 2026-12-19
+
+### Changed
+- **New App & System Icon:** Replaced the icon with a detailed layered neon-ribbon flame flanked by dual cyan Bluetooth signal arcs (`assets/icon.png` and multi-size `assets/icon.ico`, 16–256 px, sharpened for taskbar/tray crispness).
+- **Major GPU & CPU Optimization:** Removed continuous runtime `blur(68px)`/`blur(28px)` orb/prism animations behind `backdrop-filter: blur(28px)`, removed `background-attachment: fixed`, hid `.bg-scan` outside Neon themes, stopped `requestAnimationFrame` loops when idle/disconnected/hidden/off-tab/Calm (**0 FPS idle**), capped active animations to 30 FPS, replaced per-frame `ctx.shadowBlur`, skipped unchanged `tick()` renders and `renderCharts()` redraws, fast-pathed unchanged `snapshot()` polls, and cached `_persist_program()` signatures.
+
+### Fixed
+- **HeatGenie / Boygu Connection & Priming Reliability:** Widened 8-byte ACK framing to `0x40..0x4F`, enumerated all `(write, notify/indicate)` pairs in `0x181A` (preferring `notify` over `indicate`), added 2-attempt probe retry, raised `Reassembler` `stale_after_s` to `0.8 s`, and added active `0.5 s` status polling + Stage 1 exit cleanup during priming.
+- **CBFF Standby Ventilation:** `cmd_mode("ventilation")` from standby now sends power-on (`True`) instead of power-off.
+
 ## [2.6.3] - 2026-12-15
 
 ### Fixed

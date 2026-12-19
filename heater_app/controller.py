@@ -135,6 +135,8 @@ class HeaterController:
     def snapshot(self, since: int = 0) -> dict:
         since = int(since or 0)
         with self._lock:
+            if since and since == self._seq and not self.programs.busy():
+                return {"seq": self._seq, "unchanged": True, "history": [], "log": []}
             p = self._proto
             fam = p.family if p else None
             label = FAMILY_LABELS.get(fam, fam) if fam else None
@@ -211,12 +213,19 @@ class HeaterController:
             return
         with self._lock:
             if self._demo or not self._device or not self.programs.busy():
+                if getattr(self, "_last_prog_sig", None) is not None:
+                    self._last_prog_sig = None
                 self._program_store.clear()
                 return
+            state = self.programs.save_state()
+            sig = (self._device["address"], state)
+            if sig == getattr(self, "_last_prog_sig", None):
+                return
+            self._last_prog_sig = sig
             self._program_store.save(
                 self._device["address"],
                 self._device.get("name") or self._device["address"],
-                self.programs.save_state(),
+                state,
             )
 
     def clear_error(self) -> None:
@@ -727,41 +736,56 @@ class HeaterController:
                     if notify_uuid not in notifying:
                         await t.start_notify(notify_uuid)
                         notifying.add(notify_uuid)
-                    for frame in detect.probe_frames(family, self.config, mac):
-                        await self._write(write_uuid, frame, f"probe {family}")
-                        await asyncio.sleep(FRAME_GAP_S)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # this layout didn't work: try the next family
                     self._add_log("error", b"", f"Probe for {family} failed: {_desc(e)}")
                     continue
-                deadline = self._loop.time() + DETECT_WAIT_S
-                while True:
-                    remaining = deadline - self._loop.time()
-                    if remaining <= 0:
-                        break
+                attempts = 2 if family == "HEATGENIE" else 1
+                matched = None
+                for _attempt in range(attempts):
                     try:
-                        frame = await asyncio.wait_for(self._detect_q.get(), remaining)
-                    except asyncio.TimeoutError:
+                        for frame in detect.probe_frames(family, self.config, mac):
+                            await self._write(write_uuid, frame, f"probe {family}")
+                            await asyncio.sleep(FRAME_GAP_S)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        self._add_log("error", b"", f"Probe for {family} failed: {_desc(e)}")
                         break
-                    kind = detect.classify(frame, mac)
-                    if kind == family or (family == "CBFF" and kind == "CBFF-locked"):
-                        proto = detect.make(family, self.config, mac, (write_uuid, notify_uuid))
-                        # Hand the match and everything queued behind it to the codec
-                        # (e.g. Neo's settings reply carries the altitude), then route
-                        # later frames straight to it via _on_frame.
-                        backlog = [frame]
-                        while not self._detect_q.empty():
-                            backlog.append(self._detect_q.get_nowait())
-                        self._detect_q = None
-                        with self._lock:
-                            for f in backlog:
-                                if proto.parse(f):
-                                    self._status_at, self._fresh = time.monotonic(), True
-                            self._proto = proto
-                        for f in proto.take_pending():
-                            await self._write(write_uuid, f, "handshake")
-                        return proto
+                    deadline = self._loop.time() + DETECT_WAIT_S
+                    while True:
+                        remaining = deadline - self._loop.time()
+                        if remaining <= 0:
+                            break
+                        try:
+                            frame = await asyncio.wait_for(self._detect_q.get(), remaining)
+                        except asyncio.TimeoutError:
+                            break
+                        kind = detect.classify(frame, mac)
+                        if kind == family or (family == "CBFF" and kind == "CBFF-locked"):
+                            matched = frame
+                            break
+                    if matched is not None:
+                        break
+                if matched is None:
+                    continue
+                proto = detect.make(family, self.config, mac, (write_uuid, notify_uuid))
+                # Hand the match and everything queued behind it to the codec
+                # (e.g. Neo's settings reply carries the altitude), then route
+                # later frames straight to it via _on_frame.
+                backlog = [matched]
+                while not self._detect_q.empty():
+                    backlog.append(self._detect_q.get_nowait())
+                self._detect_q = None
+                with self._lock:
+                    for f in backlog:
+                        if proto.parse(f):
+                            self._status_at, self._fresh = time.monotonic(), True
+                    self._proto = proto
+                for f in proto.take_pending():
+                    await self._write(write_uuid, f, "handshake")
+                return proto
             finally:
                 self._detect_q = None
         return None
@@ -774,6 +798,7 @@ class HeaterController:
                 min_head=proto.min_head_length,
                 is_partial_head=proto.is_partial_head,
                 is_complete_on_stale=proto.is_complete_on_stale,
+                stale_after_s=0.8 if proto.family == "HEATGENIE" else 0.3,
             )
         return Reassembler(
             length_of=lambda head: detect.frame_length(head, mac),
@@ -984,10 +1009,12 @@ class HeaterController:
         finally:
             self._cmd_tasks.discard(task)
 
-    async def _wait_status(self, p: Protocol, predicate, start_seq: int, timeout_s: float = 5.0) -> bool:
+    async def _wait_status(self, p: Protocol, predicate, start_seq: int, timeout_s: float = 5.0,
+                           poll_interval_s: Optional[float] = None) -> bool:
         if self._status_evt is None:
             self._status_evt = asyncio.Event()
         deadline = self._loop.time() + timeout_s
+        next_poll = self._loop.time() + poll_interval_s if poll_interval_s else deadline + 1.0
         while True:
             with self._lock:
                 if self._proto is not p or self._link != "connected":
@@ -995,13 +1022,23 @@ class HeaterController:
                 if self._status_seq > start_seq and predicate(p):
                     return True
                 self._status_evt.clear()
-            remaining = deadline - self._loop.time()
+            now = self._loop.time()
+            remaining = deadline - now
             if remaining <= 0:
                 return False
+            if poll_interval_s and now >= next_poll:
+                try:
+                    await self._write(p.write_uuid, p.status_request(), "prime status poll")
+                except Exception:
+                    pass
+                next_poll = self._loop.time() + poll_interval_s
+                continue
+            wait_s = min(remaining, max(0.01, next_poll - now)) if poll_interval_s else remaining
             try:
-                await asyncio.wait_for(self._status_evt.wait(), remaining)
+                await asyncio.wait_for(self._status_evt.wait(), wait_s)
             except asyncio.TimeoutError:
-                return False
+                if not poll_interval_s or self._loop.time() >= deadline:
+                    return False
 
     async def _run_heatgenie_prime(self, p: Protocol, start: bool, epoch: int) -> None:
         if self._cmd_lock is None:
@@ -1025,13 +1062,18 @@ class HeaterController:
                             and not getattr(pr, "fan_active", False)
                             and not getattr(pr, "glow_plug_active", False)
                             and not getattr(pr, "pump_active", False)
-                            and pr.state.priming_remaining_s is not None
-                            and 0 < pr.state.priming_remaining_s <= 20
+                            and (pr.state.priming_remaining_s or 0) > 0
                         ),
                         seq,
                         timeout_s=5.0,
+                        poll_interval_s=0.5,
                     )
                     if not ready:
+                        if p.state.phase_raw == 7:
+                            try:
+                                await self._write(p.write_uuid, p.cmd_prime_exit(), "prime pump exit")
+                            except Exception:
+                                pass
                         raise RuntimeError("The heater didn't enter fuel priming mode.")
                     with self._lock:
                         seq = self._status_seq
@@ -1042,6 +1084,7 @@ class HeaterController:
                         lambda pr: pr.state.phase_raw == 7 and getattr(pr, "pump_active", False),
                         seq,
                         timeout_s=5.0,
+                        poll_interval_s=0.5,
                     )
                     if not started:
                         if p.state.phase_raw == 7:

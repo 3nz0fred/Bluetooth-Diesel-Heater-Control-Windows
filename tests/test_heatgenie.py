@@ -249,3 +249,22 @@ def test_two_stage_priming_waits_for_state7_before_pump_on():
         assert c.snapshot(0)["state"]["phase"] == "standby"
     finally:
         c.shutdown()
+
+
+def test_accepts_any_0x4x_ack_and_prefers_notify_in_181a():
+    from heater_app.protocols.heatgenie import build_heatgenie
+    from heater_app.protocols.detect import ENV_SENSING, families_for_gatt
+
+    p = HeatGenieProtocol()
+    ack45 = build_heatgenie(0x45, 2, 20, 30)
+    assert p.frame_length(ack45) == 8
+
+    chars = {
+        "00002a6e-0000-1000-8000-00805f9b34fb": {"indicate"},
+        "0000fff2-0000-1000-8000-00805f9b34fb": {"write-without-response"},
+        "0000fff1-0000-1000-8000-00805f9b34fb": {"notify"},
+    }
+    svc_chars = {ENV_SENSING: {"00002a6e-0000-1000-8000-00805f9b34fb", "0000fff2-0000-1000-8000-00805f9b34fb", "0000fff1-0000-1000-8000-00805f9b34fb"}}
+    hg = [c for c in families_for_gatt(chars, services={ENV_SENSING}, service_chars=svc_chars) if c[0] == "HEATGENIE"]
+    assert len(hg) == 2
+    assert hg[0][2] == "0000fff1-0000-1000-8000-00805f9b34fb"  # notify preferred over indicate

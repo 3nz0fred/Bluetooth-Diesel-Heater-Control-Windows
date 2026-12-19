@@ -165,7 +165,7 @@ class HeatGenieProtocol(Protocol):
     def frame_length(self, head: bytes) -> Optional[int]:
         if len(head) < 8 or head[0] != FRAME_PREFIX:
             return None
-        if head[1] == 0 and head[2] in (0x41, 0x42, 0x46) and heatgenie_crc16(head, 8) == 0:
+        if head[1] == 0 and 0x40 <= head[2] <= 0x4F and heatgenie_crc16(head, 8) == 0:
             return 8
         if head[1] != 9 or head[7] != STATUS_TYPE:
             return None

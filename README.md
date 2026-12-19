@@ -10,12 +10,12 @@
 An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
 - **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.3-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.3-win64.exe`
+- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.4-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.4-win64.exe`
 - **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.3 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
+<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.4 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
 </p>
 
 <p align="center">

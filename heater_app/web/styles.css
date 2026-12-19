@@ -134,23 +134,23 @@ p { margin: 0; }
 :root[data-theme="glass"] .theme-bg,
 :root[data-theme="glass_light"] .theme-bg { display: block; }
 .bg-orb {
-  position: absolute; border-radius: 50%; filter: blur(68px); opacity: 0;
-  will-change: transform;
+  position: absolute; border-radius: 50%; opacity: 0;
 }
-.bg-orb-1 { width: 52vw; height: 52vw; max-width: 680px; max-height: 680px; left: -10%; top: -18%; animation: orbFloat1 22s ease-in-out infinite alternate; }
-.bg-orb-2 { width: 46vw; height: 46vw; max-width: 600px; max-height: 600px; right: -8%; top: 10%; animation: orbFloat2 26s ease-in-out infinite alternate; }
-.bg-orb-3 { width: 50vw; height: 50vw; max-width: 640px; max-height: 640px; left: 26%; bottom: -22%; animation: orbFloat3 24s ease-in-out infinite alternate; }
-.bg-orb-4 { width: 34vw; height: 34vw; max-width: 440px; max-height: 440px; left: 48%; top: 24%; animation: orbFloat4 19s ease-in-out infinite alternate; }
+.bg-orb-1 { width: 58vw; height: 58vw; max-width: 760px; max-height: 760px; left: -14%; top: -22%; }
+.bg-orb-2 { width: 52vw; height: 52vw; max-width: 680px; max-height: 680px; right: -12%; top: 6%; }
+.bg-orb-3 { width: 56vw; height: 56vw; max-width: 720px; max-height: 720px; left: 22%; bottom: -26%; }
+.bg-orb-4 { width: 40vw; height: 40vw; max-width: 500px; max-height: 500px; left: 45%; top: 20%; }
 .bg-prism {
   position: absolute; inset: -30%; opacity: 0; transform: rotate(-18deg);
-  background: linear-gradient(90deg, transparent 22%, rgba(255,255,255,.16) 44%, rgba(125,211,252,.18) 50%, rgba(255,255,255,.10) 56%, transparent 78%);
-  filter: blur(28px); animation: prismShift 16s ease-in-out infinite alternate;
+  background: linear-gradient(90deg, transparent 22%, rgba(255,255,255,.14) 44%, rgba(125,211,252,.15) 50%, rgba(255,255,255,.08) 56%, transparent 78%);
 }
 .bg-scan {
-  position: absolute; left: 0; right: 0; height: 96px; top: -120px; opacity: 0;
+  position: absolute; left: 0; right: 0; height: 96px; top: -120px; opacity: 0; display: none;
   background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--neon-accent, #00f0ff) 14%, transparent) 85%, color-mix(in srgb, var(--neon-glow, #ff2bd6) 22%, transparent));
   animation: neonSweep 8s linear infinite;
 }
+:root[data-theme="neon"] .bg-scan,
+:root[data-theme="neon_light"] .bg-scan { display: block; }
 :root[data-calm="true"] .bg-scan,
 :root[data-calm="true"] .panel::before,
 :root[data-calm="true"] .sheet::before { display: none !important; }
@@ -711,10 +711,10 @@ p { margin: 0; }
 .dial-glyph { width: 44px; height: 50px; display: none; }
 .dial-anim[data-anim] .dial-glyph { display: block; }
 .dial-anim:not([data-anim]) { height: 0; margin: 0; }
-.phases li.is-now .ph-n { animation: phasePulse 2.2s ease-in-out infinite; }
+.phases li.is-now[data-phase]:not([data-phase="standby"]) .ph-n { animation: phasePulse 2.2s ease-in-out infinite; }
 @keyframes phasePulse {
-  0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ph-color, var(--frost)) 24%, transparent); }
-  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--ph-color, var(--frost)) 12%, transparent); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: .68; }
 }
 
 /* readouts with icons, run time and fuel */
@@ -980,7 +980,6 @@ p { margin: 0; }
 }
 :root[data-theme="glass"] body {
   background: linear-gradient(145deg, #070e1d 0%, #0b162c 52%, #111834 100%);
-  background-attachment: fixed;
 }
 :root[data-theme="glass"] .bg-orb-1 { opacity: .82; background: radial-gradient(circle, rgba(56, 189, 248, .44), transparent 66%); }
 :root[data-theme="glass"] .bg-orb-2 { opacity: .78; background: radial-gradient(circle, rgba(99, 102, 241, .42), transparent 66%); }
@@ -1007,9 +1006,9 @@ p { margin: 0; }
 }
 :root[data-theme="glass"] .panel::before,
 :root[data-theme="glass"] .sheet::before {
-  content: ""; position: absolute; inset: 0; width: 42%; pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .10), transparent);
-  animation: glassSheen 11s ease-in-out infinite;
+  content: ""; position: absolute; inset: 0; width: 48%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .06), transparent);
+  transform: translateX(18%) skewX(-18deg);
 }
 :root[data-theme="glass"] .dial-wrap {
   border-radius: 50%;

@@ -130,7 +130,8 @@ class CBFFProtocol(Protocol):
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_CODES:
             raise ValueError(f"Unsupported mode {mode}")
-        return self._run(self._on(), mode, self._param_for(mode))
+        on = True if mode == "ventilation" else self._on()
+        return self._run(on, mode, self._param_for(mode))
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
