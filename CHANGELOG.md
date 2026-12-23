@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.0.2] - 2026-12-23
+
+### Changed
+- **Default Theme & Calm Mode:** New installs now default to **System**, **Slate**, **Glass** with **Calm mode** enabled. Existing users keep their saved theme and calm setting on update.
+- **Clockwise Fan Animation:** Flipped the live 3D cutaway fan vanes to spin clockwise.
+
 ## [3.0.1] - 2026-12-23
 
 ### Changed

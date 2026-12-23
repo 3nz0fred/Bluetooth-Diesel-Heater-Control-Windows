@@ -59,8 +59,9 @@ def look(cfg):
     return cfg["look_mode"], cfg["look_colour"], cfg["look_surface"]
 
 
-def test_new_install_gets_the_glass_heater_in_ember():
-    assert look(config.DEFAULTS) == ("dark", "ember", "glass")
+def test_new_install_gets_the_glass_heater_in_system_slate_and_calm():
+    assert look(config.DEFAULTS) == ("system", "slate", "glass")
+    assert config.DEFAULTS["calm_visuals"] is True
 
 
 def test_old_themes_carry_over(tmp_path):

@@ -117,7 +117,7 @@ const lookKey = () => document.documentElement.dataset.look || '';
 const LOOK_MODES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']];
 const lookChoice = () => {
   const c = S.cfg || {};
-  return { mode: c.look_mode || 'dark', colour: c.look_colour || 'ember', surface: c.look_surface || 'glass', custom: c.look_custom || '#ff8a3d' };
+  return { mode: c.look_mode || 'system', colour: c.look_colour || 'slate', surface: c.look_surface || 'glass', custom: c.look_custom || '#ff8a3d' };
 };
 const isCalm = () => !!(S.cfg && S.cfg.calm_visuals);
 function resolvedLook(over = {}) {

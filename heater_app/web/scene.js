@@ -14,7 +14,7 @@ vec2 u(vec2 a,float d,float m){return d<a.x?vec2(d,m):a;}
 // Materials: 1 aluminium, 2 dark motor, 3 burner steel, 4 exchanger, 5 glow plug tip, 6 fuel line, 7 brass
 vec2 map(vec3 p){vec2 r=vec2(9,0);
  // Fan: one motor with an impeller on each side, mirrored about the middle of the motor. s runs from backplate to inlet
- if(p.x<-1.&&p.y>-1.02){float l=length(p.yz),s=abs(p.x+1.8)-.24,y=clamp(s/.32,0.,1.),k=.5712,g=atan(p.z,p.y)+uFan+(l-.3)*1.7-y*y*.75;g=mod(g+k*.5,k)-k*.5;
+ if(p.x<-1.&&p.y>-1.02){float l=length(p.yz),s=abs(p.x+1.8)-.24,y=clamp(s/.32,0.,1.),k=.5712,g=atan(p.z,p.y)-uFan+(l-.3)*1.7-y*y*.75;g=mod(g+k*.5,k)-k*.5;
   r=u(r,max(max(abs(sin(g)*l)-.012,l-mix(.66,.46,y*y)),max(s-.32,-s))*.6,1.);r=u(r,(max(l-mix(.3,.1,sqrt(y)),max(s-.35,-s))-.01)*.8,7.);
   r=u(r,max(l-.66,abs(s)-.016)-.008,1.);r=u(r,cyl(p,-1.98,-1.62,.31)-.03,2.);}
  float cut=max(-p.z+.02,-p.y-.24);

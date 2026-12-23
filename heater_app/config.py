@@ -33,8 +33,8 @@ FUEL_TYPES = ("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 
 DEFAULTS = {
     "theme": "glass",             # legacy (2.6 and earlier): see OLD_THEMES
-    "look_mode": "dark",          # system | light | dark | black
-    "look_colour": "ember",       # a colour theme, or "custom" for look_custom
+    "look_mode": "system",        # system | light | dark | black
+    "look_colour": "slate",       # a colour theme, or "custom" for look_custom
     "look_surface": "glass",      # glass | flat
     "look_custom": "#ff8a3d",
     "track_fuel_soot": True,      # False: the tank shows full and the burner clean, nothing is estimated
@@ -55,7 +55,7 @@ DEFAULTS = {
     "fuel_type": "diesel",        # diesel | red_diesel | winter_diesel | kerosene | hvo
     "neon_glow": "#ff2bd6",
     "neon_accent": "#00f0ff",
-    "calm_visuals": False,
+    "calm_visuals": True,
     "diagnostics_log": True,
     "notify_alerts": True,
     "notify_link": True,
