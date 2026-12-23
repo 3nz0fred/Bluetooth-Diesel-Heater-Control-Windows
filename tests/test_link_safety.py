@@ -1,0 +1,302 @@
+"""The link and the owed stop: what must hold when Bluetooth drops at the worst moment."""
+import asyncio
+import time
+
+import pytest
+
+from heater_app.controller import HeaterController
+from heater_app.program_store import ProgramStore
+from heater_app.protocols.aa import build
+from tests.test_controller import AA55_SAMPLE, CFG, FakeTransport, wait_for
+
+ADDR = "AA:BB:CC:DD:EE:FF"
+STOP = build(3, 0)
+
+
+class Heater(FakeTransport):
+    """An AA55 heater that obeys: power, level and mode change what it reports."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.on, self.level, self.deaf = True, 5, False
+        self.closed = 0
+
+    @property
+    def sample(self):
+        f = bytearray(AA55_SAMPLE)
+        f[3], f[5], f[8], f[9] = (1, 3, 1, self.level) if self.on else (0, 0, 1, self.level)
+        return bytes(f)
+
+    @sample.setter
+    def sample(self, _value):
+        pass
+
+    async def write(self, uuid, data):
+        if not self.connected:
+            raise OSError("not connected")
+        await super().write(uuid, data)
+        if self.deaf:
+            return
+        d = bytes(data)
+        if d == STOP:
+            self.on = False
+        elif d == build(3, 1):
+            self.on = True
+        elif d[4] == 4:
+            self.level = d[5]
+
+    async def disconnect(self):
+        self.closed += 1
+        self.connected = False
+
+
+@pytest.fixture
+def ctrl(tmp_path):
+    made = []
+
+    def _make(t, **cfg):
+        c = HeaterController(dict(CFG, **cfg), transport_factory=lambda a: t,
+                             program_store=ProgramStore(tmp_path / "programme.json"))
+        made.append(c)
+        return c
+
+    yield _make
+    for c in made:
+        c.shutdown()
+
+
+def up(c, link="connected"):
+    return wait_for(lambda: c.snapshot(0)["link"] == link)
+
+
+def connected(c):
+    c.connect(ADDR, "Heater")
+    assert up(c) and wait_for(lambda: c.snapshot(0)["fresh"])
+
+
+def drop(c, t, stay_down=True):
+    if stay_down:
+        t.fail_connect = OSError("gone")
+    t.connected = False
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert up(c, "reconnecting")
+
+
+# -- a stop that is still owed survives leaving ---------------------------------
+def test_shutdown_burn_off_is_still_ended_after_closing_with_the_link_down(ctrl):
+    t = Heater()
+    c = ctrl(t, burn_off_on_stop=True)
+    connected(c)
+    assert c.stop_heater()["ok"]
+    assert wait_for(lambda: t.level == 10)
+    drop(c, t)
+    c.disconnect()
+    t.fail_connect = None
+    c2 = ctrl(t, burn_off_on_stop=True)
+    assert c2.resume_saved()
+    assert wait_for(lambda: c2.snapshot(0)["fresh"])
+    assert c2.programs.active.kind == "shutdown"   # still has its stop to send
+    c2.stop_heater(True)
+    assert wait_for(lambda: not t.on)
+
+
+def test_queued_emergency_stop_is_sent_by_the_next_session(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    drop(c, t)
+    assert c.emergency_stop().get("queued")
+    c.disconnect()
+    assert t.on
+    t.fail_connect = None
+    c2 = ctrl(t)
+    assert c2.resume_saved()
+    assert wait_for(lambda: not t.on)
+
+
+def test_lost_stop_is_kept_when_closing_before_the_heater_confirms(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    t.deaf = True
+    c.stop_heater()
+    c.disconnect()
+    assert t.on
+    t.deaf = False
+    c2 = ctrl(t)
+    assert c2.resume_saved()
+    assert wait_for(lambda: not t.on, 8)
+
+
+def test_leaving_with_an_unconfirmed_stop_says_so(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    drop(c, t)
+    c.emergency_stop()
+    c.disconnect()
+    assert "may still be running" in (c.snapshot(0)["error"] or "")
+
+
+def test_confirmed_stop_leaves_nothing_saved(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    c.stop_heater()
+    assert wait_for(lambda: not t.on)
+    c.disconnect()
+    assert ctrl(t).resume_saved() is False
+
+
+# -- emergency stop ---------------------------------------------------------------
+def test_emergency_stop_is_resent_when_the_heater_goes_quiet(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    t.deaf = t.silent = True
+    assert c.emergency_stop()["ok"]
+    assert wait_for(lambda: t.writes.count(STOP) >= 3, 6)
+
+
+def test_emergency_stop_forces_a_reconnect_when_nothing_answers(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    t.deaf = t.silent = True
+    n = t.connects
+    c.emergency_stop()
+    assert wait_for(lambda: t.connects > n, 10)
+
+
+def test_emergency_stop_is_queued_while_connecting(ctrl):
+    t = Heater(connect_delay=0.6)
+    c = ctrl(t)
+    c.connect(ADDR, "Heater")
+    assert up(c, "connecting")
+    assert c.emergency_stop().get("queued")
+    assert wait_for(lambda: not t.on)
+
+
+# -- the link ----------------------------------------------------------------------
+def test_silent_link_is_closed_before_reconnecting(ctrl, monkeypatch):
+    """bleak fires its disconnect callback half way through closing: that must not abort the close."""
+    class SlowClose(Heater):
+        finished = 0
+
+        async def disconnect(self):
+            was, self.connected = self.connected, False
+            if was and self.on_disconnect:
+                self.on_disconnect()
+            await asyncio.sleep(0.1)
+            self.finished += 1
+
+    t = SlowClose()
+    c = ctrl(t)
+    connected(c)
+    t.fail_writes = True
+    assert up(c, "reconnecting")
+    t.fail_writes = False
+    assert up(c)
+    assert t.finished >= 1
+
+
+def test_drop_while_identifying_the_heater_recovers(ctrl):
+    t = Heater()
+    t.silent = True
+    c = ctrl(t)
+    c.connect(ADDR, "Heater")
+    assert up(c, "detecting")
+    time.sleep(0.2)
+    t.silent = False
+    t.connected = False
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot(0)["link"] == "connected" and c.snapshot(0)["family"] == "AA55", 6)
+    n = len(t.writes)
+    assert wait_for(lambda: len(t.writes) > n + 3)
+
+
+def test_late_first_reply_still_identifies_the_heater(ctrl, monkeypatch):
+    monkeypatch.setattr("heater_app.controller.DETECT_WAIT_S", 0.3)
+    t = Heater()
+    t.silent = True
+    c = ctrl(t)
+    c.connect(ADDR, "Heater")
+    assert up(c, "detecting")
+    time.sleep(0.55)           # by now another family is being tried
+    c._loop.call_soon_threadsafe(t.on_frame, t.sample)
+    t.silent = False
+    assert wait_for(lambda: c.snapshot(0)["family"] == "AA55", 4)
+
+
+def test_automatic_connect_keeps_trying(ctrl):
+    t = Heater(fail_connect=OSError("not found"))
+    c = ctrl(t)
+    c.connect(ADDR, "Heater", retry=True)
+    assert wait_for(lambda: t.connects >= 3)
+    t.fail_connect = None
+    assert up(c)
+
+
+def test_automatic_connect_can_be_cancelled(ctrl):
+    t = Heater(fail_connect=OSError("not found"))
+    c = ctrl(t)
+    c.connect(ADDR, "Heater", retry=True)
+    assert wait_for(lambda: t.connects >= 2)
+    c.disconnect()
+    n = t.connects
+    time.sleep(0.4)
+    assert t.connects == n and c.snapshot(0)["link"] == "idle"
+
+
+def test_flapping_link_backs_off(ctrl):
+    class Flapping(Heater):
+        async def connect(self, *a):
+            r = await super().connect(*a)
+            asyncio.get_running_loop().call_later(0.05, self.on_disconnect)
+            return r
+    t = Heater()
+    c = ctrl(t, reconnect_min_s=0.2)
+    connected(c)
+    t.__class__ = Flapping
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    time.sleep(3)
+    assert t.connects <= 6
+
+
+# -- the screen always hears about it -----------------------------------------------
+@pytest.mark.parametrize("log", [True, False])
+def test_link_changes_reach_a_polling_screen(ctrl, log):
+    t = Heater()
+    c = ctrl(t, diagnostics_log=log)
+    seen = {}
+
+    def poll():
+        s = c.snapshot(seen.get("seq", 0))
+        if not s.get("unchanged"):
+            seen.update(s)
+        return seen
+
+    c.connect(ADDR, "Heater")
+    assert wait_for(lambda: poll()["link"] == "connected" and poll()["fresh"])
+    drop(c, t)
+    assert wait_for(lambda: poll()["link"] == "reconnecting" and not poll()["fresh"], 1)
+    c.disconnect()
+    assert wait_for(lambda: poll()["link"] == "idle", 1)
+
+
+def test_cleared_error_reaches_a_polling_screen(ctrl):
+    c = ctrl(Heater())
+    c._set_error("boom")
+    seq = c.snapshot(0)["seq"]
+    c.clear_error()
+    s = c.snapshot(seq)
+    assert not s.get("unchanged") and s["error"] is None
+
+
+def test_shutdown_leaves_no_pending_tasks(ctrl, recwarn):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    c.turbo(30)
+    c.shutdown()
+    assert not [x for x in asyncio.all_tasks(c._loop) if not x.done()]

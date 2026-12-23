@@ -37,6 +37,7 @@ class ABBAProtocol(Protocol):
         super().__init__()
         self._toggle_expect: Optional[bool] = None
         self._toggle_at = 0.0
+        self._toggle_sent = False
 
     def status_request(self) -> bytes:
         return build(0xCC, 0)
@@ -52,7 +53,16 @@ class ABBAProtocol(Protocol):
                 and time.monotonic() - self._toggle_at < self.TOGGLE_CONFIRM_S):
             raise ValueError("Still waiting for the heater to confirm the last start/stop.")
         self._toggle_expect, self._toggle_at = on, time.monotonic()
+        self._toggle_sent = False
         return [build(0xBB, POWER)]
+
+    def note_sending(self, frame: bytes) -> None:
+        if bytes(frame) == build(0xBB, POWER):
+            self._toggle_sent, self._toggle_at = True, time.monotonic()
+
+    def commands_cancelled(self) -> None:
+        if not self._toggle_sent:      # it never left: nothing to wait for
+            self._toggle_expect = None
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_KEYS:

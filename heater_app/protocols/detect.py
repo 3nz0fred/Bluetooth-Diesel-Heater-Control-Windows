@@ -87,7 +87,8 @@ def families_for_gatt(
 def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
     if not frame:
         return None
-    if AAProtocol().parse(frame):
+    aa = AAProtocol()
+    if aa.parse(frame) or (len(frame) == 48 and aa.starts_frame(frame)):  # even a blank reply names the family
         return "AA"
     if len(frame) == 10 and frame[:2] == b"\xAA\x77":
         return "CBFF-locked"

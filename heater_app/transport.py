@@ -5,6 +5,7 @@ import asyncio
 from typing import Callable, Dict, List, Optional, Set
 
 from bleak import BleakClient, BleakScanner
+from bleak.exc import BleakDeviceNotFoundError
 
 from .protocols.base import uuid16
 
@@ -12,6 +13,9 @@ NAME_HINTS = ("byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus"
               "heatgenie", "nk", "nordkapp", "sunster", "diesel", "hcalory", "vevor", "mudiro",
               "warm drive", "booyood", "s-a2", "tb10")
 SERVICE_HINTS = {uuid16(0xFFE0), uuid16(0xFFF0), uuid16(0x181A), uuid16(0xBD39)}
+
+FIND_TIMEOUT_S = 20.0
+CONNECT_TIMEOUT_S = 20.0
 
 
 class BleTransport:
@@ -23,6 +27,8 @@ class BleTransport:
         self.service_chars: Dict[str, Set[str]] = {}
         self._on_frame: Optional[Callable[[bytes], None]] = None
         self.mac: Optional[str] = None
+        self._device = None            # found by the last scan; saves a scan when reconnecting
+        self._closing: Optional[asyncio.Task] = None
 
     async def scan(self, timeout: float = 6.0) -> List[dict]:
         found = await BleakScanner.discover(timeout=timeout, return_adv=True)
@@ -39,15 +45,22 @@ class BleTransport:
     async def connect(self, address: str, on_frame, on_disconnect) -> Dict[str, Set[str]]:
         loop = asyncio.get_running_loop()
         self._on_frame = on_frame
-        if self._client is not None:
-            try:
-                await self._client.disconnect()
-            except Exception:
-                pass
-        self._client = BleakClient(
-            address, timeout=20.0,
-            disconnected_callback=lambda _c: loop.call_soon_threadsafe(on_disconnect))
-        await self._client.connect()
+        await self.disconnect()
+        device, self._device = self._device, None      # used once: a failure means scanning again
+        if device is None or device.address != address:
+            device = await BleakScanner.find_device_by_address(address, timeout=FIND_TIMEOUT_S)
+            if device is None:
+                raise BleakDeviceNotFoundError(address, f"Device with address {address} was not found.")
+
+        def dropped(client) -> None:
+            def tell() -> None:
+                if client is self._client:             # not a late callback from an older link
+                    on_disconnect()
+            loop.call_soon_threadsafe(tell)
+
+        client = self._client = BleakClient(device, timeout=CONNECT_TIMEOUT_S, disconnected_callback=dropped)
+        await client.connect()
+        self._device = device
         self.mac = address
         self._props, self._objs, self.services, self.service_chars = {}, {}, set(), {}
         for service in self._client.services:
@@ -71,9 +84,19 @@ class BleTransport:
         await self._client.write_gatt_char(self._objs[uuid], bytes(data), response=response)
 
     async def disconnect(self) -> None:
+        """Close the link completely. bleak closes the Windows session in several steps, and an
+        unfinished close keeps the heater's only connection, so a cancelled caller can't cut it short."""
         client, self._client = self._client, None
         if client is not None:
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
+            previous = self._closing
+
+            async def close() -> None:
+                if previous is not None and not previous.done():
+                    await asyncio.wait({previous})
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+            self._closing = asyncio.get_running_loop().create_task(close())
+        if self._closing is not None:
+            await asyncio.shield(self._closing)

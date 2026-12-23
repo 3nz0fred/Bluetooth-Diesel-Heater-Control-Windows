@@ -138,6 +138,9 @@ class AAProtocol(Protocol):
             return 48
         return None
 
+    def starts_frame(self, chunk: bytes) -> bool:
+        return self.frame_length(chunk) is not None
+
     def parse(self, frame: bytes) -> bool:
         try:
             if len(frame) == 48 and frame[0] ^ KEY[0] == 0xAA and frame[1] ^ KEY[1] in (0x55, 0x66):
@@ -185,6 +188,10 @@ class AAProtocol(Protocol):
         return True
 
     def _parse_encrypted(self, f: bytes) -> bool:
+        # A set temperature, level and supply voltage of zero can't all be true: a blank
+        # frame would otherwise read as "switched off" and end a running programme.
+        if not (f[9] or f[10] or f[11] or f[12]):
+            return False
         aa66 = f[1] == 0x66
         self.encrypted = True
         self.family = "AA66-enc" if aa66 else "AA55-enc"

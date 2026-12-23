@@ -5,6 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [2.6.5] - 2026-12-23
+
+### Fixed
+- **Bluetooth reconnecting:** automatic connects keep trying until the heater answers; a link that drops while the heater is being identified is retried instead of showing as connected but dead; the old connection is always fully closed before a new one is opened; and a link that keeps dropping is retried less and less often, up to every 15 seconds.
+- **Finding the heater:** a slow or late first reply no longer ends in "didn't answer in any supported protocol".
+- **Emergency stop:** can be pressed while the app is still connecting (it is sent first, once the heater answers), is repeated even when the heater stops replying, and is saved if the app closes before the heater confirms it.
+- **Leaving the heater:** closing or disconnecting waits briefly for the heater to confirm a stop. If it doesn't, the app says the heater may still be running and sends the stop on the next connect.
+- **Frozen screen:** a lost link, a cleared error or a finished scan now always shows straight away.
+- **Wrong PIN:** no longer treated as a dead link, so the app stops reconnecting over and over.
+- **HeaterCC:** an emergency stop pressed while a normal stop was still being sent now sends the stop at once instead of waiting six seconds, and never sends the on/off toggle twice.
+- **Sunster V2.1:** changing the level straight after a start no longer cancels the start.
+- **Encrypted AA55/AA66:** a blank reply is no longer read as "switched off" (which ended running programmes), and a reply with a lost packet no longer spoils the next one.
+- **HeatGenie / Boygu:** the quick reply to a button press is now used instead of being thrown away.
+- **Hcalory:** temperatures below zero show as below zero.
+- **Stop straight after start:** the stop is repeated until the heater has really stayed off.
+- **Dial:** the level ring, pending arc and neon ring now hide when they should.
+
 ## [2.6.4] - 2026-12-19
 
 ### Changed

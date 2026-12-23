@@ -138,6 +138,16 @@ class Protocol(ABC):
     def cmd_prime(self, start: bool) -> List[bytes]:
         raise ValueError(f"Fuel pump priming is not supported by {self.family}")
 
+    def note_sending(self, frame: bytes) -> None:
+        """This command frame is about to be written."""
+
+    def commands_cancelled(self) -> None:
+        """Queued command frames were dropped before they were written."""
+
+    def starts_frame(self, chunk: bytes) -> bool:
+        """This chunk is certainly the start of a new frame, whatever was being assembled."""
+        return False
+
     min_head_length: int = 6
 
     def is_partial_head(self, head: bytes) -> bool:

@@ -177,10 +177,16 @@ class HeatGenieProtocol(Protocol):
         if len(frame) not in (50, 52) or frame[0] != FRAME_PREFIX or frame[1] != 9:
             return False
         base_len = 8 + 4 * (frame[1] + 1) + 2
-        if base_len != 50 or frame[7] != STATUS_TYPE or heatgenie_crc16(frame) != 0:
+        if base_len != 50 or frame[7] != STATUS_TYPE or not self._intact(frame):
             return False
         self._decode(frame)
         return True
+
+    @staticmethod
+    def _intact(frame: bytes) -> bool:
+        """The reply to a button press carries a blank byte in its header, which fails the outer
+        check; the registers have a check of their own, and they are all that is read."""
+        return heatgenie_crc16(frame) == 0 or heatgenie_crc16(frame[8:50]) == 0
 
     def _decode(self, f: bytes) -> None:
         reg = 8

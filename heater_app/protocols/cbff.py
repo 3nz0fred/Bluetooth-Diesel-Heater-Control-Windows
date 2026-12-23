@@ -86,6 +86,7 @@ class CBFFProtocol(Protocol):
         self._locked = 0
         self._last_handshake = float("-inf")
         self._assume_off_until = 0.0
+        self._assume_on_until = 0.0
 
     # -- framing ------------------------------------------------------------
     def _out(self, frame: bytes) -> bytes:
@@ -113,14 +114,20 @@ class CBFFProtocol(Protocol):
         return self.state.mode if self.state.mode in MODE_CODES else "level"
 
     STOP_GRACE_S = 10.0
+    START_GRACE_S = 10.0
 
     def _on(self) -> bool:
         """Power state to put in a setpoint frame. Every frame carries it, so right after a
-        stop (before the heater has reported it) it must say 'off', or it restarts the heater."""
-        return bool(self.state.power_on) and time.monotonic() >= self._assume_off_until
+        stop (before the heater has reported it) it must say 'off', or it restarts the heater;
+        right after a start it must say 'on', or it cancels the start."""
+        now = time.monotonic()
+        if now < self._assume_on_until:
+            return True
+        return bool(self.state.power_on) and now >= self._assume_off_until
 
     def cmd_power(self, on: bool) -> List[bytes]:
         self._assume_off_until = 0.0 if on else time.monotonic() + self.STOP_GRACE_S
+        self._assume_on_until = time.monotonic() + self.START_GRACE_S if on else 0.0
         mode = self._current_mode()
         return self._run(on, mode, self._param_for(mode))
 

@@ -29,6 +29,7 @@ EMERGENCY_WATCH_S = 8.0       # keep watching for a start that was already on it
 EMERGENCY_SHOW_S = {"confirmed": 30.0, "failed": 300.0}
 FINISH_RETRY_S = 5.0
 FINISH_MAX_ATTEMPTS = 5
+START_SETTLE_S = 8.0          # after a start, "off" may only mean "not lit yet"
 START_TIMEOUT_S = 180.0       # a programme whose start never took effect is dropped
 
 
@@ -76,6 +77,7 @@ class ProgramEngine:
         self._was_running = False
         self._burned_this_cycle = False
         self._cool_from: Optional[float] = None
+        self._start_at: Optional[float] = None   # a start was sent and not seen to take effect
 
     # -- requests -------------------------------------------------------------
     def _minutes(self) -> float:
@@ -104,6 +106,8 @@ class ProgramEngine:
         if s.phase == "running" and p.duration_s is not None:
             p.ends_at = now + p.duration_s
         self.active, self._finishing = p, None
+        if not heating:
+            self.note_start(now)
         return [("level", MAX_LEVEL)] + ([] if heating else [("power", True)])
 
     def start_turbo(self, s: HeaterState, now: float, minutes: Optional[float]) -> List[Action]:
@@ -113,6 +117,10 @@ class ProgramEngine:
                        reason: str = "manual") -> List[Action]:
         return self._start("burn_off", s, now, self._minutes() if minutes is None else minutes,
                            "restore", reason)
+
+    def note_start(self, now: float) -> None:
+        """A start is on its way: until it shows, an "off" reading doesn't prove a later stop worked."""
+        self._start_at = now
 
     def request_stop(self, s: HeaterState, now: float, skip_burn_off: bool = False) -> List[Action]:
         prev = self.active
@@ -146,10 +154,38 @@ class ProgramEngine:
         """App closing / PC sleeping: never leave the heater parked at full power."""
         p, self.active = self.active, None
         if p is None:
-            return []
+            return self._repeat_owed(now)
         if not is_heating(s):
             p.then = "stop"  # a start still on its way (e.g. turbo from off): cancel it
         return self._finish(p, now)  # restores are re-sent after wake if they don't land
+
+    def _repeat_owed(self, now: float) -> List[Action]:
+        """An ending already sent but not yet confirmed: send it once more before leaving."""
+        if self.emergency_active():
+            if now - self._emergency["last"] < EMERGENCY_RETRY_S:
+                return []              # it has only just gone out
+            self._emergency["last"] = now
+            return [("power", False)]
+        f = self._finishing
+        if not f or f["state"] != "running" or now - f["last"] < EMERGENCY_RETRY_S:
+            return []
+        f["last"] = now
+        return [("power", False)] if f["kind"] == "stop" else [f["action"]]
+
+    def stop_owed(self) -> bool:
+        """A stop was asked for (or is due) and the heater hasn't confirmed it."""
+        f = self._finishing
+        return (self.emergency_active()
+                or bool(f and f["kind"] == "stop" and f["state"] == "running")
+                or bool(self.active and self.active.then == "stop"))
+
+    def retry_owed(self, now: float) -> None:
+        """Resumed in a new session: an unconfirmed ending gets its full number of tries again."""
+        if self.emergency_active():
+            self._emergency.update(attempts=1, last=now - EMERGENCY_RETRY_S, at=now)
+        f = self._finishing
+        if f and f["state"] == "running":
+            f.update(attempts=1, last=now - FINISH_RETRY_S)
 
     def _pending_restore(self) -> Optional[Action]:
         f = self._finishing
@@ -169,12 +205,17 @@ class ProgramEngine:
         self._finishing = self._new_finish("restore", p.restore, now) if p.restore else None
         return restore
 
+    def _start_pending(self, s: HeaterState, now: float) -> bool:
+        if self._start_at is not None and (is_heating(s) or now - self._start_at >= START_SETTLE_S):
+            self._start_at = None
+        return self._start_at is not None
+
     def _finish_tick(self, s: HeaterState, now: float) -> List[Action]:
         f = self._finishing
         if not f or f["state"] == "failed":
             return []
         if f["kind"] == "stop":
-            done = not is_heating(s)
+            done = not is_heating(s) and not self._start_pending(s, now)
         elif not is_heating(s):
             done = True  # stopped elsewhere: a restore now could restart some heaters
         else:
@@ -218,6 +259,7 @@ class ProgramEngine:
                 return [("power", False)]
             return []
 
+        self._start_pending(s, now)
         actions = self._finish_tick(s, now)
         self._cool_from = (self._cool_from if self._cool_from is not None else s.case_temp) \
             if s.phase == "cooldown" else None
@@ -264,6 +306,8 @@ class ProgramEngine:
         if self._emergency is not None:
             self._emergency["last"] += delta
             self._emergency["at"] += delta
+        if self._start_at is not None:
+            self._start_at += delta
         if self._finishing is not None:
             self._finishing["last"] += delta
 

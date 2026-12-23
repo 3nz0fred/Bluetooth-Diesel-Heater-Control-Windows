@@ -144,5 +144,11 @@ class HcaloryProtocol(Protocol):
                 s.mode = "ventilation"
 
         s.voltage = round(((f[24] << 8) | f[25]) / 10.0, 1)
-        s.case_temp = round(struct.unpack_from(">h", f, 27)[0] / 10.0, 1)
-        s.cabin_temp = round(struct.unpack_from(">h", f, 30)[0] / 10.0, 1)
+        s.case_temp = self._signed(f, 26)
+        s.cabin_temp = self._signed(f, 29)
+
+    @staticmethod
+    def _signed(f: bytes, at: int) -> float:
+        """A sign byte (1 = below zero), then the size in tenths of a degree."""
+        v = struct.unpack_from(">h", f, at + 1)[0] / 10.0
+        return round(-abs(v) if f[at] == 1 else v, 1)

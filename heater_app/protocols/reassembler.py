@@ -19,6 +19,7 @@ class Reassembler:
         min_head: int = MIN_HEAD,
         is_partial_head: Optional[Callable[[bytes], bool]] = None,
         is_complete_on_stale: Optional[Callable[[bytes], bool]] = None,
+        starts_frame: Optional[Callable[[bytes], bool]] = None,
     ) -> None:
         self._length_of = length_of
         self._mono = mono
@@ -26,6 +27,7 @@ class Reassembler:
         self._min_head = min_head
         self._is_partial_head = is_partial_head or (lambda _b: False)
         self._is_complete_on_stale = is_complete_on_stale or (lambda _b: False)
+        self._starts_frame = starts_frame or (lambda _b: False)
         self._buf = bytearray()
         self._started_at = 0.0
 
@@ -37,6 +39,8 @@ class Reassembler:
             if self._is_complete_on_stale(raw):
                 out.append(raw)
             self._buf.clear()
+        if self._buf and self._starts_frame(chunk):
+            self._buf.clear()          # the rest of the old frame was lost
         fresh = not self._buf
         if fresh:
             self._started_at = now

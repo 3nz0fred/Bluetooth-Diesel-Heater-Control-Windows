@@ -122,7 +122,7 @@ def main() -> None:
     if args.demo:
         controller.start_demo()
     elif not controller.resume_saved() and cfg.get("auto_connect") and cfg.get("last_device"):
-        controller.connect(cfg["last_device"], cfg.get("last_device_name") or None)
+        controller.connect(cfg["last_device"], cfg.get("last_device_name") or None, retry=True)
 
     # Lid closed / Sleep: finish programmes first so the heater isn't left at full power
     power.on_suspend(controller.prepare_for_sleep)

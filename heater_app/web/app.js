@@ -357,13 +357,13 @@ function renderDial(s) {
   ember.style.opacity = (glow * themeK).toFixed(2);
   ember.classList.toggle('is-live', !!s && (s.phase === 'running' || s.phase === 'cleaning'));
   const hud = $('hudRing');
-  if (hud) hud.hidden = !isNeonTheme(curTheme);
+  if (hud) hud.toggleAttribute('hidden', !isNeonTheme(curTheme));  // SVG has no .hidden property
 
   // level inner ring in level mode
   const lvlRing = $('levelRing');
   if (lvlRing) {
     const showLvl = !!s && s.mode === 'level' && s.set_level != null;
-    lvlRing.hidden = !showLvl;
+    lvlRing.toggleAttribute('hidden', !showLvl);
     if (showLvl) {
       const [, lhi] = (caps() && caps().level_range) || [1, 10];
       const frac = Math.max(0, Math.min(1, s.set_level / Math.max(1, lhi)));
@@ -379,7 +379,7 @@ function renderDial(s) {
   const pendArc = $('pendingArc');
   if (pendArc) {
     const showPend = !!S.pending.temp && thermo && target != null;
-    pendArc.hidden = !showPend;
+    pendArc.toggleAttribute('hidden', !showPend);
     if (showPend) {
       const aEnd = angleFor(target);
       const [x1, y1] = polar(DIAL.a0, 177);
@@ -857,7 +857,7 @@ $('estopBtn').addEventListener('click', async () => {
   const res = await runAction('emergency_stop', [], 'send the emergency stop');
   if (res && res.ok) {
     toast(res.queued
-      ? 'Emergency stop armed. It will be sent the moment the heater reconnects.'
+      ? 'Emergency stop armed. It will be sent the moment the heater connects.'
       : 'Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.', 'error');
   }
 });
@@ -1553,7 +1553,7 @@ function renderQuick(s) {
 }
 function renderEmergency() {
   const link = S.snap ? S.snap.link : 'idle';
-  $('estopBtn').hidden = !(st() && ['connected', 'reconnecting'].includes(link));
+  $('estopBtn').hidden = !['connecting', 'detecting', 'connected', 'reconnecting'].includes(link);
 }
 
 /* ---------------- charts ---------------- */
