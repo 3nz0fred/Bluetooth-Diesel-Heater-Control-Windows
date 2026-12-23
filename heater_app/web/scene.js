@@ -13,15 +13,18 @@ float box(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,ma
 vec2 u(vec2 a,float d,float m){return d<a.x?vec2(d,m):a;}
 // Materials: 1 aluminium, 2 dark motor, 3 burner steel, 4 exchanger, 5 glow plug tip, 6 fuel line, 7 brass
 vec2 map(vec3 p){vec2 r=vec2(9,0);
- if(p.x<-1.25&&p.y>-1.02){float a=atan(p.z,p.y)+uFan,k=.5712;vec3 q=p;float g=mod(a+k*.5,k)-k*.5,l=length(p.yz);g+=(l-.4)*.55;q=vec3(p.x+2.16,l,sin(g)*l);
-  r=u(r,box(q-vec3(0,.43,0),vec3(.15,.2,.008))-.008,1.);r=u(r,cyl(p,-2.34,-1.94,.18)-.03,7.);r=u(r,cyl(p,-1.98,-1.94,.66)-.01,1.);r=u(r,cyl(p,-1.86,-1.36,.31)-.03,2.);}
+ // Fan: one motor with an impeller on each side, mirrored about the middle of the motor. s runs from backplate to inlet
+ if(p.x<-1.&&p.y>-1.02){float l=length(p.yz),s=abs(p.x+1.8)-.24,y=clamp(s/.32,0.,1.),k=.5712,g=atan(p.z,p.y)+uFan+(l-.3)*1.7-y*y*.75;g=mod(g+k*.5,k)-k*.5;
+  r=u(r,max(max(abs(sin(g)*l)-.012,l-mix(.66,.46,y*y)),max(s-.32,-s))*.6,1.);r=u(r,(max(l-mix(.3,.1,sqrt(y)),max(s-.35,-s))-.01)*.8,7.);
+  r=u(r,max(l-.66,abs(s)-.016)-.008,1.);r=u(r,cyl(p,-1.98,-1.62,.31)-.03,2.);}
  float cut=max(-p.z+.02,-p.y-.24);
  float tube=max(abs(length(p.yz)-.52)-.025,abs(p.x+.17)-.93);
  r=u(r,max(tube,-max(cut,-1.))+0.,3.);
  r=u(r,cyl(p,-1.16,-1.1,.52),3.);
- if(p.x>.55){float c=max(abs(length(p.yz)-.44)-.05,abs(p.x-1.6)-.82);float x=clamp(floor((p.x-.86)/.155+.5),0.,9.)*.155+.86;float f=max(length(p.yz)-.76,abs(p.x-x)-.02)-.012;r=u(r,min(c,f),4.);r=u(r,cyl(p,.76,.8,.52),3.);}
+ // Exchanger: fins run lengthways, along the airflow
+ if(p.x>.55){float l=length(p.yz),k=.2856,g=mod(atan(p.z,p.y)+k*.5,k)-k*.5,c=max(abs(l-.44)-.05,abs(p.x-1.6)-.82),f=max(max(abs(sin(g)*l)-.016,max(l-.76,.42-l)),abs(p.x-1.62)-.76)-.008;r=u(r,min(c,f),4.);r=u(r,cyl(p,.76,.8,.52),3.);}
  r=u(r,cap(p,vec3(-.98,1.02,.1),vec3(-.93,.72,.08),.085),7.);r=u(r,cap(p,vec3(-.93,.72,.08),vec3(-.8,.2,.04),.042),5.);
- r=u(r,cap(p,vec3(2.2,-1.22,.3),vec3(-1.3,-1.22,.3),.045),6.);r=u(r,cap(p,vec3(-1.3,-1.22,.3),vec3(-1.3,-.1,.02),.045),6.);r=u(r,cap(p,vec3(-1.3,-.1,.02),vec3(-1.05,-.1,.02),.045),6.);
+ r=u(r,cap(p,vec3(2.2,-1.22,.3),vec3(-.98,-1.22,.3),.045),6.);r=u(r,cap(p,vec3(-.98,-1.22,.3),vec3(-.98,-.5,.1),.045),6.);r=u(r,cap(p,vec3(-.98,-.5,.1),vec3(-.98,-.1,.02),.035),6.);
  r=u(r,box(p-vec3(.55,-1.22,.3),vec3(.26,.1,.1))-.035,7.);return r;}
 vec3 nor(vec3 p){vec2 e=vec2(1,-1)*.0016;return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x);}
 vec3 env(vec3 d){float a=smoothstep(.12,.0,abs(d.y-.62+d.x*.15))*smoothstep(.95,.5,abs(d.x));float b=smoothstep(.1,.0,abs(d.x+.78))*smoothstep(.8,.1,abs(d.y));
@@ -66,7 +69,7 @@ void main(){vec2 v=(gl_FragCoord.xy-.5*R)/R.y*2.-off;vec3 rd=cam*normalize(vec3(
    if(hit==3.){c+=heat(uHeat*.9)*.35*smoothstep(-1.1,.6,p.x)*(1.-cr);c+=vec3(2.6,.62,.1)*em*(.55+.45*n(p*13.+vec3(0,T*2.5,T)));}
    if(hit==4.)c+=heat(uHeat*(1.12-(p.x-.8)*.3))*(.35+.5*smoothstep(.76,.42,length(p.yz)));
    if(hit==5.)c+=vec3(1.6,.6,.2)*uGlow*smoothstep(.72,.2,p.y)*2.4;
-   if(hit==6.){float s=p.y>-1.15?1.3+(p.y+1.22):-p.x;float d=smoothstep(.62,.95,sin(s*9.-uFuel*6.2832));c+=vec3(1.,.55,.12)*(.12+d*1.25);}
+   if(hit==6.){float s=p.y>-1.15?.98+(p.y+1.22):-p.x;float d=smoothstep(.62,.95,sin(s*9.-uFuel*6.2832));c+=vec3(1.,.55,.12)*(.12+d*1.25);}
    col=c;}
   float fa=max(tn,0.),fb=min(t,tf);
   // Clip the flame march to the burner cylinder
@@ -113,7 +116,7 @@ void main(){vec2 p=gl_FragCoord.xy;vec3 c=tap(p,0.);
   const WIDE = [[[0.62, -0.12, 0], 4.25, 1.75, 0, 0], [[3.05, -0.72, 1.5], 2.1, 0.98, 0.5, 0.04], [[-0.2, -0.02, 0], 1.9, 0.72, 0.42, 0.24], [[0.62, -0.12, 0], 6, 2.6, 0.5, 0.12]];
   const NARROW = [[[0, 0, 0], 2.75, 1.75, -0.42, 0], [[3.2, -0.72, 1.5], 1.2, 0.98, 0.5, 0.04], [[-0.2, -0.02, 0], 1.18, 0.8, 0.42, 0.26], [[0, 0, 0], 4, 2.6, 0.2, 0.12]];
   // Where each label points on the heater
-  const PARTS = { fan: [-2.16, 0.72, 0], plug: [-0.98, 1.02, 0.1], burner: [-0.1, 0.5, 0], exchanger: [1.7, 0.76, 0], pump: [0.55, -1.28, 0.4] };
+  const PARTS = { fan: [-2.04, 0.68, 0], plug: [-0.98, 1.02, 0.1], burner: [-0.1, 0.5, 0], exchanger: [1.7, 0.76, 0], pump: [0.55, -1.28, 0.4] };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const cur = { fan: 0, flame: 0, glow: 0, heat: 0, pump: 0, tank: 1, soot: 0, burn: 0 };
   const want = Object.assign({}, cur);

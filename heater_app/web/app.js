@@ -2391,16 +2391,16 @@ function renderStill(s, u, p) {
   if ($('still').dataset.sig === sig) return;
   $('still').dataset.sig = sig;
   const fuel = (FUEL_PROFILES[u && u.fuel_type] || FUEL_PROFILES.diesel).mid, line = 'var(--muted)', off = 'var(--track)', heat = p.heat > 0.05 ? heatColor(8 + p.heat * 28) : off;
-  const L = 60 + 190 * p.flame, blades = Array.from({ length: 6 }, (_, i) => `<ellipse cx="96" cy="58" rx="6" ry="15" transform="rotate(${i * 60} 96 76)"/>`).join('');
+  const L = 60 + 190 * p.flame, wheel = `<path d="M84 42V110${[-30, -18, -6, 6, 18, 30].map((y) => `M84 ${76 + y}Q66 ${76 + y} 54 ${68 + y * 0.6}`).join('')}"/>`;
   const label = (x, name, v) => `<text x="${x}" y="172">${name} <tspan class="v">${esc(v)}</tspan></text>`;
   $('still').innerHTML = `<rect x="24" y="16" width="616" height="116" rx="54" fill="color-mix(in srgb, var(--text) 5%, transparent)" stroke="${line}" stroke-width="2"/>
     <path d="M70 26H520" stroke="var(--text)" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
-    <g fill="${p.fan ? 'var(--frost)' : off}">${blades}</g><circle cx="96" cy="76" r="6" fill="${line}"/>
+    <g fill="none" stroke="${p.fan ? 'var(--frost)' : off}" stroke-width="4" stroke-linecap="round">${wheel}<g transform="matrix(-1 0 0 1 208 0)">${wheel}</g></g><rect x="90" y="58" width="28" height="36" rx="5" fill="${line}"/>
     <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/>
     ${soot > 0.02 ? `<path d="M190 ${44 + soot * 5}H436M190 ${108 - soot * 5}H436" stroke="#0d0a09" stroke-width="${(soot * 11).toFixed(1)}"/>` : ''}
     ${p.flame ? `<path d="M196 76C${196 + L * 0.25} 44 ${196 + L * 0.6} 50 ${196 + L} 76C${196 + L * 0.6} 102 ${196 + L * 0.25} 108 196 76Z" fill="var(--h4)"/><path d="M200 76C${200 + L * 0.2} 60 ${200 + L * 0.4} 62 ${200 + L * 0.62} 76C${200 + L * 0.4} 90 ${200 + L * 0.2} 92 200 76Z" fill="var(--h3)"/>` : ''}
     <path d="M212 24V52" stroke="${p.glow > 0.3 ? 'var(--h5)' : line}" stroke-width="7" stroke-linecap="round"/>
-    <g fill="${heat}">${Array.from({ length: 9 }, (_, i) => `<rect x="${464 + i * 17}" y="34" width="8" height="84" rx="3"/>`).join('')}<rect x="456" y="66" width="156" height="20" rx="4"/></g>
+    <g fill="${heat}">${Array.from({ length: 6 }, (_, i) => `<rect x="456" y="${34 + i * 15.2}" width="156" height="8" rx="3"/>`).join('')}<rect x="456" y="34" width="10" height="84" rx="3"/></g>
     <path d="M184 96H172V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
     <clipPath id="stillTank"><rect x="690" y="22" width="186" height="110" rx="20"/></clipPath>
     <rect x="690" y="${132 - 110 * tank}" width="186" height="${110 * tank}" fill="${u && u.low ? 'var(--h5)' : fuel}" clip-path="url(#stillTank)"/>

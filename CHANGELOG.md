@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.0.1] - 2026-12-23
+
+### Changed
+- **Fan:** drawn as the double-sided fan it really is, with one motor, an impeller on each side and curved turbo-style blades.
+- **Heat exchanger:** the fins now run lengthways, in line with the airflow.
+
 ## [3.0.0] - 2026-12-23
 
 ### Added
