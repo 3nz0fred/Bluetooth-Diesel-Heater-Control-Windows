@@ -509,6 +509,7 @@ class HeaterController:
                 self.usage.low_pct = float(self.config.get("low_fuel_pct", 15))
                 ft = self.config.get("fuel_type", "diesel")
                 self.usage.set_fuel_type(ft)
+                self.usage.tracking = bool(self.config.get("track_fuel_soot", True))
                 if p is not None:
                     s = p.state
                     lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
@@ -706,6 +707,7 @@ class HeaterController:
                 self.usage = UsageTracker(None if demo else self._usage_path, address,
                                           low_pct=float(self.config.get("low_fuel_pct", 15)))
                 self.usage.set_fuel_type(self.config.get("fuel_type", "diesel"))
+                self.usage.tracking = bool(self.config.get("track_fuel_soot", True))
         self._user_disconnect = False
         t = self._factory(address)
         self._transport = t

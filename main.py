@@ -140,7 +140,7 @@ def main() -> None:
             (width, height), min_size = window_size()
             window = webview.create_window(
                 APP_NAME, url=str(web_dir() / "index.html"), js_api=api,
-                width=width, height=height, min_size=min_size, background_color="#0b1220")
+                width=width, height=height, min_size=min_size, background_color="#110b07")
             window_ref[0] = window
             api._window = window
             webview.start(http_server=True)

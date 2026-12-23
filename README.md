@@ -10,17 +10,21 @@
 An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
 - **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-2.6.5-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-2.6.5-win64.exe`
+- **Windows Installer:** `BluetoothDieselHeaterControl-3.0.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-3.0.0-win64.exe`
 - **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Bluetooth Diesel Heater Control for Windows v2.6.5 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and animated fuel tank & soot cards" width="820">
+<img src="docs/screenshots/win-dashboard.png" alt="Version 3.0.0 dashboard: a live cutaway of the heater burning at level 7, with readings, dial and controls on glass panels" width="820">
 </p>
 
 <p align="center">
-<img src="docs/screenshots/win-settings.png" alt="Bluetooth Diesel Heater Control for Windows Settings in Glass Dark showing 9 Dark and Light themes and heater configuration" width="49%">
-<img src="docs/screenshots/win-info.png" alt="Bluetooth Diesel Heater Control for Windows Info tab in Glass Dark showing connected heater protocol and integrated GitHub Releases updater" width="49%">
+<img src="docs/screenshots/win-fuel.png" alt="Fuel section: the glass tank with fuel left and hours left at each level" width="49%">
+<img src="docs/screenshots/win-soot.png" alt="Soot section: inside the burner" width="49%">
+<img src="docs/screenshots/win-light.png" alt="The dashboard in the light Ocean look" width="49%">
+<img src="docs/screenshots/win-calm.png" alt="Calm mode in the black Forest look: the classic dial with a still drawing of the heater" width="49%">
+<img src="docs/screenshots/win-settings.png" alt="Settings with the look picker" width="49%">
+<img src="docs/screenshots/win-info.png" alt="Info tab" width="49%">
 </p>
 
 ## Using it
@@ -33,9 +37,9 @@ An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW C
 
 | Area | What you get |
 |---|---|
-| Dashboard | Room-temperature dial (drag the notch to set the target, live procedural Flame/GlowPlug/SpinningFan & sparks), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), top 3 primary readings + collapsible **More readings** drop-down panel, animated speed-reactive **Fuel Tank** & **Soot buildup** cards, fault banner with plain-language fault text |
+| Dashboard | A live cutaway of the heater driven by its own readings, room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), readings, fault banner with plain-language fault text. Scroll down for the **fuel tank**, the **soot** in the burner and more readings. Drag to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
-| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: 9 themes (Glass Dark default), Neon presets/pickers, Calm visuals, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
+| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
 | Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
 | Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install), MIT licence, and third-party notices |
 
@@ -55,7 +59,14 @@ displays a value the heater hasn't reported.
 
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.
 
-**Themes & Visuals:** Settings (and the bottom-left sidebar theme picker) offers **9 themes** — **System**, Dark editions (**Dark**, **Colourful**, **Neon**, **Glass Dark** [default]), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**) — plus 5 Neon presets, custom glow/accent colour pickers, and a **Calm visuals** toggle to pause animations, prism/orb drifts, and scanlines. Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
+### Looks
+**Settings → Look** (or the button at the bottom of the sidebar) picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: **Ember** (default), Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose.
+
+**Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. PCs without WebGL 2 get it automatically.
+
+**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated.
+
+Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
 
 ## Supported heater protocols
 Compatible heaters use different Bluetooth protocols depending on their controller board.

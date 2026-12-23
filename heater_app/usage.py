@@ -66,6 +66,7 @@ class UsageTracker:
         self.path = Path(path) if path is not None else None
         self.device_key = device_key
         self.low_pct = low_pct
+        self.tracking = True    # False: no fuel or soot estimate; the saved one waits unchanged
         self.total_run_s = 0.0
         self.session_run_s = 0.0
         self.tank_l: Optional[float] = None
@@ -169,25 +170,30 @@ class UsageTracker:
         if state.phase == "running" and dt > 0:
             self.total_run_s += dt
             self.session_run_s += dt
-            burned = self.rate_lph * dt / 3600.0
-            self.fuel_left_l = max(0.0, self.fuel_left_l - burned)
-            self.used_since_refill += burned
-            if state.mode != "ventilation":
-                if burn_off_active:
-                    delta_soot = -180.0 * dt / 3600.0
-                elif level <= 4:
-                    delta_soot = 4.0 * self._profile()["soot_factor"] * dt / 3600.0
-                elif level <= 7:
-                    delta_soot = 1.4 * self._profile()["soot_factor"] * dt / 3600.0
-                else:
-                    delta_soot = -2.5 * dt / 3600.0
-                self.soot_pct = _clamp(self.soot_pct + delta_soot, 0.0, 100.0)
-        elif state.phase == "cleaning" and dt > 0:
+            if self.tracking:
+                self._burn(state, level, dt, burn_off_active)
+        elif state.phase == "cleaning" and dt > 0 and self.tracking:
             self.soot_pct = _clamp(self.soot_pct - 180.0 * dt / 3600.0, 0.0, 100.0)
 
         if self._last_save is None or now - self._last_save >= SAVE_EVERY_S:
             self._last_save = now
             self.save()
+
+    def _burn(self, state: HeaterState, level: int, dt: float, burn_off_active: bool) -> None:
+        burned = self.rate_lph * dt / 3600.0
+        self.fuel_left_l = max(0.0, self.fuel_left_l - burned)
+        self.used_since_refill += burned
+        if state.mode == "ventilation":
+            return
+        if burn_off_active:
+            delta_soot = -180.0 * dt / 3600.0
+        elif level <= 4:
+            delta_soot = 4.0 * self._profile()["soot_factor"] * dt / 3600.0
+        elif level <= 7:
+            delta_soot = 1.4 * self._profile()["soot_factor"] * dt / 3600.0
+        else:
+            delta_soot = -2.5 * dt / 3600.0
+        self.soot_pct = _clamp(self.soot_pct + delta_soot, 0.0, 100.0)
 
     # user actions --------------------------------------------------------
     def _ensure_tank(self) -> None:
@@ -250,8 +256,10 @@ class UsageTracker:
         pct = round(_clamp(fuel / tank * 100.0, 0.0, 100.0), 1) if tank > 0 else 0.0
         rate = round(self.rate_lph, 3) if self.rate_lph is not None else None
         hours = round(fuel / self.rate_lph, 2) if self.rate_lph else None
+        if not self.tracking:
+            fuel, pct, rate, hours = tank, 100.0, None, None
         prof = self._profile()
-        soot = round(self.soot_pct, 1)
+        soot = round(self.soot_pct, 1) if self.tracking else 0.0
         return {
             "session_run_s": float(self.session_run_s),
             "total_run_s": float(self.total_run_s),
@@ -263,10 +271,11 @@ class UsageTracker:
             "lph_min": float(self.lph_min),
             "lph_max": float(self.lph_max),
             "factor": float(self.factor),
-            "low": pct <= self.low_pct,
+            "low": self.tracking and pct <= self.low_pct,
             "fuel_type": self.fuel_type,
             "fuel_weight_kg": round(fuel * prof["density_kg_l"], 2),
             "tank_weight_kg": round(tank * prof["density_kg_l"], 2),
             "soot_pct": soot,
             "soot_due": soot >= SOOT_DUE_PCT,
+            "tracking": self.tracking,
         }

@@ -17,10 +17,27 @@ THEMES = (
     "system", "light", "dark", "colourful", "neon", "glass",
     "colourful_light", "neon_light", "glass_light",
 )
+LOOK = {
+    "look_mode": ("system", "light", "dark", "black"),
+    "look_colour": ("ember", "amber", "sunset", "forest", "ocean", "colourful", "slate", "mono", "high-contrast", "custom"),
+    "look_surface": ("glass", "flat"),
+}
+# What each theme of version 2.6 and earlier becomes: mode, colour, surface
+OLD_THEMES = {
+    "system": ("system", "slate", "flat"), "light": ("light", "slate", "flat"), "dark": ("dark", "slate", "flat"),
+    "colourful": ("dark", "colourful", "flat"), "colourful_light": ("light", "colourful", "flat"),
+    "neon": ("black", "custom", "glass"), "neon_light": ("light", "custom", "glass"),
+    "glass": ("dark", "ember", "glass"), "glass_light": ("light", "ember", "glass"),
+}
 FUEL_TYPES = ("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 
 DEFAULTS = {
-    "theme": "glass",             # system | dark | light | colourful | neon | glass | *_light
+    "theme": "glass",             # legacy (2.6 and earlier): see OLD_THEMES
+    "look_mode": "dark",          # system | light | dark | black
+    "look_colour": "ember",       # a colour theme, or "custom" for look_custom
+    "look_surface": "glass",      # glass | flat
+    "look_custom": "#ff8a3d",
+    "track_fuel_soot": True,      # False: the tank shows full and the burner clean, nothing is estimated
     "pin": 1234,
     "neo_password": 100000000,
     "mac_override": "",
@@ -52,7 +69,7 @@ DEFAULTS = {
 INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
-    "calm_visuals", "diagnostics_log", "update_check",
+    "calm_visuals", "track_fuel_soot", "diagnostics_log", "update_check",
     "notify_alerts", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
 
@@ -72,9 +89,11 @@ def coerce(key: str, value, current):
     """Validate one setting; returns `current` when `value` isn't acceptable."""
     if key == "theme":
         return value if value in THEMES else current
+    if key in LOOK:
+        return value if value in LOOK[key] else current
     if key == "fuel_type":
         return value if value in FUEL_TYPES else current
-    if key in ("neon_glow", "neon_accent"):
+    if key in ("neon_glow", "neon_accent", "look_custom"):
         return value.lower() if isinstance(value, str) and HEX_RE.match(value) else current
     if key in ("pin", "neo_password"):
         try:
@@ -135,6 +154,10 @@ def load(path: Optional[Path] = None) -> dict:
             for k, v in data.items():
                 if k in DEFAULTS:
                     cfg[k] = coerce(k, v, DEFAULTS[k])
+            if "theme" in data and "look_mode" not in data:
+                cfg["look_mode"], cfg["look_colour"], cfg["look_surface"] = OLD_THEMES[cfg["theme"]]
+                if cfg["look_colour"] == "custom":
+                    cfg["look_custom"] = cfg["neon_accent"]
     except (OSError, ValueError):
         pass
     return cfg

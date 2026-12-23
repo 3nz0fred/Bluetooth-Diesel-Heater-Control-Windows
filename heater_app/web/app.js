@@ -20,7 +20,7 @@ const S = {
   lastError: null, colors: null, ramp: null, dialSig: '', settingsSig: '', logRendered: 0,
   targetDraft: null, targetTimer: null, drag: null,
   prevAlert: { fault: null, lowV: false, is24v: false, coHigh: false, lowFuel: false, prog: null, link: 'idle' },
-  fxRunning: false, sparks: [],
+  fxRunning: false, sparks: [], scene: false, panelShown: false,
 };
 
 /* ---------------- bridge: pywebview in the app, HTTP in --dev ---------------- */
@@ -89,7 +89,9 @@ function readColors() {
     track: g('--track'), amber: g('--amber'), ember: g('--ember'), steel: g('--steel'), frost: g('--frost'),
     surface: g('--surface'),
   };
-  S.ramp = [[8, g('--frost')], [16, g('--steel')], [23, g('--amber')], [30, g('--ember')], [36, g('--hot')]]
+  // Charts and the dial draw measured heat with this ramp, whatever the theme
+  S.colors.amber = g('--h3'); S.colors.ember = g('--h4');
+  S.ramp = [[8, g('--h1')], [16, g('--h2')], [23, g('--h3')], [30, g('--h4')], [36, g('--h5')]]
     .map(([t, c]) => [t, hexToRgb(c)]);
 }
 function heatColor(c, alpha = 1) {
@@ -109,76 +111,93 @@ const levelTemp = (i) => 8 + (i - 1) * (28 / 9);
 
 /* ---------------- theme ---------------- */
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-const isLightTheme = (t) => t === 'light' || (typeof t === 'string' && t.endsWith('_light'));
-const isNeonTheme = (t) => t === 'neon' || t === 'neon_light';
-const isColourfulTheme = (t) => t === 'colourful' || t === 'colourful_light';
-const THEME_LABELS = {
-  dark: 'Dark', light: 'Light',
-  colourful: 'Colourful Dark', colourful_light: 'Colourful Light',
-  neon: 'Neon Dark', neon_light: 'Neon Light',
-  glass: 'Glass Dark', glass_light: 'Glass Light',
+const isLightTheme = (t) => t === 'light';
+const curThemeName = () => document.documentElement.dataset.theme || 'dark';
+const lookKey = () => document.documentElement.dataset.look || '';
+const LOOK_MODES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']];
+const lookChoice = () => {
+  const c = S.cfg || {};
+  return { mode: c.look_mode || 'dark', colour: c.look_colour || 'ember', surface: c.look_surface || 'glass', custom: c.look_custom || '#ff8a3d' };
 };
-function darkenHex(hex, factor = 0.45) {
-  const [r, g, b] = hexToRgb(hex);
-  const mix = (v) => Math.max(0, Math.min(255, Math.round(v * (1 - factor) + 15 * factor)));
-  return '#' + [mix(r), mix(g), mix(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-function effectiveTheme() {
-  const raw = (S.cfg && S.cfg.theme) || 'glass';
-  if (raw === 'system') {
-    if (S.cfg && S.cfg.style === 'colourful') return 'colourful';
-    return darkQuery.matches ? 'dark' : 'light';
-  }
-  return raw;
+const isCalm = () => !!(S.cfg && S.cfg.calm_visuals);
+function resolvedLook(over = {}) {
+  const l = Object.assign(lookChoice(), over);
+  if (l.mode === 'system') l.mode = darkQuery.matches ? 'dark' : 'light';
+  return l;
 }
 function setThemeMenuOpen(open) {
-  const menu = $('themeMenu');
-  const btn = $('themeToggle');
-  if (!menu || !btn) return;
-  menu.hidden = !open;
-  btn.setAttribute('aria-expanded', String(open));
+  $('themeMenu').hidden = !open;
+  $('themeToggle').setAttribute('aria-expanded', String(open));
 }
-function applyTheme() {
-  const choice = (S.cfg && S.cfg.theme) || 'glass';
-  const resolved = effectiveTheme();
-  const root = document.documentElement;
-  const glow = (S.cfg && S.cfg.neon_glow) || '#ff2bd6';
-  const accent = (S.cfg && S.cfg.neon_accent) || '#00f0ff';
-  root.dataset.theme = resolved;
-  root.dataset.style = isColourfulTheme(resolved) ? 'colourful' : 'simple';
-  root.dataset.calm = (S.cfg && S.cfg.calm_visuals) ? 'true' : 'false';
-  root.style.setProperty('--neon-glow', glow);
-  root.style.setProperty('--neon-accent', accent);
-  root.style.setProperty('--neon-glow-ink', isLightTheme(resolved) ? darkenHex(glow, 0.52) : glow);
-  root.style.setProperty('--neon-accent-ink', isLightTheme(resolved) ? darkenHex(accent, 0.56) : accent);
-  $('themeLabel').textContent = THEME_LABELS[resolved] || 'Glass Dark';
-  document.querySelectorAll('[data-theme-choice]').forEach((b) =>
-    b.setAttribute('aria-checked', String(b.dataset.themeChoice === choice)));
-  const neonRow = $('neonCustomRow');
-  if (neonRow) neonRow.hidden = !isNeonTheme(choice);
+/* One picker, shown in the rail menu and in Settings. */
+function buildLook(box) {
+  box.innerHTML = `<div class="look">
+    <span class="field-label">Look</span>
+    <div class="segmented" role="radiogroup" aria-label="Light or dark">${LOOK_MODES.map(([k, n]) => `<button type="button" role="radio" data-look="look_mode" data-value="${k}">${n}</button>`).join('')}</div>
+    <div class="look-colours" role="radiogroup" aria-label="Colour theme">${[...Object.keys(Looks.COLOURS), 'custom'].map((k) =>
+    `<button type="button" class="look-colour" role="radio" data-look="look_colour" data-value="${k}" title="${k === 'custom' ? 'Custom' : Looks.COLOURS[k].name}"><i></i><span>${k === 'custom' ? 'Custom' : Looks.COLOURS[k].name}</span></button>`).join('')}</div>
+    <div class="look-custom"><label>Your colour <input type="color" class="color-swatch" aria-label="Pick your own theme colour"></label>
+      <button type="button" class="btn btn-quiet btn-small" data-look-random>Surprise me</button></div>
+    <div class="segmented" role="radiogroup" aria-label="Panel style"><button type="button" role="radio" data-look="look_surface" data-value="glass">Glass</button><button type="button" role="radio" data-look="look_surface" data-value="flat">Flat</button></div>
+    <p class="look-check" role="status"></p></div>`;
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-look]');
+    if (b) saveConfig({ [b.dataset.look]: b.dataset.value });
+    else if (e.target.closest('[data-look-random]')) saveConfig({ look_custom: Looks.random(Math.random), look_colour: 'custom' });
+  });
+  const pick = box.querySelector('input[type=color]');
+  // Preview while the picker is open; save once it closes
+  pick.addEventListener('input', () => applyTheme({ colour: 'custom', custom: pick.value }));
+  pick.addEventListener('change', () => saveConfig({ look_custom: pick.value, look_colour: 'custom' }));
+}
+function paintLook(box, l, p) {
+  const c = lookChoice();
+  box.querySelectorAll('[data-look]').forEach((b) =>
+    b.setAttribute('aria-checked', String({ look_mode: c.mode, look_colour: l.colour, look_surface: c.surface }[b.dataset.look] === b.dataset.value)));
+  box.querySelectorAll('.look-colour').forEach((b) => {
+    const q = Looks.make(Object.assign({}, l, { colour: b.dataset.value }));
+    b.querySelector('i').style.background = `linear-gradient(135deg, ${q.accent} 0 34%, ${q.accent2} 34% 50%, ${q.raised} 50% 76%, ${q.bg} 76%)`;
+  });
+  const pick = box.querySelector('input[type=color]');
+  if (document.activeElement !== pick) pick.value = l.custom;
+  const rows = Looks.check(p), low = rows.filter((x) => x.ratio < x.need), body = rows[0];
+  const note = box.querySelector('.look-check');
+  note.classList.toggle('is-bad', low.length > 0);
+  note.innerHTML = low.length ? `<b>Hard to read:</b> ${low.map((x) => x.label.toLowerCase()).join(', ')}`
+    : `<b>Easy to read.</b> Text contrast is at least ${Math.floor(body.ratio * 10) / 10}:1 in this look.`;
+}
+function applyTheme(over = {}) {
+  const l = resolvedLook(over), p = Looks.make(l), root = document.documentElement;
+  const vars = { '--bg': p.bg, '--glow': p.glow, '--surface': p.surface, '--raised': p.raised, '--menu': p.menu, '--line': p.line, '--line-soft': p.lineSoft,
+    '--track': p.track, '--text': p.text, '--muted': p.muted, '--faint': p.faint, '--accent': p.accent, '--accent2': p.accent2, '--on-accent': p.onAccent,
+    '--accent-text': p.accentText, '--amber': p.warn, '--hot': p.bad, '--ok': p.ok, '--frost': p.cold, '--estop': p.stop };
+  for (const k in vars) root.style.setProperty(k, vars[k]);
+  root.dataset.theme = p.dark ? 'dark' : 'light';
+  root.dataset.surface = l.surface;
+  root.dataset.black = String(p.black);
+  root.dataset.strong = String(p.strong);
+  root.dataset.calm = String(isCalm());
+  root.dataset.look = [l.mode, l.colour, l.surface, l.colour === 'custom' ? l.custom : ''].join('-');
+  const modeName = LOOK_MODES.find(([k]) => k === lookChoice().mode)[1].toLowerCase();
+  $('themeLabel').textContent = `${l.colour === 'custom' ? 'Custom' : Looks.COLOURS[l.colour].name}, ${modeName}`;
+  paintLook($('themeMenu'), l, p); paintLook($('lookSettings'), l, p);
+  const lin = (h) => h.match(/[0-9a-f]{2}/gi).map((v) => parseInt(v, 16) / 255);
+  Scene.theme({ day: p.dark ? 0 : 1, glass: l.surface === 'glass', bg0: Looks.sceneColour(p.bg), bg1: Looks.sceneColour(p.black ? p.bg : p.glow),
+    tint: lin(p.accent).map((v) => v * v * 1.1), pan: lin(p.raised) });
   readColors();
   S.dialSig = '';
-  bridge.call('set_dark_titlebar', !isLightTheme(resolved)).catch(() => {});
+  bridge.call('set_dark_titlebar', p.dark).catch(() => {});
   safeRender();
 }
-darkQuery.addEventListener('change', applyTheme);
-$('themeToggle').addEventListener('click', (e) => {
-  e.stopPropagation();
-  const menu = $('themeMenu');
-  setThemeMenuOpen(menu ? menu.hidden : false);
-});
+buildLook($('themeMenu')); buildLook($('lookSettings'));
+darkQuery.addEventListener('change', () => applyTheme());
+$('themeToggle').addEventListener('click', (e) => { e.stopPropagation(); setThemeMenuOpen($('themeMenu').hidden); });
 document.addEventListener('click', (e) => {
-  const menu = $('themeMenu');
-  if (menu && !menu.hidden && !e.target.closest('.theme-picker-wrap')) setThemeMenuOpen(false);
+  if (!$('themeMenu').hidden && !e.target.closest('.theme-picker-wrap')) setThemeMenuOpen(false);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') setThemeMenuOpen(false);
+  if (e.key === 'Escape' && !$('themeMenu').hidden) { setThemeMenuOpen(false); $('themeToggle').focus(); }
 });
-document.querySelectorAll('[data-theme-choice]').forEach((b) =>
-  b.addEventListener('click', () => {
-    setThemeMenuOpen(false);
-    saveConfig({ theme: b.dataset.themeChoice, style: 'simple' });
-  }));
 
 /* ---------------- toasts ---------------- */
 function toast(msg, kind = 'info') {
@@ -321,7 +340,7 @@ function buildDial() {
 }
 function renderDial(s) {
   const [lo, hi] = dialRange();
-  const sig = `${lo}-${hi}-${document.documentElement.dataset.theme}`;
+  const sig = `${lo}-${hi}-${lookKey()}`;
   if (sig !== S.dialSig) { buildDial(); S.dialSig = sig; }
   $('scaleMin').textContent = Math.round(toDisp(lo)) + '°';
   $('scaleMax').textContent = Math.round(toDisp(hi)) + '°';
@@ -352,12 +371,10 @@ function renderDial(s) {
     glow = { running: 0.35 + 0.065 * gear, ignition: 0.3, self_test: 0.12, cooldown: 0.18, ventilation: 0, cleaning: 0.45 }[s.phase] || 0;
   }
   const ember = $('ember');
-  const curTheme = document.documentElement.dataset.theme || 'glass';
+  const curTheme = curThemeName();
   const themeK = isLightTheme(curTheme) ? 0.55 : 1;
   ember.style.opacity = (glow * themeK).toFixed(2);
   ember.classList.toggle('is-live', !!s && (s.phase === 'running' || s.phase === 'cleaning'));
-  const hud = $('hudRing');
-  if (hud) hud.toggleAttribute('hidden', !isNeonTheme(curTheme));  // SVG has no .hidden property
 
   // level inner ring in level mode
   const lvlRing = $('levelRing');
@@ -394,7 +411,6 @@ function renderDial(s) {
     : ({ running: 'flame', cleaning: 'flame', ignition: 'plug', self_test: 'plug', cooldown: 'fan', ventilation: 'fan', shutting_down: 'fan' })[s.phase];
   if (anim) $('dialAnim').dataset.anim = anim; else delete $('dialAnim').dataset.anim;
   ensureDialFx();
-  document.querySelector('.app').classList.toggle('is-warm', glow > 0.25);
 
   let sub = '';
   if (s) {
@@ -454,32 +470,16 @@ function _tongue(ctx, bx, baseY, hw, h, lean) {
 function _drawFlameGlyph(ctx, tt, intensity, curTheme, calm) {
   ctx.save();
   ctx.scale(2, 2); // 44x50 logical units on 88x100 retina canvas
-  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme), col = isColourfulTheme(curTheme);
-  const neonGlow = (S.cfg && S.cfg.neon_glow) || '#ff2bd6';
-  const neonAcc = (S.cfg && S.cfg.neon_accent) || '#00f0ff';
-  const top = neon ? (light ? darkenHex(neonAcc, 0.5) : neonAcc)
-    : col ? '#ffeb70' : light ? '#ffc21a' : '#ffe27a';
-  const mid = neon ? (light ? darkenHex(neonGlow, 0.48) : neonGlow)
-    : col ? '#ff7a59' : light ? '#f26b1d' : '#ff8a2b';
-  const bot = neon ? mid : col ? '#ff2d8a' : light ? '#d62f1f' : '#e0391f';
+  const light = isLightTheme(curTheme);
+  const top = light ? '#ffc21a' : '#ffe27a', mid = light ? '#f26b1d' : '#ff8a2b', bot = light ? '#d62f1f' : '#e0391f';
 
   if (calm) {
-    if (neon) {
-      ctx.strokeStyle = mid; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(22, 4); ctx.bezierCurveTo(25, 13, 35, 18, 35, 31);
-      ctx.arc(22, 31, 13, 0, Math.PI, false); ctx.closePath();
-      ctx.stroke();
-      ctx.fillStyle = top;
-      ctx.beginPath(); ctx.arc(22, 35, 5.5, 0, Math.PI * 2); ctx.fill();
-    } else {
       const g = ctx.createLinearGradient(0, 6, 0, 45);
       g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, bot);
       ctx.fillStyle = g;
       _tongue(ctx, 22, 42, 11, 34, 0); ctx.fill();
       ctx.fillStyle = '#fff6d6';
       _tongue(ctx, 22, 42, 4.5, 16, 0); ctx.fill();
-    }
     ctx.restore();
     return;
   }
@@ -489,7 +489,7 @@ function _drawFlameGlyph(ctx, tt, intensity, curTheme, calm) {
   const flick = 0.85 + 0.15 * (0.5 + 0.5 * _wob(tt, 9, 14, 23, 2));
   const bloomR = 32;
   const bg = ctx.createRadialGradient(22, 32, 0, 22, 32, bloomR);
-  bg.addColorStop(0, neon ? neonGlow : col ? 'rgba(255,77,166,.45)' : light ? 'rgba(255,138,61,.16)' : 'rgba(255,122,43,.45)');
+  bg.addColorStop(0, light ? 'rgba(255,138,61,.16)' : 'rgba(255,122,43,.45)');
   bg.addColorStop(1, 'transparent');
   ctx.save();
   ctx.globalAlpha = (0.55 + 0.4 * lv) * flick;
@@ -502,24 +502,7 @@ function _drawFlameGlyph(ctx, tt, intensity, curTheme, calm) {
   const hL = tall * 0.66 * (1 + 0.12 * _wob(tt, 6.1, 9.7, 13, 3));
   const hR = tall * 0.58 * (1 + 0.12 * _wob(tt, 5.7, 8.9, 14, 7));
 
-  if (neon) {
-    const dip = ((tt * 0.37) % 1) > 0.96 ? 0.55 : 1;
-    ctx.save();
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = mid; ctx.shadowColor = mid; ctx.shadowBlur = 8; ctx.lineWidth = 1.6;
-    ctx.globalAlpha = 0.7 * dip;
-    _tongue(ctx, 14.5, baseY, 5.4, hL, -2.5 + sway * 1.1 * _wob(tt, 3.1, 4.9, 7.7, 5)); ctx.stroke();
-    _tongue(ctx, 29.5, baseY, 5.2, hR, 2.5 + sway * 1.1 * _wob(tt, 3.5, 5.3, 8.1, 9)); ctx.stroke();
-    ctx.globalAlpha = dip;
-    _tongue(ctx, 22, baseY, 8.6 + 2.6 * lv, hMain, lean); ctx.stroke();
-    ctx.shadowBlur = 0; ctx.strokeStyle = top; ctx.lineWidth = 1.1; ctx.globalAlpha = 0.9 * dip;
-    _tongue(ctx, 22, baseY, 5.4 + 1.5 * lv, tall * 0.62, lean * 0.55); ctx.stroke();
-    ctx.fillStyle = top; ctx.globalAlpha = 0.95 * dip;
-    _tongue(ctx, 22, baseY + 0.5, 2.9 + 0.8 * lv, tall * 0.34, lean * 0.25); ctx.fill();
-    const sy = baseY - ((tt * 0.55) % 1) * tall;
-    ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(12, sy); ctx.lineTo(32, sy); ctx.stroke();
-    ctx.restore();
-  } else {
+  {
     const grad = ctx.createLinearGradient(0, 6, 0, 46);
     grad.addColorStop(0, top); grad.addColorStop(0.45, mid); grad.addColorStop(1, bot);
     ctx.fillStyle = grad;
@@ -542,10 +525,7 @@ function _drawFlameGlyph(ctx, tt, intensity, curTheme, calm) {
 function _drawPlugGlyph(ctx, tt, curTheme, calm) {
   ctx.save();
   ctx.scale(2, 2);
-  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme);
-  const hot = neon ? ((S.cfg && S.cfg.neon_glow) || '#ff2bd6') : '#ff7a2b';
-  const hotInk = neon && light ? darkenHex(hot, 0.45) : hot;
-  const white = neon ? (light ? darkenHex((S.cfg && S.cfg.neon_accent) || '#00f0ff', 0.5) : ((S.cfg && S.cfg.neon_accent) || '#00f0ff')) : '#fff6d6';
+  const hot = '#ff7a2b', hotInk = isLightTheme(curTheme) ? '#c2410c' : hot, white = '#fff6d6';
   const pulse = calm ? 1 : 0.5 + 0.5 * Math.sin(tt * 5.6);
   const bw = 13, bx = 22 - bw / 2;
   ctx.fillStyle = S.colors ? S.colors.muted : '#9eb0c4';
@@ -590,9 +570,7 @@ function _drawPlugGlyph(ctx, tt, curTheme, calm) {
 function _drawFanGlyph(ctx, tt, curTheme, calm) {
   ctx.save();
   ctx.scale(2, 2);
-  const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme);
-  const col = neon ? (light ? darkenHex((S.cfg && S.cfg.neon_accent) || '#00f0ff', 0.5) : ((S.cfg && S.cfg.neon_accent) || '#00f0ff'))
-    : (S.colors ? S.colors.frost : '#6fa8d8');
+  const col = S.colors ? S.colors.frost : '#6fa8d8';
   const cx = 22, cy = 25, r = 18;
   const angle = calm ? 0 : tt * 7.8;
   const drawBlades = (ang, alpha) => {
@@ -618,9 +596,7 @@ function _drawFanGlyph(ctx, tt, curTheme, calm) {
     ctx.restore();
     for (let j = 4; j >= 1; j--) drawBlades(angle - j * 0.22, 0.20 - j * 0.035);
   }
-  if (neon && !calm) { ctx.shadowColor = col; ctx.shadowBlur = 7; }
   drawBlades(angle, 0.92);
-  ctx.shadowBlur = 0;
   ctx.fillStyle = S.colors ? S.colors.text : '#e8eef5';
   ctx.beginPath(); ctx.arc(cx, cy, r * 0.14, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
@@ -637,7 +613,7 @@ function ensureDialFx() {
     const s = st();
     const visible = !document.hidden && S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
     const activePhase = s && !['off', 'standby', 'unknown'].includes(s.phase);
-    return !calm && visible && activePhase;
+    return !calm && !S.scene && visible && activePhase;
   };
   const drawStaticOnce = () => {
     ctx.clearRect(0, 0, 400, 400);
@@ -646,7 +622,7 @@ function ensureDialFx() {
     const visible = !document.hidden && S.view === 'dashboard' && S.snap && ['connected', 'reconnecting'].includes(S.snap.link);
     const glyphKind = visible && $('dialAnim') ? $('dialAnim').dataset.anim : null;
     if (gCtx && glyphKind) {
-      const curTheme = document.documentElement.dataset.theme || 'glass';
+      const curTheme = curThemeName();
       const gear = (s && (s.gear || s.set_level)) || 5;
       const inten = Math.max(0, Math.min(1, (gear - 1) / 9));
       const calm = !!(S.cfg && S.cfg.calm_visuals);
@@ -667,8 +643,8 @@ function ensureDialFx() {
     const s = st();
     ctx.clearRect(0, 0, 400, 400);
     if (gCtx) gCtx.clearRect(0, 0, 88, 100);
-    const curTheme = document.documentElement.dataset.theme || 'glass';
-    const neon = isNeonTheme(curTheme), light = isLightTheme(curTheme), col = isColourfulTheme(curTheme);
+    const curTheme = curThemeName();
+    const light = isLightTheme(curTheme);
     const tt = ms / 1000;
     const glyphKind = $('dialAnim') ? $('dialAnim').dataset.anim : null;
     if (gCtx && glyphKind) {
@@ -701,17 +677,10 @@ function ensureDialFx() {
           sp.y -= sp.vy * dt;
           const a = Math.max(0, 1 - sp.age / sp.life);
           if (a <= 0) { S.sparks.splice(i, 1); continue; }
-          ctx.fillStyle = neon
-            ? (light ? `rgba(0, 128, 152, ${a.toFixed(2)})` : `rgba(0, 240, 255, ${a.toFixed(2)})`)
-            : col ? (light ? `rgba(219, 39, 119, ${a.toFixed(2)})` : `rgba(255, 77, 166, ${a.toFixed(2)})`)
-            : (light ? `rgba(194, 65, 12, ${a.toFixed(2)})` : `rgba(255, 196, 86, ${a.toFixed(2)})`);
-          if (neon) ctx.fillRect(sp.x, sp.y, sp.size * 1.4, sp.size * 1.4);
-          else { ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2); ctx.fill(); }
+          ctx.fillStyle = light ? `rgba(194, 65, 12, ${a.toFixed(2)})` : `rgba(255, 196, 86, ${a.toFixed(2)})`;
+          ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.strokeStyle = neon
-          ? (light ? 'rgba(157, 0, 127, 0.14)' : 'rgba(255, 43, 214, 0.14)')
-          : col ? (light ? 'rgba(219, 39, 119, 0.14)' : 'rgba(255, 77, 166, 0.18)')
-          : (light ? 'rgba(194, 65, 12, 0.14)' : 'rgba(240, 168, 64, 0.14)');
+        ctx.strokeStyle = light ? 'rgba(194, 65, 12, 0.14)' : 'rgba(240, 168, 64, 0.14)';
         ctx.lineWidth = 1.4;
         for (let r = 0; r < 2; r++) {
           ctx.beginPath();
@@ -1041,7 +1010,15 @@ function renderReadings(s) {
     const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
     const vWarn = pv != null && pv < vThresh;
     primary.push(['Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
-    primary.push(['Fuel est.', u ? u.fuel_left_l.toFixed(1) : '--', u ? 'L' : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
+    const track = !u || u.tracking;
+    if (track) primary.push(['Fuel est.', u ? u.fuel_left_l.toFixed(1) : '--', u ? 'L' : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
+    if (S.scene && u) {
+      if (track) {
+        primary.push(['Soot est.', String(Math.round(u.soot_pct ?? 0)), '%', 'i-burn', 'var(--steel)', u.soot_due ? 'is-warn' : '']);
+        primary.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
+      }
+      primary.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+    }
 
     if (s.co_ppm != null) more.push(['CO level', String(Math.round(s.co_ppm)), 'ppm', 'i-cloud', 'var(--hot)', s.co_ppm >= 50 ? 'is-warn' : '']);
     if (s.altitude != null) more.push(['Altitude', String(s.altitude), s.altitude_unit === 'ft' ? 'ft' : 'm', 'i-mountain', 'var(--steel)']);
@@ -1050,9 +1027,9 @@ function renderReadings(s) {
     }
     if (s.info && s.info['Heater clock']) more.push(['Heater clock', s.info['Heater clock'], '', 'i-clock', 'var(--steel)']);
     if (u) {
-      more.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      if (!S.scene) more.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
       more.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
-      more.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
+      if (u.tracking && !S.scene) more.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
     }
     if (s.info) {
       for (const [k, v] of Object.entries(s.info)) {
@@ -1075,7 +1052,8 @@ function renderReadings(s) {
       mBox.dataset.sig = mHtml;
       mBox.innerHTML = mHtml;
     }
-    const open = !!S.moreReadingsOpen;
+    const open = !!S.moreReadingsOpen || S.scene;
+    $('moreReadingsToggle').hidden = S.scene;
     mBox.hidden = !open;
     $('moreReadingsToggle').setAttribute('aria-expanded', String(open));
     $('moreReadingsLabel').textContent = open ? 'Fewer readings' : 'More readings';
@@ -1094,12 +1072,15 @@ function renderReadings(s) {
       const fHtml =
         `<canvas class="fuel-tank-canvas" id="fuelTankCanvas" width="208" height="284"></canvas>` +
         `<div class="fs-col">` +
-          `<div class="fs-head"><span class="fs-kicker">FUEL TANK</span><span class="fs-tag">${esc(fp.label)}</span></div>` +
+          `<div class="fs-head"><span class="fs-kicker">Fuel tank</span><span class="fs-tag">${esc(fp.label)}</span></div>` +
+          (u.tracking ? (
           `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${u.fuel_left_l.toFixed(1)} L · ${Math.round(u.fuel_pct)} % of ${tankLabel} L</div>` +
           `<div class="fuel-card-sub">${weightLine}</div>` +
           (u.rate_lph ? `<div class="fuel-card-sub">Using about ${u.rate_lph.toFixed(2)} L/h</div>` : '') +
+          hourBars(u, s && ((isOn(s) && s.gear) || s.set_level)) +
           (u.low ? `<div class="fuel-card-sub" style="color:var(--hot);font-weight:700;">Fuel is low: refill soon.</div>` : '') +
-          `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Refilled</button>` +
+          `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Refilled</button>`
+          ) : `<div class="fuel-card-val">${tankLabel} L tank</div><div class="fuel-card-sub">Fuel tracking is off, so this shows a full tank. You can turn it on in Settings.</div>`) +
         `</div>`;
       if (fc.dataset.sig !== fHtml) {
         fc.dataset.sig = fHtml;
@@ -1127,12 +1108,12 @@ function renderReadings(s) {
       const sHtml =
         `<canvas class="soot-canvas" id="sootCanvas" width="192" height="192"></canvas>` +
         `<div class="fs-col">` +
-          `<div class="fs-head"><span class="fs-kicker">SOOT BUILDUP (ESTIMATE)</span><span class="fs-tag ${due ? 'is-danger' : ''}">${badgeTxt}</span></div>` +
-          `<div class="fuel-card-val">${sp} % · ${esc(fp.label)} (${fp.sootFactor.toFixed(2)}×)</div>` +
-          `<div class="fuel-card-sub">${advice}</div>` +
+          `<div class="fs-head"><span class="fs-kicker">Soot build-up (estimate)</span><span class="fs-tag ${due ? 'is-danger' : ''}">${u.tracking || burn ? badgeTxt : 'Not tracked'}</span></div>` +
+          `<div class="fuel-card-val">${u.tracking ? `${sp} %` : 'Shown clean'}</div>` +
+          `<div class="fuel-card-sub">${u.tracking || burn ? advice : 'Soot tracking is off, so this shows a clean burner. You can turn it on in Settings.'}</div>` +
           `<div class="soot-actions">` +
             `<button class="btn btn-quiet btn-small" id="dashBurnSootBtn" type="button"${(!controllable || burn) ? ' disabled' : ''}>Burn off</button>` +
-            `<button class="btn btn-quiet btn-small" id="dashCleanSootBtn" type="button">Cleaned</button>` +
+            (u.tracking ? `<button class="btn btn-quiet btn-small" id="dashCleanSootBtn" type="button">Cleaned</button>` : '') +
           `</div>` +
         `</div>`;
       if (sc.dataset.sig !== sHtml) {
@@ -1142,6 +1123,14 @@ function renderReadings(s) {
       ensureTankAnimLoop();
     }
   }
+}
+/* Hours the fuel would last at each level (the glass heater's fuel panel) */
+function hourBars(u, level) {
+  const k = u.factor * (FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).rateFactor;
+  const hrs = Array.from({ length: 10 }, (_, i) => u.fuel_left_l / ((u.lph_min + (u.lph_max - u.lph_min) * i / 9) * k));
+  const top = Math.max(...hrs, 0.1);
+  return `<div class="bars" role="img" aria-label="Hours left at each level, from ${Math.round(hrs[0])} at level 1 to ${Math.round(hrs[9])} at level 10">` + hrs.map((h, i) =>
+    `<div class="${i + 1 === level ? 'is-now' : ''}"><i style="height:${Math.max(3, h / top * 52).toFixed(0)}px"></i>${Math.round(h)} h<br>L${i + 1}</div>`).join('') + '</div>';
 }
 $('moreReadingsToggle').addEventListener('click', () => {
   S.moreReadingsOpen = !S.moreReadingsOpen;
@@ -1156,11 +1145,11 @@ $('sootCard').addEventListener('click', (e) => {
 });
 
 const FUEL_PROFILES = {
-  diesel:        { label: 'Standard Diesel', density: 0.835, mj: 35.8, sootFactor: 1.00, soot: 'Regular burn-off', top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
-  red_diesel:    { label: 'Red Diesel',      density: 0.840, mj: 35.8, sootFactor: 1.05, soot: 'Regular burn-off', top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
-  winter_diesel: { label: 'Winter Diesel',   density: 0.815, mj: 35.0, sootFactor: 0.70, soot: 'Cold-flow safe',   top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
-  kerosene:      { label: 'Kerosene',        density: 0.800, mj: 35.3, sootFactor: 0.25, soot: 'Clean burn',       top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
-  hvo:           { label: 'HVO Renewable',   density: 0.780, mj: 34.4, sootFactor: 0.10, soot: 'Virtually smokeless', top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
+  diesel:        { rateFactor: 1.00, liquid: { dye: [1.9, 0.62, 0.09], abs: [0.55, 1.7, 4.8] }, label: 'Standard Diesel', density: 0.835, mj: 35.8, sootFactor: 1.00, soot: 'Regular burn-off', top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
+  red_diesel:    { rateFactor: 1.00, liquid: { dye: [1.7, 0.12, 0.12], abs: [0.5, 4.2, 4.0] }, label: 'Red Diesel',      density: 0.840, mj: 35.8, sootFactor: 1.05, soot: 'Regular burn-off', top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
+  winter_diesel: { rateFactor: 1.02, liquid: { dye: [1.7, 0.95, 0.28], abs: [0.5, 0.95, 2.9] }, label: 'Winter Diesel',   density: 0.815, mj: 35.0, sootFactor: 0.70, soot: 'Cold-flow safe',   top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
+  kerosene:      { rateFactor: 1.015, liquid: { dye: [0.5, 0.95, 1.25], abs: [1.5, 0.7, 0.45] }, label: 'Kerosene',        density: 0.800, mj: 35.3, sootFactor: 0.25, soot: 'Clean burn',       top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
+  hvo:           { rateFactor: 1.04, liquid: { dye: [0.45, 1.3, 0.75], abs: [2.2, 0.55, 1.4] }, label: 'HVO Renewable',   density: 0.780, mj: 34.4, sootFactor: 0.10, soot: 'Virtually smokeless', top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
 };
 
 const _fuelBubbles = Array.from({ length: 24 }, (_, i) => ({
@@ -1186,9 +1175,10 @@ function ensureTankAnimLoop() {
     const isTurbo = prog === 'turbo';
     const isBurn = prog === 'burn_off' || prog === 'shutdown' || (s && s.phase === 'cleaning');
     const lvl = !on ? 0 : (isTurbo ? 11 : Math.max(1, Math.min(10, (s && (s.gear || s.set_level)) || 5)));
+    if (S.scene) return false;
     if (fc) _drawWinFuelTank(fc, u, lvl, calm, t);
     if (sc) _drawSootGauge(sc, u.soot_pct ?? 0, isBurn, calm, t);
-    return !calm && !document.hidden && S.view === 'dashboard' && lvl > 0;
+    return !calm && !S.scene && !document.hidden && S.view === 'dashboard' && lvl > 0;
   };
   const tick = (ms) => {
     if (ms - _tankLastMs < 32) { _tankAnimId = requestAnimationFrame(tick); return; }
@@ -1213,7 +1203,7 @@ function _drawWinFuelTank(canvas, u, lvl, calm, t) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  const isLight = (document.documentElement.dataset.theme || '').includes('light');
+  const isLight = isLightTheme(curThemeName());
   const fp = FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel;
   const pal = u.low ? { top: '#fda4af', mid: '#ef4444', bot: '#991b1b', glow: 'rgba(239,68,68,0.72)' } : fp;
   const intensity = lvl === 0 ? 0.08 : lvl === 11 ? 1.25 : 0.15 + (lvl / 10) * 0.85;
@@ -1356,7 +1346,7 @@ function _drawSootGauge(canvas, sootPct, burn, calm, t) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  const isLight = (document.documentElement.dataset.theme || '').includes('light');
+  const isLight = isLightTheme(curThemeName());
   const cx = w / 2, cy = h / 2, R = w * 0.41;
   const frac = Math.max(0, Math.min(1, sootPct / 100));
   const ringColor = burn ? '#fb923c' : frac >= 0.75 ? '#ef4444' : frac >= 0.4 ? '#f59e0b' : '#38bdf8';
@@ -1699,7 +1689,7 @@ function bigPanes() {
   ];
 }
 function renderLegend(box, entries) {
-  const sig = entries.map((e) => e[0]).join('|') + document.documentElement.dataset.theme;
+  const sig = entries.map((e) => e[0]).join('|') + lookKey();
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.innerHTML = entries.map(([name, style, dash]) =>
@@ -1708,12 +1698,11 @@ function renderLegend(box, entries) {
 let _chartSig = '';
 function renderCharts(force = false) {
   const lastH = S.history.length ? S.history[S.history.length - 1].seq : 0;
-  const theme = document.documentElement.dataset.theme || 'glass';
-  const sig = `${S.view}|${$('panel').hidden}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${theme}`;
+  const sig = `${S.view}|${S.panelShown}|${S.scene}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${lookKey()}`;
   if (!force && sig === _chartSig) return;
   _chartSig = sig;
   const heatGrad = `background:linear-gradient(90deg, ${heatColor(10)}, ${heatColor(22)}, ${heatColor(32)})`;
-  if (S.view === 'dashboard' && !$('panel').hidden) {
+  if (S.view === 'dashboard' && S.panelShown) {
     drawChart($('miniChart'), miniPanes(), 15, null);
     renderLegend($('miniLegend'), [['Room', heatGrad], ['Target', `color:${S.colors.amber}`, true]]);
   }
@@ -1871,7 +1860,7 @@ async function saveConfig(patch) {
     }
   }
   fillAppSettings();
-  if ('theme' in patch || 'style' in patch || 'calm_visuals' in patch || 'neon_glow' in patch || 'neon_accent' in patch) applyTheme();
+  if (Object.keys(patch).some((k) => k.startsWith('look_') || k === 'calm_visuals')) { arrange(); applyTheme(); }
 }
 const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
 function updateFanOptInUi() {
@@ -1900,10 +1889,8 @@ function fillAppSettings() {
   if ($('cfgUpdateCheck')) $('cfgUpdateCheck').checked = !!c.update_check;
   $('cfgCalm').checked = !!c.calm_visuals;
   $('cfgDiagLog').checked = c.diagnostics_log !== false;
-  $('cfgNeonGlow').value = c.neon_glow || '#ff2bd6';
-  $('cfgNeonGlowPick').value = c.neon_glow || '#ff2bd6';
-  $('cfgNeonAccent').value = c.neon_accent || '#00f0ff';
-  $('cfgNeonAccentPick').value = c.neon_accent || '#00f0ff';
+  $('cfgTrack').checked = c.track_fuel_soot !== false;
+  document.querySelectorAll('.track-only').forEach((x) => { x.hidden = c.track_fuel_soot === false; });
   $('cfgPin').value = String(c.pin).padStart(4, '0');
   $('cfgNeo').value = c.neo_password;
   $('cfgMac').value = c.mac_override || '';
@@ -1943,15 +1930,7 @@ $('cfgDiagLog').addEventListener('change', (e) => {
   saveConfig({ diagnostics_log: e.target.checked });
   if (!e.target.checked) { S.log = []; rebuildLog(); }
 });
-$('cfgNeonGlowPick').addEventListener('input', (e) => saveConfig({ neon_glow: e.target.value }));
-$('cfgNeonAccentPick').addEventListener('input', (e) => saveConfig({ neon_accent: e.target.value }));
-$('cfgNeonGlow').addEventListener('change', (e) => saveConfig({ neon_glow: e.target.value.trim() }));
-$('cfgNeonAccent').addEventListener('change', (e) => saveConfig({ neon_accent: e.target.value.trim() }));
-document.querySelectorAll('[data-neon-preset]').forEach((b) =>
-  b.addEventListener('click', () => {
-    const [g, a] = b.dataset.neonPreset.split(',');
-    saveConfig({ neon_glow: g, neon_accent: a });
-  }));
+$('cfgTrack').addEventListener('change', (e) => saveConfig({ track_fuel_soot: e.target.checked }));
 $('togglePin').addEventListener('click', () => { const el = $('cfgPin'); el.type = el.type === 'password' ? 'text' : 'password'; });
 $('toggleNeo').addEventListener('click', () => { const el = $('cfgNeo'); el.type = el.type === 'password' ? 'text' : 'password'; });
 $('cfgNotifyAlerts').addEventListener('change', (e) => saveConfig({ notify_alerts: e.target.checked }));
@@ -2178,7 +2157,9 @@ function renderConnection() {
     : (link === 'connected' ? 'Disconnect' : 'Cancel');
 
   const showPanel = hasReading() && ['connected', 'reconnecting'].includes(link);
-  $('panel').hidden = !showPanel;
+  S.panelShown = showPanel;
+  $('panel').hidden = !showPanel || S.scene;
+  $('cut').hidden = !showPanel || !S.scene;
   $('connectPane').hidden = showPanel;
 
   const busy = ['connecting', 'detecting'].includes(link);
@@ -2294,6 +2275,7 @@ function renderDashboard() {
   const age = S.snap ? S.snap.status_age : null;
   const stale = S.snap && S.snap.link === 'connected' && age != null && age > 6;
   $('panel').classList.toggle('is-stale', !!stale);
+  $('cut').classList.toggle('is-stale', !!stale);
   $('staleNote').hidden = !stale;
   if (stale) $('staleNote').textContent = `No reply from the heater for ${Math.round(age)} s. These readings may be out of date.`;
 
@@ -2322,12 +2304,121 @@ function renderInfo() {
   $('infoHeater').querySelectorAll('dd').forEach((dd, i) => { dd.textContent = rows[i][1]; });
 }
 
+/* ---------------- the glass heater ---------------- */
+/* Two dashboards share one set of controls: the live cutaway, and the classic panel (calm mode, or no WebGL 2). */
+function arrange() {
+  const live = !!S.sceneOk && !isCalm();
+  if (live === S.scene && S.arranged) return;
+  S.scene = live; S.arranged = true;
+  if (live) {
+    $('slotPhases').append($('phases'));
+    $('slotSay').append($('statusLine'));
+    $('slotProg').append($('programCard'));
+    $('slotRead').append($('primaryReadings'));
+    $('slotCore').append($('dialWrap'), $('powerBtn'));
+    $('slotCtl').append($('controls'));
+    $('slotFuel').append($('fuelCard'));
+    $('slotSoot').append($('sootCard'));
+    $('slotMore').append($('moreReadingsWrap'), $('mini'));
+  } else {
+    $('controls').prepend($('powerBtn'), $('statusLine'));
+    $('cockpit').append($('dialWrap'), $('controls'));
+    $('fuelSootGrid').append($('fuelCard'), $('sootCard'));
+    $('panel').append($('cockpit'), $('programCard'), $('still'), $('phases'), $('primaryReadings'), $('moreReadingsWrap'), $('fuelSootGrid'), $('mini'));
+  }
+  for (const id of ['primaryReadings', 'moreReadings', 'fuelCard', 'sootCard']) delete $(id).dataset.sig;
+}
+const stageEl = document.querySelector('.stage');
+const TAGS = [...document.querySelectorAll('.tag')];
+function sceneLayout() {
+  const left = innerWidth > 760 ? document.querySelector('.rail').getBoundingClientRect().right : 0;
+  if (!S.panelShown) {
+    $('tags').hidden = true;
+    const b = $('connectPane').getBoundingClientRect(), low = Math.max($('connectPane').firstElementChild.getBoundingClientRect().bottom, 0);
+    return { left, top: Math.min(low, innerHeight - 220), bottoms: Array(4).fill(Math.min(b.bottom, innerHeight) - 10), tags: [] };
+  }
+  const secs = [...document.querySelectorAll('.sec')], y = (el, sec) => el.offsetTop - sec.offsetTop;
+  let top = $('slotPhases').offsetHeight + 40;
+  for (const id of ['fault', 'staleNote', 'lockedNote']) if (!$(id).hidden) top += $(id).offsetHeight + 12;
+  // Too little room for the heater: its labels would land on each other, and the readings say the same
+  $('tags').hidden = y($('slotSay'), secs[0]) - top < 170;
+  return { left, top, bottoms: secs.map((s, i) => (i ? y(s.firstElementChild, s) : y($('slotSay'), s))), tags: TAGS };
+}
+/* What each part of the heater is doing, worked out from the readings the heater sends. */
+function heaterParts(s) {
+  const ph = s ? s.phase : 'off', lvl = Math.max(1, Math.min(10, (s && (s.gear || s.set_level)) || 5)) / 10;
+  const vent = ph === 'ventilation' || (ph === 'running' && s.mode === 'ventilation');
+  const p = { fan: 0, flame: 0, glow: 0, pump: 0 };
+  if (vent) p.fan = 0.3 + 0.6 * lvl;
+  else if (ph === 'running') Object.assign(p, { fan: 0.35 + 0.6 * lvl, flame: 0.25 + 0.75 * lvl, pump: 0.2 + 0.8 * lvl });
+  else if (ph === 'cleaning') Object.assign(p, { fan: 0.95, flame: 1, pump: 1 });
+  else if (ph === 'self_test') Object.assign(p, { fan: 0.3, glow: 0.4 });
+  else if (ph === 'ignition') Object.assign(p, { fan: 0.35, glow: 1, flame: 0.12, pump: 0.3 });
+  else if (ph === 'cooldown' || ph === 'shutting_down') p.fan = 0.8;
+  else if (ph === 'priming') p.pump = 1;
+  p.heat = s && s.case_temp != null ? Math.max(0, Math.min(1.1, (s.case_temp - 20) / 190)) : p.flame * 0.7;
+  return p;
+}
+function partWords(s, p) {
+  const fuel = p.flame > 0.2;
+  return { fan: p.fan ? 'Running' : 'Off', plug: p.glow > 0.3 ? 'On' : 'Off', pump: p.pump ? 'Running' : 'Off',
+    burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : 'Off',
+    exchanger: s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--' };
+}
+function renderScene() {
+  const live = S.scene && S.view === 'dashboard';
+  $('gl').hidden = !live;
+  if (!live) $('tags').hidden = true;
+  document.documentElement.dataset.gl = live ? 'on' : 'off';
+  const s = S.panelShown ? st() : null, u = S.panelShown && S.snap ? S.snap.usage : null, p = heaterParts(s);
+  if (live) {
+    const words = partWords(s, p);
+    for (const t of TAGS) if (t.lastChild.textContent !== words[t.dataset.part]) t.lastChild.textContent = words[t.dataset.part];
+    if (u) Scene.fuel((FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).liquid);
+    if (u && S.sceneFuel != null && u.fuel_left_l > S.sceneFuel + 0.2) Scene.splash();
+    S.sceneFuel = u ? u.fuel_left_l : null;
+    Scene.state({ fan: p.fan, flame: p.flame, glow: p.glow, pump: p.pump, heat: p.heat, tank: u ? u.fuel_pct / 100 : 1, soot: u ? u.soot_pct / 100 : 0,
+      burn: p.flame && (s.phase === 'cleaning' || (s.gear || s.set_level || 0) >= 8) ? p.flame : 0 });
+    const sig = [S.panelShown, $('programCard').hidden, $('fault').hidden, $('staleNote').hidden, $('lockedNote').hidden, $('devicesBox').hidden, $('slotCtl').offsetHeight].join();
+    if (sig !== S.sceneSig) { S.sceneSig = sig; Scene.poke(); }
+  } else if (S.view === 'dashboard' && S.panelShown) renderStill(s, u, p);
+  Scene.show(live);
+}
+/* Calm mode's still drawing of the same cutaway: colour and size carry the state, nothing moves. */
+function renderStill(s, u, p) {
+  const w = partWords(s, p), tank = u ? u.fuel_pct / 100 : 1, soot = u ? u.soot_pct / 100 : 0;
+  const sig = [lookKey(), Object.values(p).map((v) => v.toFixed(2)), Object.values(w), tank.toFixed(2), soot.toFixed(2), u && u.fuel_type, u && u.tracking].join();
+  if ($('still').dataset.sig === sig) return;
+  $('still').dataset.sig = sig;
+  const fuel = (FUEL_PROFILES[u && u.fuel_type] || FUEL_PROFILES.diesel).mid, line = 'var(--muted)', off = 'var(--track)', heat = p.heat > 0.05 ? heatColor(8 + p.heat * 28) : off;
+  const L = 60 + 190 * p.flame, blades = Array.from({ length: 6 }, (_, i) => `<ellipse cx="96" cy="58" rx="6" ry="15" transform="rotate(${i * 60} 96 76)"/>`).join('');
+  const label = (x, name, v) => `<text x="${x}" y="172">${name} <tspan class="v">${esc(v)}</tspan></text>`;
+  $('still').innerHTML = `<rect x="24" y="16" width="616" height="116" rx="54" fill="color-mix(in srgb, var(--text) 5%, transparent)" stroke="${line}" stroke-width="2"/>
+    <path d="M70 26H520" stroke="var(--text)" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
+    <g fill="${p.fan ? 'var(--frost)' : off}">${blades}</g><circle cx="96" cy="76" r="6" fill="${line}"/>
+    <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/>
+    ${soot > 0.02 ? `<path d="M190 ${44 + soot * 5}H436M190 ${108 - soot * 5}H436" stroke="#0d0a09" stroke-width="${(soot * 11).toFixed(1)}"/>` : ''}
+    ${p.flame ? `<path d="M196 76C${196 + L * 0.25} 44 ${196 + L * 0.6} 50 ${196 + L} 76C${196 + L * 0.6} 102 ${196 + L * 0.25} 108 196 76Z" fill="var(--h4)"/><path d="M200 76C${200 + L * 0.2} 60 ${200 + L * 0.4} 62 ${200 + L * 0.62} 76C${200 + L * 0.4} 90 ${200 + L * 0.2} 92 200 76Z" fill="var(--h3)"/>` : ''}
+    <path d="M212 24V52" stroke="${p.glow > 0.3 ? 'var(--h5)' : line}" stroke-width="7" stroke-linecap="round"/>
+    <g fill="${heat}">${Array.from({ length: 9 }, (_, i) => `<rect x="${464 + i * 17}" y="34" width="8" height="84" rx="3"/>`).join('')}<rect x="456" y="66" width="156" height="20" rx="4"/></g>
+    <path d="M184 96H172V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
+    <clipPath id="stillTank"><rect x="690" y="22" width="186" height="110" rx="20"/></clipPath>
+    <rect x="690" y="${132 - 110 * tank}" width="186" height="${110 * tank}" fill="${u && u.low ? 'var(--h5)' : fuel}" clip-path="url(#stillTank)"/>
+    <rect x="690" y="22" width="186" height="110" rx="20" fill="none" stroke="${line}" stroke-width="2"/><rect x="820" y="10" width="34" height="12" rx="4" fill="${line}"/>
+    ${label(40, 'Fan', w.fan)}${label(222, 'Burner', w.burner)}${label(470, 'Exchanger', w.exchanger)}${label(706, 'Tank', u ? (u.tracking ? `${Math.round(tank * 100)} %` : 'Not tracked') : '--')}`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-to]');
+  if (b) document.querySelectorAll('.sec')[+b.dataset.to].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+
 function render() {
   if (!S.colors) readColors();
   settlePending();
   renderConnection();
   renderEmergency();
   if (S.view === 'dashboard') renderDashboard();
+  renderScene();
   if (S.view === 'settings') { renderHeaterSettings(); renderUsageSettings(); updateFanOptInUi(); }
   if (S.view === 'diagnostics') {
     const on = !S.cfg || S.cfg.diagnostics_log !== false;
@@ -2516,7 +2607,7 @@ if ($('updateCheckBtn')) {
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
       'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC, Hcalory (MVP1) and HeatGenie / Boygu heaters. Open source under the MIT License.';
   } catch (e) {
-    S.cfg = { theme: 'glass' };
+    S.cfg = {};
   }
   const REPO_URL = 'https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows';
   $('infoRepoBtn').addEventListener('click', () => bridge.call('open_url', REPO_URL));
@@ -2532,6 +2623,8 @@ if ($('updateCheckBtn')) {
     $('noticesPre').textContent = (res && res.ok) ? res.text : ((res && res.error) || 'Could not load notices.');
   });
   fillAppSettings();
+  S.sceneOk = Scene.init($('gl'), document.querySelector('.stage'), [...document.querySelectorAll('.sec')], sceneLayout, (ok) => { S.sceneOk = ok; arrange(); safeRender(); });
+  arrange();
   applyTheme();
   tick();
   setTimeout(async () => {

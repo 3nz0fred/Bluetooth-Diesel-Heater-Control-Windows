@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.0.0] - 2026-12-23
+
+### Added
+- **Live glass heater:** the dashboard is now the heater itself, seen through a glass case: the fan turns, the glow plug glows, the flame grows with the level, the exchanger heats up and fuel pulses along the pipe, all from the heater's own readings. Scroll down for the fuel tank, the soot in the burner, and more readings; drag to turn it.
+- **Theme engine:** pick **System**, **Light**, **Dark** or **Black**, then a colour theme on top: Ember, Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour (with **Surprise me**). Panels can be **Glass** or **Flat**. Every combination is kept readable, and the picker shows the text contrast.
+- **Track fuel and soot** switch (Settings → Fuel and run time). Off: the tank stays full and the burner clean, nothing is estimated and there are no low fuel warnings. Your saved figures are kept for when you turn it back on.
+
+### Changed
+- **Calm mode** (was Calm visuals): the classic dial with a still drawing of the heater. Nothing moves, and it uses the least power. Also used by itself on PCs without WebGL 2.
+- The old themes, including Neon and Glass, are replaced. Your current theme moves to the nearest new look.
+- The live picture draws nothing while the heater is off and still, and lowers its own detail if the graphics chip can't keep up.
+
 ## [2.6.5] - 2026-12-23
 
 ### Fixed

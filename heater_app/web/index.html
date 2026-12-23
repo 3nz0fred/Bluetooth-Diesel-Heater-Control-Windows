@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="glass">
+<html lang="en" data-theme="dark" data-surface="glass">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -45,17 +45,17 @@
   </defs>
 </svg>
 
-<div class="theme-bg" aria-hidden="true">
-  <span class="bg-orb bg-orb-1"></span>
-  <span class="bg-orb bg-orb-2"></span>
-  <span class="bg-orb bg-orb-3"></span>
-  <span class="bg-orb bg-orb-4"></span>
-  <span class="bg-prism"></span>
-  <span class="bg-scan"></span>
+<canvas id="gl" hidden role="img" aria-label="Cutaway of the heater in a glass case. The flame, fan, fuel and exchanger follow the readings. Drag to turn it."></canvas>
+<div id="tags" aria-hidden="true" hidden>
+  <div class="tag" data-part="fan">Fan<b></b></div>
+  <div class="tag" data-part="plug">Glow plug<b></b></div>
+  <div class="tag" data-part="burner">Burner<b></b></div>
+  <div class="tag" data-part="exchanger">Exchanger<b></b></div>
+  <div class="tag" data-part="pump">Fuel pump<b></b></div>
 </div>
 
 <div class="app">
-  <nav class="rail" aria-label="Main">
+  <nav class="rail g" aria-label="Main">
     <div class="brand">
       <svg class="brand-mark"><use href="#i-flame"/></svg>
       <span class="brand-name">Bluetooth Diesel Heater Control</span>
@@ -81,23 +81,11 @@
       <button class="btn btn-quiet btn-small" id="linkAction">Find heaters</button>
     </div>
     <div class="theme-picker-wrap">
-      <div class="theme-menu" id="themeMenu" role="menu" aria-label="Choose theme" hidden>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="system"><span class="tm-dot tc-system"></span><span>System</span></button>
-        <div class="theme-menu-group">Dark</div>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="dark"><span class="tm-dot tc-dark"></span><span>Dark</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="colourful"><span class="tm-dot tc-colourful"></span><span>Colourful</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="neon"><span class="tm-dot tc-neon"></span><span>Neon</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="glass"><span class="tm-dot tc-glass"></span><span>Glass</span></button>
-        <div class="theme-menu-group">Light</div>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="light"><span class="tm-dot tc-light"></span><span>Light</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="colourful_light"><span class="tm-dot tc-colourful-light"></span><span>Colourful</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="neon_light"><span class="tm-dot tc-neon-light"></span><span>Neon</span></button>
-        <button class="theme-menu-item" role="menuitemradio" data-theme-choice="glass_light"><span class="tm-dot tc-glass-light"></span><span>Glass</span></button>
-      </div>
-      <button class="theme-toggle" id="themeToggle" aria-label="Choose colour theme" aria-haspopup="menu" aria-expanded="false">
+      <div class="theme-menu" id="themeMenu" role="dialog" aria-label="Choose a look" hidden></div>
+      <button class="theme-toggle" id="themeToggle" aria-label="Choose a look" aria-haspopup="dialog" aria-expanded="false">
         <svg class="ico ico-sun"><use href="#i-sun"/></svg>
         <svg class="ico ico-moon"><use href="#i-moon"/></svg>
-        <span id="themeLabel">Glass Dark</span>
+        <span id="themeLabel">Ember, dark</span>
         <svg class="ico tm-chev" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>
       </button>
     </div>
@@ -138,9 +126,8 @@
       </div>
 
       <div class="panel" id="panel" hidden>
-        <div class="cockpit">
-          <div class="dial-wrap">
-            <div class="dial-halo" id="dialHalo" aria-hidden="true"></div>
+        <div class="cockpit" id="cockpit">
+          <div class="dial-wrap" id="dialWrap">
             <svg class="dial" id="dial" viewBox="0 0 400 400" role="img" aria-label="Room temperature dial">
               <defs>
                 <radialGradient id="emberGrad" cx="50%" cy="54%" r="50%">
@@ -150,7 +137,6 @@
                 </radialGradient>
               </defs>
               <circle class="ember" id="ember" cx="200" cy="205" r="190" fill="url(#emberGrad)"/>
-              <circle class="hud-ring" id="hudRing" cx="200" cy="205" r="181" hidden/>
               <path class="level-ring" id="levelRing" d="" hidden/>
               <path class="pending-arc" id="pendingArc" d="" hidden/>
               <g id="ticks"></g>
@@ -172,7 +158,7 @@
             </div>
           </div>
 
-          <div class="controls">
+          <div class="controls" id="controls">
             <button class="power" id="powerBtn" aria-pressed="false">
               <svg class="ico"><use href="#i-power"/></svg>
               <span id="powerLabel">Start heater</span>
@@ -238,6 +224,7 @@
           </div>
         </div>
 
+        <svg class="still" id="still" viewBox="0 0 900 184" role="img" aria-label="Cutaway of the heater"></svg>
         <ol class="phases" id="phases" aria-label="Heater phase">
           <li data-phase="standby"><span class="ph-n">1</span>Standby</li>
           <li data-phase="self_test"><span class="ph-n">2</span>Self-test</li>
@@ -259,13 +246,31 @@
           <div class="soot-card" id="sootCard" hidden></div>
         </div>
 
-        <div class="mini">
+        <div class="mini" id="mini">
           <div class="mini-head">
             <h2>Last 15 minutes</h2>
             <div class="legend" id="miniLegend"></div>
           </div>
           <canvas id="miniChart" class="chart chart-mini"></canvas>
         </div>
+      </div>
+
+      <!-- The glass heater: the same controls, set around the live cutaway (arrange() in app.js moves them) -->
+      <div class="cut" id="cut" hidden>
+        <div class="sec" id="secHeat">
+          <div class="g slot-phases" id="slotPhases"></div>
+          <div class="say" id="slotSay"></div>
+          <div class="g slot-prog" id="slotProg"></div>
+          <div class="dock">
+            <section class="g" id="slotRead" aria-label="Readings"></section>
+            <section class="g" id="slotCore" aria-label="Temperature and power"></section>
+            <section class="g" id="slotCtl" aria-label="Controls"></section>
+          </div>
+          <button class="down" type="button" data-to="1">Fuel and soot below</button>
+        </div>
+        <div class="sec"><section class="g pan" id="slotFuel" aria-label="Fuel"></section></div>
+        <div class="sec"><section class="g pan" id="slotSoot" aria-label="Soot"></section></div>
+        <div class="sec"><section class="g pan pan-more" id="slotMore" aria-label="More readings"></section></div>
       </div>
     </section>
 
@@ -336,14 +341,19 @@
 
         <div class="sheet">
           <h2><svg class="ico h-ico"><use href="#i-drop"/></svg>Fuel and run time</h2>
+          <div class="row row-first">
+            <div class="row-text"><label class="row-label" for="cfgTrack">Track fuel and soot</label>
+              <span class="row-help">Off: the tank stays full and the burner clean, nothing is estimated and there are no low fuel warnings. Your saved figures are kept for when you turn it back on.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgTrack"><span></span></label>
+          </div>
           <p class="muted small" id="usageNote">Connect to a heater to track its fuel and run time.</p>
           <div id="usageRows">
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><span class="row-label">Fuel left (estimate)</span>
                 <span class="row-help" id="fuelHelp">Counted from heat output while the app is connected.</span></div>
               <div class="fuel-big" id="fuelBig"></div>
             </div>
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><label class="row-label" for="refillLitres">I've refilled the tank</label>
                 <span class="row-help">Enter the litres you added to calibrate the estimate (optional).</span></div>
               <div class="row-ctl">
@@ -351,7 +361,7 @@
                 <button class="btn btn-quiet btn-small" id="refillBtn"><svg class="ico"><use href="#i-refill"/></svg>Refilled</button>
               </div>
             </div>
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><label class="row-label" for="setFuelInput">Set fuel left manually</label>
                 <span class="row-help">Override the estimated litres remaining without marking the tank full.</span></div>
               <div class="row-ctl">
@@ -387,12 +397,12 @@
                 <button class="choice-chip" type="button" data-fuel-type="hvo">HVO</button>
               </div>
             </div>
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><span class="row-label">Soot buildup (estimate)</span>
                 <span class="row-help" id="sootSettingHelp">0 % · Clean</span></div>
               <button class="btn btn-quiet btn-small" id="resetSootBtn">Reset (Cleaned)</button>
             </div>
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>
                 <span class="row-help">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
               <div class="row-ctl">
@@ -400,7 +410,7 @@
                 <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
               </div>
             </div>
-            <div class="row">
+            <div class="row track-only">
               <div class="row-text"><label class="row-label" for="cfgLow">Low fuel warning at</label></div>
               <select class="input input-sm" id="cfgLow">
                 <option value="10">10 %</option><option value="15">15 %</option>
@@ -419,58 +429,10 @@
         <div class="settings-col">
         <div class="sheet">
           <h2>This app</h2>
-          <div class="row row-stack">
-            <div class="row-text"><span class="row-label">Theme</span>
-              <span class="row-help">System, plus Dark and Light editions of Standard, Colourful, Neon, and Glass.</span></div>
-            <div class="theme-picker-groups" id="themeSeg" role="radiogroup" aria-label="Theme">
-              <div class="theme-cards theme-cards-single">
-                <button class="theme-card" data-theme-choice="system"><span class="tc-prev tc-system"><i></i></span><span>System</span></button>
-              </div>
-              <div class="theme-group-label">Dark themes</div>
-              <div class="theme-cards theme-cards-4">
-                <button class="theme-card" data-theme-choice="dark"><span class="tc-prev tc-dark"><i></i></span><span>Dark</span></button>
-                <button class="theme-card" data-theme-choice="colourful"><span class="tc-prev tc-colourful"><i></i></span><span>Colourful</span></button>
-                <button class="theme-card" data-theme-choice="neon"><span class="tc-prev tc-neon"><i></i></span><span>Neon</span></button>
-                <button class="theme-card" data-theme-choice="glass"><span class="tc-prev tc-glass"><i></i></span><span>Glass</span></button>
-              </div>
-              <div class="theme-group-label">Light themes</div>
-              <div class="theme-cards theme-cards-4">
-                <button class="theme-card" data-theme-choice="light"><span class="tc-prev tc-light"><i></i></span><span>Light</span></button>
-                <button class="theme-card" data-theme-choice="colourful_light"><span class="tc-prev tc-colourful-light"><i></i></span><span>Colourful</span></button>
-                <button class="theme-card" data-theme-choice="neon_light"><span class="tc-prev tc-neon-light"><i></i></span><span>Neon</span></button>
-                <button class="theme-card" data-theme-choice="glass_light"><span class="tc-prev tc-glass-light"><i></i></span><span>Glass</span></button>
-              </div>
-            </div>
-          </div>
-          <div id="neonCustomRow" hidden>
-            <div class="row row-stack">
-              <div class="row-text"><span class="row-label">Neon presets</span></div>
-              <div class="neon-presets" id="neonPresets">
-                <button class="btn btn-quiet btn-small" data-neon-preset="#ff2bd6,#00f0ff">Cyber</button>
-                <button class="btn btn-quiet btn-small" data-neon-preset="#ff5e7e,#ffd166">Synthwave</button>
-                <button class="btn btn-quiet btn-small" data-neon-preset="#00ff88,#38bdf8">Matrix</button>
-                <button class="btn btn-quiet btn-small" data-neon-preset="#ff9e00,#ff3d00">Amber HUD</button>
-                <button class="btn btn-quiet btn-small" data-neon-preset="#7dd3fc,#c084fc">Ice</button>
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="cfgNeonGlow">Neon glow colour</label></div>
-              <div class="row-ctl">
-                <input type="color" class="color-swatch" id="cfgNeonGlowPick" value="#ff2bd6" aria-label="Pick neon glow colour">
-                <input class="input input-sm" id="cfgNeonGlow" maxlength="7" placeholder="#ff2bd6">
-              </div>
-            </div>
-            <div class="row">
-              <div class="row-text"><label class="row-label" for="cfgNeonAccent">Neon accent colour</label></div>
-              <div class="row-ctl">
-                <input type="color" class="color-swatch" id="cfgNeonAccentPick" value="#00f0ff" aria-label="Pick neon accent colour">
-                <input class="input input-sm" id="cfgNeonAccent" maxlength="7" placeholder="#00f0ff">
-              </div>
-            </div>
-          </div>
+          <div id="lookSettings"></div>
           <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgCalm">Calm visuals</label>
-              <span class="row-help">Pauses animations, flame flicker, and scanlines while keeping theme colours.</span></div>
+            <div class="row-text"><label class="row-label" for="cfgCalm">Calm mode</label>
+              <span class="row-help">The classic dial with a still drawing of the heater. Nothing moves, and it uses the least power.</span></div>
             <label class="switch"><input type="checkbox" id="cfgCalm"><span></span></label>
           </div>
           <div class="row">
@@ -648,6 +610,8 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="looks.js"></script>
+<script src="scene.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
