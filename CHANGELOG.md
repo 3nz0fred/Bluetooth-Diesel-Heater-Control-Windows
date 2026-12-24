@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.0.3] - 2026-12-24
+
+### Fixed
+- **Surprise me** in the look picker did nothing. It now picks a random colour each time.
+- **Heater timer:** a start time of 04:15 or a run time of 4 h 15 min no longer makes that timer setting disappear.
+- **Heater timer:** a run time the heater reports as unlimited now shows **No limit** instead of 65535, and an unset clock is no longer shown as a time.
+
 ## [3.0.2] - 2026-12-23
 
 ### Changed

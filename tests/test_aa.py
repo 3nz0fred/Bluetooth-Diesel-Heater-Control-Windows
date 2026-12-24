@@ -176,6 +176,33 @@ def test_unsupported_255_settings_are_hidden():
     assert "altitude_unit" not in keys
 
 
+def _capture_with(changes):
+    f = bytearray(xor_password(REAL_AA66_ENC))
+    for at, value in changes.items():
+        f[at] = value
+    p = AAProtocol()
+    assert p.parse(xor_password(bytes(f))) is True
+    return p
+
+
+def test_a_timer_value_of_255_minutes_is_not_mistaken_for_unsupported():
+    p = _capture_with({21: 0, 22: 255, 23: 0, 24: 255, 25: 1})   # 04:15, for 4 h 15 min
+    assert (p.state.settings["timer_start"], p.state.settings["timer_duration"]) == (255, 255)
+    assert {"timer_start", "timer_duration", "timer_enabled"} <= {s.key for s in p.capabilities().settings}
+
+
+def test_a_heater_without_a_timer_shows_no_timer_rows():
+    p = _capture_with({25: 255})
+    assert not {k for k in p.state.settings if k.startswith("timer_")}
+
+
+def test_unset_timer_and_clock_fields():
+    p = _capture_with({19: 255, 20: 255, 21: 255, 22: 255, 23: 255, 24: 255, 25: 0})
+    assert "timer_start" not in p.state.settings and "Heater clock" not in p.state.info
+    assert p.state.settings["timer_duration"] == 65535           # runs with no time limit
+    assert p.state.settings["timer_enabled"] == 0
+
+
 def test_timer_warns_it_starts_unattended():
     spec = {s["key"]: s for s in AAProtocol().capabilities().to_dict()["settings"]}
     assert "by itself" in spec["timer_enabled"]["help"]

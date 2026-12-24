@@ -141,7 +141,7 @@ function buildLook(box) {
     <div class="segmented" role="radiogroup" aria-label="Panel style"><button type="button" role="radio" data-look="look_surface" data-value="glass">Glass</button><button type="button" role="radio" data-look="look_surface" data-value="flat">Flat</button></div>
     <p class="look-check" role="status"></p></div>`;
   box.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-look]');
+    const b = e.target.closest('button[data-look]');       // the page's root carries data-look too
     if (b) saveConfig({ [b.dataset.look]: b.dataset.value });
     else if (e.target.closest('[data-look-random]')) saveConfig({ look_custom: Looks.random(Math.random), look_colour: 'custom' });
   });
@@ -1734,6 +1734,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------------- settings ---------------- */
+const NO_TIME_LIMIT = 65535; // a timer run time the heater reports when it runs until stopped
 function renderHeaterSettings() {
   const c = caps(), s = st();
   const box = $('heaterSettings');
@@ -1764,7 +1765,7 @@ function renderHeaterSettings() {
     } else if (ctl.type === 'time') {
       ctl.value = v == null ? '' : `${String(Math.floor(v / 60) % 24).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
     } else if (ctl.tagName === 'OUTPUT') {
-      ctl.textContent = v == null ? '--' : String(v);
+      ctl.textContent = v == null ? '--' : key === 'timer_duration' && v === NO_TIME_LIMIT ? 'No limit' : String(v);
     }
   });
 }
@@ -1825,7 +1826,7 @@ function settingRow(spec) {
       const cur = S.pending['set:' + spec.key] ? S.pending['set:' + spec.key].value : ((st().settings || {})[spec.key]);
       const base = cur == null ? Math.max(spec.min ?? 0, Math.min(spec.max ?? 0, 0)) : cur;
       const next = Math.max(spec.min ?? -9999, Math.min(spec.max ?? 9999, base + d * (spec.step || 1)));
-      if (next !== cur) send(next);
+      if (next !== cur && !(d > 0 && next < cur)) send(next);
     };
     minus.addEventListener('click', () => bump(-1));
     plus.addEventListener('click', () => bump(1));

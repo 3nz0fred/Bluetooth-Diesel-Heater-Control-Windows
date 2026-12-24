@@ -212,8 +212,6 @@ class AAProtocol(Protocol):
             "language": f[26], "temp_unit": f[27], "tank_volume": f[28],
             "altitude_unit": f[30], "auto_start_stop": f[31],
             "temp_offset": struct.unpack_from(">b", f, 34)[0], "backlight": f[36],
-            "timer_start": struct.unpack_from(">H", f, 21)[0],
-            "timer_duration": struct.unpack_from(">H", f, 23)[0],
             "timer_enabled": f[25],
         })
         if pump in (20, 21):
@@ -222,8 +220,15 @@ class AAProtocol(Protocol):
             st["pump_type"] = pump
         # 0xFF marks a setting this heater doesn't have
         s.settings = {k: v for k, v in st.items() if v != 255}
-        clock = struct.unpack_from(">H", f, 19)[0]
-        s.info["Heater clock"] = f"{clock // 60:02d}:{clock % 60:02d}"
+        clock, start, duration = struct.unpack_from(">3H", f, 19)
+        if "timer_enabled" in s.settings:  # two-byte minutes: 255 is a real value (04:15)
+            if start < 1440:
+                s.settings["timer_start"] = start
+            s.settings["timer_duration"] = duration  # 65535: no time limit
+        if clock < 1440:
+            s.info["Heater clock"] = f"{clock // 60:02d}:{clock % 60:02d}"
+        else:
+            s.info.pop("Heater clock", None)
         s.co_ppm = struct.unpack_from(">H", f, 38)[0] if f[37] == 1 else None
         part = struct.unpack_from("<I", f, 40)[0]
         if part:
