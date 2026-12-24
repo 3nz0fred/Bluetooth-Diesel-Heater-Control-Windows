@@ -60,7 +60,7 @@ displays a value the heater hasn't reported.
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.
 
 ### Looks
-**Settings → Look** (or the button at the bottom of the sidebar) picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: **Ember** (default), Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose.
+**Settings → Look** (or the button at the bottom of the sidebar) picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: Ember, Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose. New installs start with System, Slate and Glass, in Calm mode.
 
 **Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. PCs without WebGL 2 get it automatically.
 

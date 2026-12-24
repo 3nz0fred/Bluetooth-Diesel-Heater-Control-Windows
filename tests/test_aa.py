@@ -146,7 +146,7 @@ def test_setting_commands():
     assert p.cmd_mode("temperature") == [build(2, 2, 1234)]
 
 
-# Captured 2026-11-18 from the user's heater "BYD-E04E7A8961A5" while running at level 5.
+# Captured 2026-11-18 from a real heater while running at level 5.
 REAL_AA66_ENC = H("da077272776c726471787673f56faa6415617077f56e386470617073766e8d6470a9737313"
                   "6f726470617373776f7264")
 

@@ -36,6 +36,7 @@ def test_migration_is_noop_without_legacy_file(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     assert config.migrate_legacy_settings() is False
     assert config.load()["pin"] == config.DEFAULTS["pin"]
+    assert not (tmp_path / "BluetoothDieselHeaterControl" / "settings.json").exists()
 
 
 def test_new_defaults_preserve_existing_user_settings(tmp_path):
@@ -52,4 +53,3 @@ def test_new_defaults_preserve_existing_user_settings(tmp_path):
     assert existing["look_colour"] == "ember"
     assert existing["look_surface"] == "glass"
     assert existing["calm_visuals"] is False
-    assert not (tmp_path / "BluetoothDieselHeaterControl" / "settings.json").exists()
