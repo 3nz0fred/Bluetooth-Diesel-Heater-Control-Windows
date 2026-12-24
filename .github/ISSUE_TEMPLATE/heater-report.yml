@@ -1,0 +1,104 @@
+name: Heater report
+description: Tell us whether the app works with your heater. Reports that everything works are just as useful.
+title: "[Heater] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping. Everything you write here is public, so please leave out your name, address, PIN and any passwords.
+
+        **If your heater smokes, smells of fumes or behaves strangely, switch it off at its own panel first.** Don't keep testing it for this report.
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does your heater work with the app?
+      options:
+        - "Yes, everything I tried works"
+        - "Partly, some things don't work"
+        - "It connects, but the readings or controls are wrong"
+        - "It doesn't connect"
+        - "The app doesn't find it or doesn't recognise it"
+    validations:
+      required: true
+
+  - type: input
+    id: heater
+    attributes:
+      label: Heater brand and model
+      description: From the label, the box or the shop page. Include the power and voltage if you know them.
+      placeholder: "Vevor 8 kW all-in-one, 12 V"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: phone-app
+    attributes:
+      label: Which phone app did the maker tell you to use?
+      options:
+        - AirHeaterBLE
+        - Sunster
+        - Sunster Neo
+        - AirHeaterCC / HeaterCC
+        - Hcalory
+        - Parking Heater (FDIK)
+        - HeatGenie
+        - Another app (name it under "What happened")
+        - I don't know
+    validations:
+      required: true
+
+  - type: input
+    id: protocol
+    attributes:
+      label: Protocol shown in the app
+      description: Open the **Info** tab while connected and copy the **Protocol** line. Leave this empty if it doesn't connect.
+      placeholder: "AirHeaterBLE (AA66, encrypted)"
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Shown on the **Info** tab.
+      placeholder: "3.1.1"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Windows version and Bluetooth adapter
+      placeholder: "Windows 11, built-in Bluetooth"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick only what you have tried and seen work on the heater itself.
+      options:
+        - label: Connecting
+        - label: Temperature and voltage readings
+        - label: Start and stop
+        - label: Emergency stop
+        - label: Changing the level
+        - label: Thermostat and target temperature
+        - label: Fan only
+        - label: Turbo or Burn off soot
+        - label: Clock sync and timers
+        - label: Heater settings, such as units and language
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: If something is wrong, say what you did, what you expected and what the heater did. Include any fault code. If it all works, you can leave this empty.
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostics log
+      description: |
+        Most useful if something is wrong. In the app, open **Diagnostics**, choose **Export log**, then drag the file into this box. It is saved in `Documents\Bluetooth Diesel Heater Control`.
+        Please update to 3.1.1 or newer before you export: logs from older versions can contain your PIN. Look through the log before you post it, as it includes your heater's Bluetooth name.

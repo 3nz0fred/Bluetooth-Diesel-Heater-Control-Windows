@@ -117,8 +117,8 @@ The app works out which one yours uses when it connects:
 | Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
 
 **How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0,
-including Hcalory MVP2 and FDIK, have not been tried on a real heater of each type yet. If something is wrong on yours,
-please [open an issue](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues) with a diagnostics log.
+including Hcalory MVP2 and FDIK, have not been tried on a real heater of each type yet. Tell us how yours does,
+working or not, with the [heater report form](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues/new?template=heater-report.yml).
 
 HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level. The app sends one step at a time and
 waits for the heater to show it, so a big change takes a few seconds.
