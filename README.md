@@ -7,25 +7,59 @@
 
 > Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
 
-An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
+A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters over Bluetooth**. It works with 2 kW, 5 kW and 8 kW parking heaters that use the **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, HeaterCC / AirHeaterCC or FDIK** boards and apps, and takes the place of the maker's phone app. Made for campervans, motorhomes, boats, garages and workshops.
 
-- **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-3.1.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-3.1.0-win64.exe`
-- **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
+**[Download for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)** · [Supported heaters](#supported-heaters) · [What's new](CHANGELOG.md) · [Android app](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control)
+
+## Screenshots
+**Calm mode**, the look a new install starts with: the classic dial and a still drawing, using the least power.
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Version 3.1.0 dashboard: a live cutaway of the heater burning at level 7, with readings, dial and controls on glass panels" width="820">
+<img src="docs/screenshots/windows-calm-mode.webp" alt="Calm mode in the Windows diesel heater app: temperature dial, heat output level 7 and a still drawing of the heater" width="820">
+</p>
+
+**Standard mode:** a live 3D cutaway of the heater, driven by its own readings.
+
+<p align="center">
+<img src="docs/screenshots/windows-standard-mode.webp" alt="Standard mode: live 3D cutaway of a diesel heater burning at level 7, with temperature, voltage, fuel and controls" width="820">
+</p>
+
+**Themes:** pick light, dark or black, a colour, and glass or flat panels.
+
+<p align="center">
+<img src="docs/screenshots/windows-theme-picker.webp" alt="Theme picker in Settings with nine colour themes, custom colour, glass or flat panels and the Calm mode switch" width="49%">
+<img src="docs/screenshots/windows-theme-light-ocean.webp" alt="Ocean theme in light mode" width="49%">
 </p>
 
 <p align="center">
-<img src="docs/screenshots/win-fuel.png" alt="Fuel section: the glass tank with fuel left and hours left at each level" width="49%">
-<img src="docs/screenshots/win-soot.png" alt="Soot section: inside the burner" width="49%">
-<img src="docs/screenshots/win-light.png" alt="The dashboard in the light Ocean look" width="49%">
-<img src="docs/screenshots/win-calm.png" alt="Calm mode in the black Forest look: the classic dial with a still drawing of the heater" width="49%">
-<img src="docs/screenshots/win-settings.png" alt="Settings with the look picker" width="49%">
-<img src="docs/screenshots/win-info.png" alt="Info tab" width="49%">
+<img src="docs/screenshots/windows-theme-black-forest.webp" alt="Forest theme in black mode" width="49%">
+<img src="docs/screenshots/windows-theme-colourful.webp" alt="Colourful theme in dark mode" width="49%">
 </p>
+
+**Fuel and soot:** what is left in the tank, the hours left at each level, and an estimate of soot in the burner.
+
+<p align="center">
+<img src="docs/screenshots/windows-fuel-tank.webp" alt="Fuel tank view: litres left and hours left at each heat level" width="49%">
+<img src="docs/screenshots/windows-soot.webp" alt="Soot view: inside the burner, with the soot build-up estimate" width="49%">
+</p>
+
+## Features
+- **Start, stop, thermostat or fixed level**, with the run phase shown from self-test to cool-down
+- **Live readings:** room and heat exchanger temperature, supply voltage, altitude and CO where the heater reports them, with history graphs
+- **Fault codes in plain language**, matched to your heater's own list
+- **Emergency stop**, **Turbo** and **Burn off soot**, with timers and an automatic return to your previous setting
+- **Fuel left, time left and soot** estimates for five fuel types
+- **Heater settings:** units, language, pump type, sensor offset, timers and clock sync, where the heater supports them
+- **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
+- **Diagnostics:** a live log of every Bluetooth message, which you can export
+- **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
+- **Demo heater** built in, so you can try everything without a heater
+
+## Download and install
+You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
+
+- **Installer:** `BluetoothDieselHeaterControl-3.1.0-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.1.0-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -50,7 +84,7 @@ displays a value the heater hasn't reported.
 | Control | What it does |
 |---|---|
 | **Emergency stop** (red, sidebar) | Cuts the fuel at once: cancels every programme and queued command, sends stop and repeats it until the heater confirms. The heater's fan keeps running to cool it down. No heater offers a hard stop over Bluetooth, and cutting power while hot risks overheating. |
-| **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. |
+| **Turbo** | Full power (your heater's highest level) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). |
 | **Stop / shutdown sequence** | Burn-off (if enabled), then fuel off, then fan cool-down (with approximate progress), then standby. Pressing Stop again, or "Stop now", skips the burn-off. Your previous level or target is put back so the next start isn't at full power. |
 | **Fan only** | Supported on `ABBA` and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, Hcalory, or FDIK. |
@@ -68,21 +102,28 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app d
 
 Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
 
-## Supported heater protocols
-Compatible heaters use different Bluetooth protocols depending on their controller board.
-The app supports and auto-detects all of them:
+## Supported heaters
+Diesel heaters sold under many brands use different Bluetooth protocols, depending on their controller board.
+The app works out which one yours uses when it connects:
 
-| Protocol | Phone app it replaces | Coverage |
+| Protocol | Phone app it replaces | What works |
 |---|---|---|
-| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Full |
-| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level (with level-target °C info), cleaning phase, `0x5C` config info, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Diagnostics → Export log to capture them |
-| HeaterCC "ABBA" | AirHeaterCC | Full |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target, auto start/stop, °C/°F unit) |
-| Hcalory MVP2 (service BD39) | Hcalory | Full, as MVP1 plus PIN and clock. Built from public captures, not yet tried on a real heater |
-| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level, target. Built from public captures, not yet tried on a real heater |
-| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (readings, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
-| Webasto Cronus | ThermoConnect | **Recognised only:** the app says so and sends nothing. Export a diagnostics log so support can be added |
+| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Everything the heater reports. Boards with 4 or 5 levels show the right number, and **Boost** (Max Heat) appears on boards that have it |
+| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Everything the heater reports. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target, level, room temperature, faults, voltage (12 V and 24 V), altitude, cleaning phase. Tank, pump and work-mode settings are shown but not changed |
+| HeaterCC "ABBA" | AirHeaterCC | Readings, faults, power, mode, level, target, fan only, clock sync |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Readings, power, mode, level, target, auto start/stop, °C/°F |
+| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN and clock. New in 3.1.0 |
+| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level 1–6, target. New in 3.1.0 |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Readings, faults, power, mode, level, target, °C/°F, clock sync, fuel pump priming |
+| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
+
+**How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0,
+including Hcalory MVP2 and FDIK, have not been tried on a real heater of each type yet. If something is wrong on yours,
+please [open an issue](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues) with a diagnostics log.
+
+HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level. The app sends one step at a time and
+waits for the heater to show it, so a big change takes a few seconds.
 
 Protocol details and sources: [docs/protocol-research.md](docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.
