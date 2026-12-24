@@ -53,7 +53,7 @@ Command codes (DECIMAL):
 | 11 | timer start (UNCONFIRMED) | minutes since midnight |
 | 12 | timer run time (UNCONFIRMED) | minutes |
 | 13 | timer enable (UNCONFIRMED) | 0/1 |
-| 14 | language | 0 EN, 1 CN, 2 DE, 3 Silent, 4 RU |
+| 14 | language | 0 EN, 1 CN, 2 RU, 3 Silent, 4 DE (0-3 seen in AirHeaterBLE 1.08) |
 | 15 | temp unit | 0 °C, 1 °F |
 | 16 | tank volume | index 0–10 |
 | 17 | pump type / RF433 | 0–3 = 16/22/28/32 µl; 20/21 = RF433 off/on |
@@ -159,9 +159,11 @@ Vectors (decrypted): handshake `feaa00000b000600220ce7`; off temp 26 `feaa00000d
 on temp 26 `feaa00000d000101021affffd1`.
 
 Settings payload (13 B), read-modify-write from last status; never send fields reported as 255:
-0 altitude unit · 1 temp unit · 2-3 clock (60h+m+0x8000) LE · 4 temp offset (st 34) ·
-5 language (35) · 6 tank (36) · 7 pump (37) · 8 backlight (38) · 9 startup temp diff (39) ·
+0 altitude unit · 1 temp unit (status F0/F1 is written as 128/129) · 2-3 zero · 4 temp offset (st 34) ·
+5 language (35: 0 Off, 1 EN, 2 CN, 3 RU, 4 DE, 5 TR, 6 KO, 7 FR, 8 PL) · 6 tank (36) · 7 pump (37) · 8 backlight (38) · 9 startup temp diff (39) ·
 10 shutdown temp diff (40) · 11 wifi (41) · 12 auto start/stop (42).
+Clock write: the same message with 2-3 = 60h+m+0x8000 LE and 4-7 = year & 0xFF, month, day, weekday (Sunday 0).
+Source: Spettacolo83/homeassistant-vevor-heater docs/protocols/CBFF.md, from the maker's app; not tried on a heater.
 
 `AA 77` 10-byte notification = locked → send PIN handshake.
 
@@ -175,7 +177,7 @@ Settings payload (13 B), read-modify-write from last status; never send fields r
 | 13 | now_gear (current level) |
 | 14 | run_step (raw) |
 | 15 | fault display |
-| 16 | fault family if ≥128: 128 XMZ, 129 TY, 130 JW (else code is in b16) |
+| 16 | fault family if ≥128: 128 XMZ, 129 TY, 130 JW (else b15 low six bits, family in its top two: XMZ, TY, DD1, DD2; b16 if those are 0) |
 | 17 | temp unit low nibble 0 °C / 1 °F |
 | 18-19 | cabin temp i16 LE °C |
 | 20 | altitude unit low nibble |
@@ -225,10 +227,11 @@ Startup (before polling); ts = epoch seconds + local UTC offset (4 B BE), passwo
 
 Control: `A5 09 01 OPCODE RUN_TYPE TARGET ALT_HI ALT_LO 01 CRC_HI CRC_LO`
 Opcodes: 00 poll · 51 set params · 5A power on · 5C power off (cooldown). RUN_TYPE 1 level, 2 temp.
+In level mode TARGET is still a temperature: levels 1-10 = 8, 11, 14, 17, 20, 23, 26, 29, 32, 35 °C.
 Vectors: poll(1,8,alt 1) `a50901000108000101fde2` · set 30 °C `a5090151011e00010134eb` ·
 on temp 30 alt 1500 `a509015a021e05dc011ee7` · off same `a509015c021e05dc0178e7`.
 
-Status `5A 25` (39 B): b3 raw state · b6 voltage /10 (u8) · b15 target temp · b32-33 altitude BE ·
+Status `5A 25` (39 B): b3 raw state · b4 fault (above 1: minus 1) · b6 voltage /10 (u8) · b15 target temp · b32-33 altitude BE ·
 b34 run type · b35 cabin temp. States: 1 self-check; 1,2,4,5 running; 7,8 shutting down;
 0 off; 160 standby; 170 cleaning; 171 fan. `5C 16` (24 B) startup reply: byte 4 min target,
 byte 5 max target, plus tank/pump/work-mode metadata. Other bytes unmapped (log them).
@@ -241,14 +244,14 @@ Command = bytes + CHK where CHK = sum(all preceding) & 0xFF.
 |---|---|
 | status | BA AB 04 CC 00 00 00 (full `baab04cc00000035`) |
 | power toggle | BA AB 04 BB A1 00 00 |
-| set temp | BA AB 04 DB TT 00 00 |
+| set temp | BA AB 04 DB TT 00 UNIT (0 °C, 1 °F) |
 | level up / down | BA AB 04 BB A2 / A3 00 00 |
 | ventilation | … A4 |
 | high-altitude toggle | … A5 |
 | auto start/stop toggle | … A6 |
 | °C / °F | … A7 / A8 |
 | m / ft | … A9 / AA |
-| const-temp mode / level mode | … AC / AD |
+| level mode / const-temp mode | … AC / AD (captured: `baab04bbac0000d0`, `baab04bbad0000d1`) |
 No absolute set-level: step with A2/A3.
 
 Status (≥21 B, `AB BA 11 CC`): b4 status (0 off, 1 heating, 2 cooldown, 4 ventilation, 6 standby) ·
@@ -275,7 +278,7 @@ Errors: 2 voltage, 3 igniter, 4 fuel pump, 5 over-temp, 6 fan, 7 communication, 
 
 Status (≥32 B, header `00 02 00 01 00 01 00`): b20 state/step nibbles · b21 mode ·
 b22 level (1–6), target temp, or fault code · b24–25 voltage u16 BE / 10 (fallback b25 u8 / 10) ·
-b26/27–28 case temp sign + u16 BE / 10 · b29/30–31 cabin temp sign + u16 BE / 10.
+b37 unit (1 = every temperature is °F; only if the frame is longer than 38) · b26/27–28 case temp sign + u16 BE / 10 · b29/30–31 cabin temp sign + u16 BE / 10.
 
 ---
 ## 6. HeatGenie / Boygu (`AA F2`) — Service `0x181A` (dynamic write + notify chars)
@@ -287,7 +290,7 @@ Command frame (8 bytes): `AA 00 CMD P1 P2 P3 CRC_HI CRC_LO`.
 - `0x61` button (`P1`: `1` on, `2` off, `8` °C, `10` °F, `11` pump on, `12` pump off; `P2` nonce)
 - `0x62` manual pump (`P1=1` start / `0` stop, `P2=20` seconds)
 - `0x65` poll (`02 14 1E`)
-- `0x66` short param (`P1`: `0` mode [`0` temp / `1` level], `1` target temp, `2` target gear, `3` clock `[h, m]`)
+- `0x66` short param (`P1`: `0` mode [`0` temp / `1` level], `1` target temp, `2` target gear, `3` clock `[weekday << 5 | h, m]`, Monday 0)
 
 Status (`AA .. F2`, 50/52 B, 40 register bytes from offset 8):
 reg 0 state (`7` priming, `8` ventilation) · reg 1 flags (pump, fan, glow, °F, mode) ·

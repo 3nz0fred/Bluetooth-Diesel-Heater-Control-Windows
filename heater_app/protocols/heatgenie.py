@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import struct
 from datetime import datetime
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional
 
 from . import errors
 from .base import (
@@ -74,7 +74,7 @@ def _default_nonce() -> Callable[[], int]:
 class HeatGenieProtocol(Protocol):
     def __init__(
         self,
-        clock: Optional[Callable[[], Tuple[int, int]]] = None,
+        clock: Optional[Callable[[], datetime]] = None,
         next_nonce: Optional[Callable[[], int]] = None,
     ) -> None:
         super().__init__()
@@ -82,7 +82,7 @@ class HeatGenieProtocol(Protocol):
         self.service_uuid = uuid16(0x181A)
         self.write_uuid = ""
         self.notify_uuid = ""
-        self._clock = clock or (lambda: (datetime.now().hour, datetime.now().minute))
+        self._clock = clock or (lambda: datetime.now())
         self._next_nonce = next_nonce or _default_nonce()
         self.pump_active: bool = False
         self.fan_active: bool = False
@@ -120,8 +120,8 @@ class HeatGenieProtocol(Protocol):
             btn = BTN_UNIT_F if value else BTN_UNIT_C
             return [build_heatgenie(CMD_BUTTON, btn, self._next_nonce() % 255, 0)]
         if key == "sync_clock":
-            h, m = self._clock()
-            return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, h, m)]
+            now = self._clock()  # the hour's top three bits are the weekday, Monday 0
+            return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, now.weekday() << 5 | now.hour, now.minute)]
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
 
     def cmd_prime_setup(self) -> bytes:

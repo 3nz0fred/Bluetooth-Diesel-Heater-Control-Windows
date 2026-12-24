@@ -483,7 +483,7 @@ def test_nothing_powers_on_after_a_stop_in_any_family():
     assert not any(f[6:8] == b"\x01\x01" for f in fr[fr.index(fr[-1]):])
 
     neo = NeoProtocol(); _as_running(neo); neo.state.altitude = 100
-    assert HeaterController._frames_for(neo, [("level", 5), ("power", False)])[-1] == neo_control(0x5C, 1, 5, 100)
+    assert HeaterController._frames_for(neo, [("level", 5), ("power", False)])[-1] == neo_control(0x5C, 1, 20, 100)
 
     ab = ABBAProtocol(); ab.parse(ABBA_RUNNING_L7)
     fr = HeaterController._frames_for(ab, [("level", 5), ("power", False)])
@@ -494,7 +494,7 @@ def test_start_from_off_really_starts_at_full_power():
     cb = CBFFProtocol(); _as_off(cb)
     assert HeaterController._frames_for(cb, [("level", 10), ("power", True)])[-1][6:10] == bytes([1, 1, 1, 10])
     neo = NeoProtocol(); _as_off(neo); neo.state.altitude = 100
-    assert HeaterController._frames_for(neo, [("level", 10), ("power", True)])[-1] == neo_control(0x5A, 1, 10, 100)
+    assert HeaterController._frames_for(neo, [("level", 10), ("power", True)])[-1] == neo_control(0x5A, 1, 35, 100)
 
 
 def test_failed_stop_now_is_retried_not_forgotten(make_ctrl):

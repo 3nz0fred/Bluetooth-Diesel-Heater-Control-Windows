@@ -14,13 +14,13 @@ from .base import (ALT_UNITS, TEMP_UNITS, Capabilities, Protocol, SettingSpec,
                    c_to_f, clamp, f_to_c, uuid16)
 
 POWER, UP, DOWN, VENT, HIGH_ALT, AUTO = 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6
-UNIT_C, UNIT_F, ALT_M, ALT_FT, MODE_TEMP, MODE_LEVEL = 0xA7, 0xA8, 0xA9, 0xAA, 0xAC, 0xAD
+UNIT_C, UNIT_F, ALT_M, ALT_FT, MODE_LEVEL, MODE_TEMP = 0xA7, 0xA8, 0xA9, 0xAA, 0xAC, 0xAD
 PHASES = {0: "off", 1: "running", 2: "cooldown", 4: "ventilation", 6: "standby"}
 MODE_KEYS = {"level": MODE_LEVEL, "temperature": MODE_TEMP, "ventilation": VENT}
 
 
-def build(op: int, arg: int = 0) -> bytes:
-    p = bytearray([0xBA, 0xAB, 0x04, op & 0xFF, arg & 0xFF, 0x00, 0x00])
+def build(op: int, arg: int = 0, unit: int = 0) -> bytes:
+    p = bytearray([0xBA, 0xAB, 0x04, op & 0xFF, arg & 0xFF, 0x00, unit])
     p.append(sum(p) & 0xFF)
     return bytes(p)
 
@@ -82,8 +82,8 @@ class ABBAProtocol(Protocol):
     def cmd_temp(self, c: float) -> List[bytes]:
         lo, hi = self._temp_range()
         c = clamp(c, lo, hi)
-        value = c_to_f(c) if self.state.temp_unit == "F" else int(round(c))
-        return self.cmd_mode("temperature") + [build(0xDB, value)]
+        unit_f = self.state.temp_unit == "F"
+        return self.cmd_mode("temperature") + [build(0xDB, c_to_f(c) if unit_f else int(round(c)), int(unit_f))]
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         st = self.state.settings

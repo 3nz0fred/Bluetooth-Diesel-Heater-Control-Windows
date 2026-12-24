@@ -80,7 +80,9 @@ class Capabilities:
 
 
 # Shared option tables -------------------------------------------------------
-LANGUAGES = [(0, "English"), (1, "Chinese"), (2, "German"), (3, "Silent"), (4, "Russian")]
+LANGUAGES = [(0, "English"), (1, "Chinese"), (2, "Russian"), (3, "Silent"), (4, "German")]
+V21_LANGUAGES = list(enumerate(("Off", "English", "Chinese", "Russian", "German", "Turkish", "Korean",
+                                "French", "Polish")))  # Sunster V2.1 numbers them differently
 TEMP_UNITS = [(0, "°C"), (1, "°F")]
 ALT_UNITS = [(0, "Metres"), (1, "Feet")]
 TANKS = [(0, "Off")] + [(i, f"{i * 5} L") for i in range(1, 11)]

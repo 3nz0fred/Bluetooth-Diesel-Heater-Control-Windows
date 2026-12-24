@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import struct
 import time
-from typing import Callable, List, Optional, Tuple
+from datetime import datetime
+from typing import Callable, List, Optional
 
 from . import errors
-from .base import (ALT_UNITS, LANGUAGES, PUMPS, TANKS, TEMP_UNITS, Capabilities,
+from .base import (ALT_UNITS, PUMPS, TANKS, TEMP_UNITS, V21_LANGUAGES, Capabilities,
                    Protocol, SettingSpec, c_to_f, clamp, f_to_c, uuid16)
 
 KEY1 = b"passwordA2409PW"
@@ -19,6 +20,7 @@ PIN_PROBLEM = ("The heater refused the PIN. Check it in Settings (the factory PI
 HANDSHAKE_MIN_GAP_S = 2.0
 MAX_LOCKED_BEACONS = 3
 FAULT_FAMILIES = {128: "XMZ", 129: "TY", 130: "JW"}
+DISPLAY_FAMILIES = ("XMZ", "TY", "DD1", "DD2")  # the top two bits of the display byte
 MODES = {1: "level", 2: "temperature", 3: "ventilation", 4: "boost"}
 MODE_CODES = {v: k for k, v in MODES.items()}
 ON_STATES = {2, 5, 6}
@@ -30,6 +32,14 @@ SETTING_SLOTS = {
     "backlight": (8, 38), "startup_temp_diff": (9, 39), "shutdown_temp_diff": (10, 40),
     "wifi": (11, 41), "auto_start_stop": (12, 42),
 }
+
+
+def _unit_slot(v: int, altitude: bool) -> int:
+    """A unit byte as the 03/01 write wants it: the status marks some with a high nibble of F."""
+    if v >> 4 != 0x0F:
+        return v & 0x0F
+    unit = v & 0x0F
+    return 128 + (unit & 1) if unit < (4 if altitude else 2) else 255
 
 
 def normalize_mac(mac: str) -> str:
@@ -73,7 +83,7 @@ class CBFFProtocol(Protocol):
 
     def __init__(self, pin: int = 1234, mac: Optional[str] = None,
                  allow_ventilation: bool = False,
-                 clock: Optional[Callable[[], Tuple[int, int]]] = None) -> None:
+                 clock: Optional[Callable[[], datetime]] = None) -> None:
         super().__init__()
         self.pin = pin
         norm_mac = normalize_mac(mac) if mac else None
@@ -81,7 +91,7 @@ class CBFFProtocol(Protocol):
         self.allow_ventilation = allow_ventilation
         self.encrypt = bool(self.mac)
         self.authenticated: Optional[bool] = None
-        self._clock = clock or (lambda: (time.localtime().tm_hour, time.localtime().tm_min))
+        self._clock = clock or (lambda: datetime.now())
         self._raw: Optional[bytes] = None  # last decrypted status frame
         self._locked = 0
         self._last_handshake = float("-inf")
@@ -155,23 +165,31 @@ class CBFFProtocol(Protocol):
         if self._raw is None:  # settings are written read-modify-write
             raise ValueError("Waiting for the heater to report its settings first.")
         if key == "sync_clock":
-            return [self._out(build_feaa(0x03, 0x01, self._settings_payload()))]
+            return [self._out(build_feaa(0x03, 0x01, self._clock_payload()))]
         if key not in SETTING_SLOTS:
             return super().cmd_setting(key, value)
         if key not in self.state.settings:
             raise ValueError(f"The heater reports '{key}' as unsupported")
         idx, _ = SETTING_SLOTS[key]
         payload = bytearray(self._settings_payload())
-        payload[idx] = int(value) & 0xFF
+        marked = key in ("temp_unit", "altitude_unit") and payload[idx] in (128, 129)
+        payload[idx] = 128 + (int(value) & 1) if marked else int(value) & 0xFF
         return [self._out(build_feaa(0x03, 0x01, bytes(payload)))]
 
     def _settings_payload(self) -> bytes:
+        """The heater's settings as last reported. Bytes 2-3 stay 0: a time there makes it a clock write."""
         raw = self._raw or bytes(47)
         p = bytearray(13)
         for idx, off in SETTING_SLOTS.values():
-            p[idx] = raw[off]
-        h, m = self._clock()
-        struct.pack_into("<H", p, 2, (60 * h + m + 0x8000) & 0xFFFF)
+            p[idx] = _unit_slot(raw[off], off == 20) if off in (17, 20) else raw[off]
+        return bytes(p)
+
+    def _clock_payload(self) -> bytes:
+        """The clock form: the date takes the place of offset, language, tank and pump."""
+        now = self._clock()
+        p = bytearray(self._settings_payload())
+        struct.pack_into("<H", p, 2, 0x8000 + 60 * now.hour + now.minute)
+        p[4:8] = bytes((now.year & 0xFF, now.month, now.day, now.isoweekday() % 7))  # Sunday is 0
         return bytes(p)
 
     def capabilities(self) -> Capabilities:
@@ -179,7 +197,7 @@ class CBFFProtocol(Protocol):
         specs = [
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-            SettingSpec("language", "Voice / display language", "choice", LANGUAGES),
+            SettingSpec("language", "Voice / display language", "choice", V21_LANGUAGES),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
             SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9,
@@ -284,11 +302,11 @@ class CBFFProtocol(Protocol):
         s.temp_unit = "F" if (f[17] & 0x0F) == 1 else "C"
         if s.mode == "temperature":
             s.set_temp = f_to_c(run_param) if s.temp_unit == "F" else run_param
-        elif s.mode == "level" and run_param:
+        elif s.mode in ("level", "ventilation") and run_param:
             s.set_level = run_param
         s.gear = f[13] or None
         s.cabin_temp = struct.unpack_from("<h", f, 18)[0]
-        s.altitude_unit = "ft" if (f[20] & 0x0F) == 1 else "m"
+        s.altitude_unit = "ft" if _unit_slot(f[20], True) & 0x0F == 1 else "m"
         alt = struct.unpack_from("<H", f, 21)[0]
         s.altitude = alt if version == 1 else int(round(alt / 10))
         s.voltage = round(struct.unpack_from("<H", f, 23)[0] / 10, 1)
@@ -304,7 +322,9 @@ class CBFFProtocol(Protocol):
                 st[key] = struct.unpack_from("<b", f, off)[0]
                 continue
             v = f[off]
-            if v == 255:
+            if key in ("temp_unit", "altitude_unit"):
+                v = _unit_slot(v, key == "altitude_unit")
+            if v == 255 or (key == "pump_type" and v in (20, 21)):  # 20/21: remote control off/on, not a pump
                 continue
             if key in ("temp_unit", "altitude_unit"):
                 v &= 0x0F
@@ -322,12 +342,13 @@ class CBFFProtocol(Protocol):
     def _decode_fault(self, b15: int, b16: int) -> None:
         s = self.state
         if b16 >= 128:
-            table = FAULT_FAMILIES.get(b16, "TY")
-            code = b15 & 0x3F
+            table, code = FAULT_FAMILIES.get(b16, "TY"), b15 & 0x3F
             if table == "JW" and code == 33:
                 s.error_code, s.error_text = 0, errors.TABLES["JW"][0]
                 s.info["Fault family"] = table
                 return
+        elif b15 & 0x3F:
+            table, code = DISPLAY_FAMILIES[b15 >> 6], b15 & 0x3F
         else:
             table, code = "TY", b16
         s.error_code = code

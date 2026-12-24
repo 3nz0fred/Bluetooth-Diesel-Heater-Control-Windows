@@ -42,6 +42,11 @@ TABLES = {
         6: "Fan fault", 7: "Communication fault", 8: "Flame-out", 9: "Sensor fault",
         10: "Startup failure", 11: "CO alarm", 192: "CO alarm",
     },
+    "NEO": {  # air heaters
+        1: "Supply voltage low", 2: "Supply voltage high", 3: "Igniter fault", 4: "Fuel pump fault",
+        5: "Overheating", 6: "Fan motor fault", 7: "Wiring fault", 8: "Flame-out",
+        9: "Case temperature sensor fault", 10: "Ignition failure",
+    },
     "HEATGENIE": {
         1: "E01 - Undervoltage fault", 2: "E02 - Overvoltage fault",
         4: "E03 - Ignition plug fault", 8: "E04 - Oil pump failure",

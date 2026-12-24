@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 
 import pytest
 
@@ -89,8 +90,38 @@ def test_settings_write_keeps_unsupported_fields():
     assert payload[5] == 2       # language changed
     assert payload[6] == 255     # tank untouched (unsupported)
     assert payload[8] == 10      # backlight preserved
-    assert payload[3] & 0x80     # clock carries the 0x8000 flag
+    assert payload[2:4] == b"\0\0"  # no clock: the 0x8000 flag would turn this into a clock write
     assert frame[-1] == sum(frame[:-1]) & 0xFF
+
+
+def test_clock_sync_sends_the_date_in_place_of_four_settings():
+    p = CBFFProtocol(clock=lambda: datetime(2026, 10, 14, 9, 30))   # a Wednesday
+    p.parse(CAPTURED)
+    before = p.cmd_setting("language", 2)
+    frame = p.cmd_setting("sync_clock", 0)[0]
+    payload = frame[8:21]
+    assert frame[6:8] == b"\x03\x01"
+    assert payload[2] | payload[3] << 8 == 0x8000 + 9 * 60 + 30
+    assert list(payload[4:8]) == [2026 & 0xFF, 10, 14, 3]          # year (low byte), month, day, weekday from Sunday 0
+    assert payload[8:] == before[0][16:21]                         # the other settings are echoed
+    assert p.cmd_setting("language", 2) == before                  # and nothing of the date is kept
+
+
+def test_clock_sync_counts_sunday_as_zero():
+    p = CBFFProtocol(clock=lambda: datetime(2026, 10, 18, 0, 0))
+    p.parse(CAPTURED)
+    assert p.cmd_setting("sync_clock", 0)[0][15] == 0
+
+
+def test_unit_markers_are_converted_when_written_back():
+    status = bytearray(CAPTURED)
+    status[17], status[20] = 0xF1, 0xF0                            # °F and metres, each with the marker
+    status[-1] = sum(status[:-1]) & 0xFF
+    p = CBFFProtocol()
+    assert p.parse(bytes(status)) is True
+    assert list(p.cmd_setting("language", 2)[0][8:10]) == [128, 129]
+    assert list(p.cmd_setting("temp_unit", 0)[0][8:10]) == [128, 128]
+    assert list(p.cmd_setting("altitude_unit", 1)[0][8:10]) == [129, 129]
 
 
 def test_clock_sync_refused_before_any_status():
@@ -154,6 +185,64 @@ def test_fault_families(family, raw, expected):
     p = CBFFProtocol()
     assert p.parse(_fix_checksum(f)) is True
     assert p.state.error_text == expected
+
+
+@pytest.mark.parametrize("display,detail,code,text", [
+    (0x05, 0, 5, "Overheating"),                       # top two bits 0: XMZ
+    (0x40 | 5, 0, 5, "Intake sensor fault"),           # 1: TY
+    (0x80 | 5, 0, 5, "Unknown fault (code 5)"),        # families we have no list for
+    (0, 0, 0, ""),
+])
+def test_fault_in_the_display_byte_is_not_missed(display, detail, code, text):
+    f = bytearray(CAPTURED)
+    f[15], f[16] = display, detail
+    f[-1] = sum(f[:-1]) & 0xFF
+    p = CBFFProtocol()
+    assert p.parse(bytes(f))
+    assert (p.state.error_code, p.state.error_text) == (code, text)
+
+
+def test_languages_are_the_v21_ones():
+    p = CBFFProtocol()
+    f = bytearray(CAPTURED)
+    f[35] = 1
+    f[-1] = sum(f[:-1]) & 0xFF
+    p.parse(bytes(f))
+    spec = next(s for s in p.capabilities().settings if s.key == "language")
+    assert dict(spec.options) == {0: "Off", 1: "English", 2: "Chinese", 3: "Russian", 4: "German",
+                                  5: "Turkish", 6: "Korean", 7: "French", 8: "Polish"}
+
+
+def test_remote_control_state_is_not_a_pump_type():
+    f = bytearray(CAPTURED)
+    f[37] = 21
+    f[-1] = sum(f[:-1]) & 0xFF
+    p = CBFFProtocol()
+    p.parse(bytes(f))
+    assert "pump_type" not in p.state.settings
+    with pytest.raises(ValueError):
+        p.cmd_setting("pump_type", 1)
+    assert p.cmd_setting("backlight", 5)[0][8:21][7] == 21        # still echoed when something else changes
+
+
+def test_the_other_unit_markers():
+    f = bytearray(CAPTURED)
+    f[17], f[20] = 0xF2, 0xF3
+    f[-1] = sum(f[:-1]) & 0xFF
+    p = CBFFProtocol()
+    p.parse(bytes(f))
+    assert "temp_unit" not in p.state.settings
+    assert p.state.settings["altitude_unit"] == 1 and p.state.altitude_unit == "ft"
+    assert list(p.cmd_setting("backlight", 5)[0][8:10]) == [129, 255]
+
+
+def test_fan_level_is_read_in_ventilation():
+    f = bytearray(CAPTURED)
+    f[10], f[11], f[12] = 2, 3, 7
+    f[-1] = sum(f[:-1]) & 0xFF
+    p = CBFFProtocol()
+    p.parse(bytes(f))
+    assert p.state.set_level == 7
 
 
 def test_fault_code_in_byte16_when_no_family():

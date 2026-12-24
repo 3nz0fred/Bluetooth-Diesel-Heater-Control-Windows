@@ -75,7 +75,7 @@ def test_fan_only_tracks_phase_not_mode_byte():
 def test_temperature_mode_and_set():
     p = ABBAProtocol()
     p.parse(S1)  # level mode
-    assert p.cmd_temp(22) == [build(0xBB, 0xAC), build(0xDB, 22)]
+    assert p.cmd_temp(22) == [build(0xBB, 0xAD), build(0xDB, 22)]
     assert p.cmd_temp(99)[-1] == build(0xDB, 36)
 
 
@@ -91,3 +91,20 @@ def test_parse_garbage_returns_false():
     p = ABBAProtocol()
     for junk in (b"", H("abba11cc"), os.urandom(21), H("abba24ec") + bytes(36)):
         assert p.parse(junk) is False
+
+
+def test_mode_codes_match_the_captured_packets():
+    p = ABBAProtocol()
+    p.parse(H("abba11cc01000405000c002400d20000000000004e"))      # captured: level mode, level 4
+    assert p.cmd_mode("temperature") == [H("baab04bbad0000d1")]
+    p.parse(H("abba11cc01010f05000c002500e20000000000006b"))      # captured: temperature mode, 15 degrees
+    assert p.cmd_mode("level") == [H("baab04bbac0000d0")]
+
+
+def test_fahrenheit_target_says_so():
+    f = bytearray(S1)
+    f[5], f[6], f[10] = 1, 68, 1
+    p = ABBAProtocol()
+    p.parse(bytes(f))
+    frame = p.cmd_temp(22)[0]
+    assert frame[:7] == H("baab04db480001") and frame[7] == sum(frame[:7]) & 0xFF

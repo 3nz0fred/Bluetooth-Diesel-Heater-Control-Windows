@@ -16,7 +16,7 @@ def test_neo_cleaning_level_target_and_config():
     f[0], f[1] = 0x5A, 37
     f[3] = 170
     f[6] = 126
-    f[15] = 4
+    f[15] = 17
     f[32], f[33] = 0, 100
     f[34] = 1
     f[35] = 20
@@ -28,7 +28,7 @@ def test_neo_cleaning_level_target_and_config():
     cfg = bytearray(19)
     cfg[0], cfg[1] = 0x5C, 17
     cfg[4], cfg[5] = 8, 36
-    cfg[13], cfg[14], cfg[15], cfg[16] = 2, 1, 10, 22
+    cfg[13], cfg[14], cfg[15], cfg[16] = 2, 1, 3, 1
     p.parse(bytes(cfg))
     assert p.state.info["Work mode"] == "Max heat"
     assert p.state.info["Auto start/stop"] == "On"

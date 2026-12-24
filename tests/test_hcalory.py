@@ -61,3 +61,20 @@ def test_hcalory_and_recognised_only_detection():
         set(),
     ) == "Webasto Cronus"
     assert detect.recognised_only({uuid16(0x2A6E): {"read", "notify"}}, {uuid16(0x181A)}) == "HeatGenie / Boygu"
+
+
+def test_fahrenheit_heater():
+    """Byte 37 = 1: the target and both readings are in degrees F, and steps are 1 degree F."""
+    f = bytearray(40)
+    f[:8] = bytes((0, 2, 0, 1, 0, 1, 0, 0x0E))
+    f[8], f[11], f[20], f[21], f[22] = 3, 27, 0x85, 1, 68
+    f[25] = 125
+    f[27:29] = (2120).to_bytes(2, "big")
+    f[30:32] = (590).to_bytes(2, "big")
+    f[37] = 1
+    f[39] = sum(f[8:39]) & 0xFF
+    p = HcaloryProtocol()
+    assert p.parse(bytes(f))
+    s = p.state
+    assert (s.temp_unit, s.set_temp, s.case_temp, s.cabin_temp) == ("F", 20.0, 100.0, 15.0)
+    assert p.cmd_temp(22) == [build_hcalory(0x03)] * 4                      # 68 to 72

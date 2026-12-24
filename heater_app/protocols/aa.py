@@ -162,6 +162,14 @@ class AAProtocol(Protocol):
         self.state.error_code = code
         self.state.error_text = errors.describe(table, code)
 
+    def _set_aa66_error(self, raw: int) -> None:
+        """The top two bits name the family of the code: 0 the usual list, 1 JW."""
+        table, code = {0: "AA66", 1: "JW"}.get(raw >> 6, "?"), raw & 0x3F
+        if table == "JW" and code == 33:
+            self.state.error_code, self.state.error_text = 0, errors.TABLES["JW"][0]
+        else:
+            self._set_error(table, code)
+
     def _parse_plain(self, f: bytes) -> bool:
         aa66 = f[1] == 0x66
         if aa66 and len(f) < 20:
@@ -182,7 +190,7 @@ class AAProtocol(Protocol):
         s.case_temp = case / 10 if aa66 and case > 350 else case
         s.cabin_temp = struct.unpack_from("<h", f, 15)[0]
         if aa66:
-            self._set_error("AA66", f[17])
+            self._set_aa66_error(f[17])
         else:
             self._set_error("AA55", f[4])
         return True
@@ -236,6 +244,8 @@ class AAProtocol(Protocol):
         mb = f[44]
         self._mainboard = mb
         s.info["Mainboard version"] = str(mb)
-        table = "TWX" if mb == 6 else ("AA66" if aa66 else "AA55")
-        self._set_error(table, f[35] if aa66 else f[4])
+        if aa66 and mb != 6:
+            self._set_aa66_error(f[35])
+        else:
+            self._set_error("TWX" if mb == 6 else "AA55", f[35] if aa66 else f[4])
         return True

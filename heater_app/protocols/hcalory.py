@@ -7,7 +7,7 @@ import struct
 from typing import List, Optional
 
 from . import errors
-from .base import Capabilities, Protocol, clamp, uuid16
+from .base import Capabilities, Protocol, c_to_f, clamp, f_to_c, uuid16
 
 OP_QUERY = 0x00
 OP_STOP = 0x01
@@ -74,7 +74,8 @@ class HcaloryProtocol(Protocol):
         lo, hi = self._temp_range()
         if self.state.mode != "temperature" or self.state.set_temp is None:
             raise ValueError("Switch to temperature mode and wait for the heater to report its target first.")
-        return self._steps(int(round(self.state.set_temp)), int(round(clamp(float(c), lo, hi))))
+        native = c_to_f if self.state.temp_unit == "F" else lambda v: int(round(v))
+        return self._steps(native(self.state.set_temp), native(clamp(float(c), lo, hi)))
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
@@ -109,6 +110,8 @@ class HcaloryProtocol(Protocol):
         hi = raw >> 4
         lo = raw & 0x0F
         s.phase_raw = raw
+        unit_f = len(f) > 38 and f[37] == 1  # every temperature in the message is in this unit
+        s.temp_unit = "F" if unit_f else "C"
         if hi == 0x8:
             s.phase = {1: "self_test", 3: "ignition", 5: "running"}.get(lo, "unknown")
             s.power_on = True
@@ -136,7 +139,7 @@ class HcaloryProtocol(Protocol):
             m = f[21]
             if m == 1:
                 s.mode = "temperature"
-                s.set_temp = float(f[22])
+                s.set_temp = f_to_c(f[22]) if unit_f else float(f[22])
             elif m == 2:
                 s.mode = "level"
                 s.set_level = f[22]
@@ -146,6 +149,8 @@ class HcaloryProtocol(Protocol):
         s.voltage = round(((f[24] << 8) | f[25]) / 10.0, 1)
         s.case_temp = self._signed(f, 26)
         s.cabin_temp = self._signed(f, 29)
+        if unit_f:
+            s.case_temp, s.cabin_temp = f_to_c(s.case_temp), f_to_c(s.cabin_temp)
 
     @staticmethod
     def _signed(f: bytes, at: int) -> float:

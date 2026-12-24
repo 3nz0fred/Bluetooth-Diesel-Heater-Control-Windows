@@ -10,26 +10,32 @@ import struct
 import time
 from typing import Callable, List, Optional
 
+from . import errors
 from .base import Capabilities, Protocol, clamp, uuid16
 
 OP_POLL, OP_SET, OP_ON, OP_OFF = 0x00, 0x51, 0x5A, 0x5C
 RUN_TYPES = {1: "level", 2: "temperature"}
 RUN_CODES = {"level": 1, "temperature": 2}
-PHASES = {0: "off", 1: "self_test", 2: "ignition", 4: "ignition", 5: "running",
-          7: "cooldown", 8: "cooldown", 160: "standby", 170: "cleaning", 171: "ventilation"}
-ON_STATES = {1, 2, 4, 5, 170, 171}
-OFF_STATES = {0, 7, 8, 160}
+PHASES = {0: "off", 1: "self_test", 2: "ignition", 3: "ignition", 4: "ignition", 5: "running",
+          6: "cooldown", 7: "cooldown", 8: "cooldown", 160: "standby", 170: "cleaning", 171: "ventilation"}
+ON_STATES = {1, 2, 3, 4, 5, 170, 171}
+OFF_STATES = {0, 6, 7, 8, 160}
 LEVEL_TARGETS = (8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
-NEO_TANKS = {5, 7, 9, 10, 15, 20}
-NEO_PUMPS = {16, 22, 28, 32}
+NEO_TANKS = (5, 7, 9, 10, 15, 20)   # litres, by the number the heater reports
+NEO_PUMPS = (16, 22, 28, 32)        # ml
 
 
 def neo_level_target(level: int) -> int:
     return LEVEL_TARGETS[clamp(int(level), 1, 10) - 1]
 
 
-def _known(raw: int, ok: set, unit: str) -> str:
-    return f"{raw} {unit}" if raw in ok else f"Unknown ({raw})"
+def neo_level(target: int) -> Optional[int]:
+    """The manual level a reported target stands for; None below the first."""
+    return min(10, 1 + (target - 8) // 3) if target >= 8 else None
+
+
+def _choice(raw: int, options: tuple, unit: str) -> str:
+    return f"{options[raw]} {unit}" if raw < len(options) else f"Unknown ({raw})"
 
 
 def crc16_modbus(data: bytes) -> int:
@@ -67,6 +73,8 @@ class NeoProtocol(Protocol):
         self.password = int(password)
         self._now = now or _local_epoch
         self._range = (8, 36)
+        self._manual: Optional[int] = None  # the target last reported in level mode
+        self._air = False
 
     # -- framing ------------------------------------------------------------
     def _startup(self, op: int, with_password: bool) -> bytes:
@@ -85,7 +93,13 @@ class NeoProtocol(Protocol):
         s = self.state
         if run_type == 2:
             return int(round(s.set_temp)) if s.set_temp is not None else self._range[0]
-        return s.set_level or 1
+        if self._manual is not None and neo_level(self._manual) == s.set_level:
+            return self._manual
+        return clamp(neo_level_target(s.set_level or 1), *self._range)
+
+    def _note_level(self, target: int) -> None:
+        self._manual = target
+        self.state.set_level = neo_level(target) or self.state.set_level
 
     def _alt(self) -> int:
         return self.state.altitude or 0
@@ -115,7 +129,7 @@ class NeoProtocol(Protocol):
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
-        return [self._ctl(OP_SET, 1, clamp(int(n), lo, hi))]
+        return [self._ctl(OP_SET, 1, clamp(neo_level_target(clamp(int(n), lo, hi)), *self._range))]
 
     def cmd_temp(self, c: float) -> List[bytes]:
         lo, hi = self._range
@@ -140,6 +154,7 @@ class NeoProtocol(Protocol):
                 self._parse_status(frame)
                 return True
             if head == 0x5C and len(frame) >= 6:
+                self._air = frame[2] == 1
                 lo, hi = frame[4], frame[5]
                 if 0 < lo < hi <= 99:
                     self._range = (lo, hi)
@@ -151,7 +166,7 @@ class NeoProtocol(Protocol):
                     if frame[4] == 2:
                         self.state.set_temp = frame[5]
                     else:
-                        self.state.set_level = frame[5]
+                        self._note_level(frame[5])
                 self.state.altitude = struct.unpack_from(">H", frame, 6)[0]
             elif head == 0x5D:
                 self.state.info["Board info"] = frame[2:-2].hex(" ")
@@ -165,8 +180,8 @@ class NeoProtocol(Protocol):
         info = self.state.info
         info["Work mode"] = {1: "Normal", 2: "Max heat"}.get(f[13], f"Unknown ({f[13]})")
         info["Auto start/stop"] = {0: "Off", 1: "On"}.get(f[14], f"Unknown ({f[14]})")
-        info["Tank"] = _known(f[15], NEO_TANKS, "L")
-        info["Pump flow"] = _known(f[16], NEO_PUMPS, "ml")
+        info["Tank"] = _choice(f[15], NEO_TANKS, "L")
+        info["Pump flow"] = _choice(f[16], NEO_PUMPS, "ml")
 
     def _parse_status(self, f: bytes) -> None:
         s = self.state
@@ -184,12 +199,16 @@ class NeoProtocol(Protocol):
         if s.mode == "temperature":
             s.set_temp = f[15]
         else:
-            s.set_level = f[15] or s.set_level
+            self._note_level(f[15])
         if s.mode == "level" and s.set_level is not None and 1 <= s.set_level <= 10:
             s.info["Level target"] = f"{neo_level_target(s.set_level)} °C"
         else:
             s.info.pop("Level target", None)
         s.altitude = struct.unpack_from(">H", f, 32)[0]
         s.cabin_temp = struct.unpack_from("b", f, 35)[0]
-        # fault bytes aren't mapped for this board yet: leave error_code/text unknown (None)
+        s.error_code = f[4] - 1 if f[4] > 1 else f[4]
+        if self._air:
+            s.error_text = errors.describe("NEO", s.error_code)
+        else:  # other controllers use the same numbers, but we have no list for them
+            s.error_text = f"Fault E{s.error_code:02d}" if s.error_code else ""
         s.info["Run state (raw)"] = str(raw)

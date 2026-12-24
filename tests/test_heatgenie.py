@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 
 from heater_app.protocols import detect
@@ -77,7 +79,7 @@ def test_decode_subzero_fahrenheit_sentinel_and_e08_fault():
 
 
 def test_native_commands_and_crc():
-    p = HeatGenieProtocol(clock=lambda: (14, 35), next_nonce=lambda: 7)
+    p = HeatGenieProtocol(clock=lambda: datetime(2026, 10, 14, 14, 35), next_nonce=lambda: 7)
     assert p.controls_locked is None
     pwr = p.cmd_power(True)[0]
     assert heatgenie_crc16(pwr) == 0
@@ -85,8 +87,16 @@ def test_native_commands_and_crc():
     assert len(p.cmd_level(99)) == 2
     assert len(p.cmd_temp(50.0)) == 2
     sync = p.cmd_setting("sync_clock", 0)[0]
-    assert sync[:6].hex() == "aa0066030e23"
+    assert sync[:6].hex() == "aa0066034e23"                       # Wednesday (2, from Monday 0) << 5 | 14 h, 35 min
     assert heatgenie_crc16(sync) == 0
+
+
+def test_clock_sync_weekdays():
+    hours = []
+    for day in range(12, 19):                                     # Monday to Sunday
+        p = HeatGenieProtocol(clock=lambda: datetime(2026, 10, day, 23, 59))
+        hours.append(p.cmd_setting("sync_clock", 0)[0][4])
+    assert [(b >> 5, b & 31) for b in hours] == [(d, 23) for d in range(7)]
 
 
 def test_service_scoped_detection():

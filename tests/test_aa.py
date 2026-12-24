@@ -257,3 +257,23 @@ def test_cmd_level_preserves_ventilation_mode():
     p = AAProtocol()
     p.parse(xor_password(bytes(f)))
     assert p.cmd_level(7) == [build(2, 3, 1234), build(4, 7, 1234)]
+
+
+def test_language_codes():
+    """The maker's app lists English, Chinese, Russian, off (then German, in its later version)."""
+    spec = next(s for s in AAProtocol().capabilities().settings if s.key == "language")
+    assert dict(spec.options) == {0: "English", 1: "Chinese", 2: "Russian", 3: "Silent", 4: "German"}
+
+
+@pytest.mark.parametrize("raw,code,text", [
+    (3, 3, "Ignition unit fault"),
+    (64 + 13, 13, "Ignition failure"),                 # top bits 1: the JW family
+    (64 + 33, 0, "Combustion sensor open"),
+    (128 + 3, 3, "Unknown fault (code 3)"),
+])
+def test_aa66_fault_family(raw, code, text):
+    f = bytearray(H("aa6600010003e8030108007e00c8001900030000"))
+    f[17] = raw
+    p = AAProtocol()
+    assert p.parse(bytes(f))
+    assert (p.state.error_code, p.state.error_text) == (code, text)
