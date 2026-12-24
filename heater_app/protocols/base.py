@@ -94,6 +94,8 @@ class Protocol(ABC):
     built read-modify-write where the family needs it."""
 
     family: str = "?"
+    toggle_power: bool = False       # start and stop are the same button: never repeat it blindly
+    stepped: Tuple[str, ...] = ()    # "level" / "temperature": changed by up/down presses, one step each
     service_uuid: str = ""
     write_uuid: str = ""
     notify_uuid: str = ""
@@ -136,6 +138,22 @@ class Protocol(ABC):
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
+
+    # -- values that can only be stepped ----------------------------------
+    def step_value(self, kind: str) -> Optional[int]:
+        """The reported value in the heater's own unit; None while it isn't in that mode."""
+        return None
+
+    def step_target(self, kind: str, value: float) -> int:
+        lo, hi = self._level_range() if kind == "level" else self._temp_range()
+        v = clamp(float(value), lo, hi)
+        return c_to_f(v) if kind == "temperature" and self.state.temp_unit == "F" else int(round(v))
+
+    def cmd_step(self, kind: str, up: bool) -> bytes:
+        raise ValueError(f"{self.family} has no {kind} steps")
+
+    def note_step_limit(self, kind: str, value: int) -> None:
+        """The heater would not go above this value."""
 
     def cmd_prime(self, start: bool) -> List[bytes]:
         raise ValueError(f"Fuel pump priming is not supported by {self.family}")

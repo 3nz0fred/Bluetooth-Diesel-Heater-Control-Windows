@@ -23,8 +23,9 @@ Depends on display/board:
 | older LCD units (AirHeaterBLE app) | AA55/AA66 |
 
 ## Detection (from [SP-HA] coordinator.py)
-1. Services: BD39 → Hcalory MVP2 (recognised only). 181A (with AA..F2 status) → HeatGenie / Boygu.
-   FFF0 with FFF1 notify + FFF2 write → ABBA (`AB BA`) or Hcalory MVP1 (`00 02`).
+1. Services: BD39 → Hcalory MVP2. 181A (with AA..F2 status) → HeatGenie / Boygu.
+   FFF0 with FFF1 notify + FFF2 write → ABBA (`AB BA`) or Hcalory MVP1 (`00 01` / `00 02` / `00 03`)
+   or FDIK A5.0 (`AA 55 BD`, 7 B).
    FFF0 with FFF1 write + FFF2 notify → Neo. FFE0/FFE1 → AA55/AA66/CBFF.
 2. Subscribe, send the family query, classify the reply header:
    `AA 55` 18/20 B → AA55 · `AA 66` 20 B → AA66 · 48 B → XOR "password" then AA55/AA66 ·
@@ -231,14 +232,15 @@ In level mode TARGET is still a temperature: levels 1-10 = 8, 11, 14, 17, 20, 23
 Vectors: poll(1,8,alt 1) `a50901000108000101fde2` · set 30 °C `a5090151011e00010134eb` ·
 on temp 30 alt 1500 `a509015a021e05dc011ee7` · off same `a509015c021e05dc0178e7`.
 
-Status `5A 25` (39 B): b3 raw state · b4 fault (above 1: minus 1) · b6 voltage /10 (u8) · b15 target temp · b32-33 altitude BE ·
+Status `5A 25` (39 B): b3 raw state · b4 fault (above 1: minus 1) · b5-6 voltage u16 BE /10 (older units: b6 only, so a value above 32 V falls back to it) · b15 target temp · b32-33 altitude BE ·
 b34 run type · b35 cabin temp. States: 1 self-check; 1,2,4,5 running; 7,8 shutting down;
 0 off; 160 standby; 170 cleaning; 171 fan. `5C 16` (24 B) startup reply: byte 4 min target,
 byte 5 max target, plus tank/pump/work-mode metadata. Other bytes unmapped (log them).
 
 ---
 ## 4. ABBA (HeaterCC) — FFF0, NOTIFY = FFF1, WRITE = FFF2
-Init: subscribe, send clock packet (`BA AB 05 EA …`, layout UNCONFIRMED — skip), wait 500 ms, poll.
+Init: subscribe, poll. Clock packet: `BA AB 05 EA HH MM SS WD` + CHK, Sunday 0
+(captured: `baab05ea0f2a040091`, Sunday 15:42:04).
 Command = bytes + CHK where CHK = sum(all preceding) & 0xFF.
 | Action | Bytes before CHK |
 |---|---|
@@ -252,7 +254,8 @@ Command = bytes + CHK where CHK = sum(all preceding) & 0xFF.
 | °C / °F | … A7 / A8 |
 | m / ft | … A9 / AA |
 | level mode / const-temp mode | … AC / AD (captured: `baab04bbac0000d0`, `baab04bbad0000d1`) |
-No absolute set-level: step with A2/A3.
+No absolute set-level: step with A2/A3, one at a time, and wait for the status to show each. One captured controller
+stops at level 6.
 
 Status (≥21 B, `AB BA 11 CC`): b4 status (0 off, 1 heating, 2 cooldown, 4 ventilation, 6 standby) ·
 b5 mode (0 level, 1 temp, FF error) · b6 level/target/error code · b8 auto start/stop ·
@@ -274,11 +277,28 @@ Errors: 2 voltage, 3 igniter, 4 fuel pump, 5 over-temp, 6 fan, 7 communication, 
 | stop | `0x01` |
 | start | `0x02` |
 | step up / down | `0x03` / `0x04` |
+| toggle auto start/stop | `0x05` |
 | mode temp / level | `0x06` / `0x07` |
+| unit °C / °F | `0x0A` / `0x0B` |
 
-Status (≥32 B, header `00 02 00 01 00 01 00`): b20 state/step nibbles · b21 mode ·
+Status (≥32 B, header `00 01` or `00 03`, then `00 01 00 01 00`, dpID `23 03`, checksummed like a command): b23 auto
+start/stop (1 on, 2 off) · b20 state/step nibbles · b21 mode ·
 b22 level (1–6), target temp, or fault code · b24–25 voltage u16 BE / 10 (fallback b25 u8 / 10) ·
 b37 unit (1 = every temperature is °F; only if the frame is longer than 38) · b26/27–28 case temp sign + u16 BE / 10 · b29/30–31 cabin temp sign + u16 BE / 10.
+
+Captured: heating `00010001000100230300001EFFFF01F40000000085014602007800102C00023000000000000100000000C9`,
+off `00030001000100230300001EFFFF01F40000000000000002008200049C000262000000000001000000009D`.
+
+### MVP2 — service BD39, WRITE = BDF7, NOTIFY = BDF8
+Same status and `0E04` commands, plus (prefix, dpID, `00 00`, length, payload, CHK):
+- PIN `0A 0C`: `01 D1 D2 D3 D4`, factory 0000. Reply `0B 0C`: `01 D1 D2 D3 D4 R`, R 1 accepted, 2 refused.
+- Query `0A 0A`: `HH MM SS WD 00`, Monday 1; also sets the clock.
+- Level `06 07`: `N` (1-10). Target `07 06`: `value unit` (0 °C, 1 °F).
+
+### FDIK A5.0 — FFF0, WRITE = FFF2, NOTIFY = FFF1 (captures by [Menno000](https://github.com/Menno000/fdik_heater))
+Query `AA 55 02 CC 00 CD`. Buttons `AA 55 03 BB n CHK`: 1 power toggle, 2 up, 3 down, 5 level mode, 6 temperature mode.
+Replies, 7 B with an additive CHK: `BD state cabin+30 volts` (0 standby, 1 running, 2 cooldown, 4 ventilation) ·
+`DD mode target level` (level 1-6) · `ED fault`.
 
 ---
 ## 6. HeatGenie / Boygu (`AA F2`) — Service `0x181A` (dynamic write + notify chars)

@@ -299,3 +299,56 @@ def test_cmd_mode_ventilation_from_standby_turns_power_on():
     p.allow_ventilation = True
     frame = p.cmd_mode("ventilation")[0]
     assert frame[6:9] == b"\x01\x01\x03"              # power=1, mode=3 (ventilation)
+
+
+def _on_board(board, state=2, mode=1, param=7):
+    f = bytearray(CAPTURED)
+    f[8], f[10], f[11], f[12], f[14] = board, state, mode, param, 3
+    f[-1] = sum(f[:-1]) & 0xFF
+    p = CBFFProtocol()
+    assert p.parse(bytes(f))
+    return p
+
+
+def test_modes_by_board():
+    want = {1: ["ventilation", "boost"], 10: ["boost"], 11: ["ventilation"], 21: ["ventilation"], 2: []}
+    for board, extra in want.items():
+        assert _on_board(board).capabilities().modes == ["level", "temperature"] + extra
+    assert _on_board(10).cmd_mode("boost")[0][6:12] == bytes((1, 1, 4, 7, 0xFF, 0xFF))   # keeps the last value
+    with pytest.raises(ValueError):
+        _on_board(2).cmd_mode("boost")
+    with pytest.raises(ValueError):
+        _on_board(10, state=1).cmd_mode("boost")                                         # only while it is on
+
+
+def test_metadata_gives_the_languages_and_the_highest_level():
+    p = _on_board(2)
+    assert p.take_pending() == [build_feaa(0, 3)]
+    assert p.capabilities().level_range == (1, 10)
+    reply = bytearray(28)
+    reply[:8] = bytes((0xFE, 0xAA, 0, 0, 29, 0, 0x80, 3))
+    reply[16], reply[27] = 0b1001, 2                                                      # English and German, 5 levels
+    assert not p.parse(bytes(reply) + bytes((sum(reply) & 0xFF,)))
+    assert p.capabilities().level_range == (1, 5)
+    p.state.settings["language"] = 3
+    lang = next(s for s in p.capabilities().settings if s.key == "language")
+    assert lang.options == [(0, "Off"), (1, "English"), (3, "Russian"), (4, "German")]    # and the one in use
+    p.parse(CAPTURED)
+    assert p.take_pending() == []
+
+
+def test_metadata_is_asked_for_three_times_at_most():
+    p = CBFFProtocol()
+    asked = 0
+    for _ in range(50):
+        p.parse(CAPTURED)
+        asked += len(p.take_pending())
+    assert asked == 3
+
+
+def test_an_air_conditioner_is_not_a_heater():
+    f = bytearray(CAPTURED)
+    f[2] = 0x0A
+    f[-1] = sum(f[:-1]) & 0xFF
+    if f[0] == 0xFE:
+        assert not CBFFProtocol().parse(bytes(f))

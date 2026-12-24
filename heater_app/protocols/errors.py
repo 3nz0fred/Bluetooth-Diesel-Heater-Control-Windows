@@ -42,6 +42,10 @@ TABLES = {
         6: "Fan fault", 7: "Communication fault", 8: "Flame-out", 9: "Sensor fault",
         10: "Startup failure", 11: "CO alarm", 192: "CO alarm",
     },
+    "FDIK": {
+        2: "Voltage fault", 3: "Glow plug fault", 4: "Fuel pump fault", 5: "Overheating",
+        6: "Fan fault", 8: "Flame-out", 9: "Temperature sensor fault", 10: "Ignition failed",
+    },
     "NEO": {  # air heaters
         1: "Supply voltage low", 2: "Supply voltage high", 3: "Igniter fault", 4: "Fuel pump fault",
         5: "Overheating", 6: "Fan motor fault", 7: "Wiring fault", 8: "Flame-out",

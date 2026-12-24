@@ -97,6 +97,7 @@ def test_new_reply_is_not_stitched_to_a_broken_one():
 def test_hcalory_below_zero():
     f = bytearray(_status(case10=20, cab10=50))
     f[26] = f[29] = 1
+    f[38] = sum(f[8:38]) & 0xFF
     p = HcaloryProtocol()
     p.parse(bytes(f))
     assert p.state.cabin_temp == -5.0 and p.state.case_temp == -2.0

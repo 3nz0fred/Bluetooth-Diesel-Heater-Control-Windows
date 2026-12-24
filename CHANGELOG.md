@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.1.0] - 2026-12-24
+
+### Added
+- **Hcalory MVP2 heaters** (Bluetooth service BD39): readings, power, mode, level 1-10, target, clock and PIN. If your PIN setting is still 1234, the app tries Hcalory's factory PIN 0000 first.
+- **FDIK A5.0 heaters:** readings, faults, power, mode, level 1-6 and target.
+- **Max Heat** (AirHeaterBLE) and **Boost** (Sunster V2.1), shown as the Boost mode on the boards that have it, while the heater is running.
+- **Fan only** on Sunster V2.1 boards that support it, without the experimental switch.
+- **Level limits:** heaters with only 4 or 5 levels no longer offer 10 (AirHeaterBLE and Sunster V2.1).
+- **Sunster V2.1 languages:** only the languages your heater has are listed, once it reports them.
+- **HeaterCC clock sync.**
+- **Hcalory:** auto start / stop and the temperature unit.
+
+### Changed
+- **HeaterCC, Hcalory (MVP1) and FDIK levels:** these heaters only have up and down steps. The app now sends one step at a time and waits for the heater to show it. If it won't go higher, the app says so and remembers the limit on HeaterCC. Turbo and burn-off still send their steps in one go.
+
+### Fixed
+- **Hcalory (MVP1):** replies from real heaters were not recognised, so these heaters probably never connected.
+- **Sunster Neo:** a supply above 25.5 V (24 V systems) is now read correctly.
+
+These follow public captures and the makers' own apps, but have not been tried on a real heater of each type yet.
+
 ## [3.0.4] - 2026-12-24
 
 ### Fixed

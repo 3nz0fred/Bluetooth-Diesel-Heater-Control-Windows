@@ -1872,7 +1872,7 @@ function updateFanOptInUi() {
   if (!fam) {
     el.disabled = false;
     help.textContent = "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.";
-  } else if (fam === 'ABBA') {
+  } else if (fam === 'ABBA' || (!el.checked && ((snap.caps && snap.caps.modes) || []).includes('ventilation'))) {
     el.disabled = true;
     help.textContent = 'This heater already supports Fan only natively.';
   } else if (!FAN_LEVEL_FAMILIES.includes(fam)) {
@@ -2606,7 +2606,7 @@ if ($('updateCheckBtn')) {
     $('infoRevision').textContent = info.revision || '--';
     $('infoBuildDate').textContent = info.build_date || 'Source';
     $('about').textContent = `${info.name} ${info.version} (revision ${info.revision}${info.build_date ? `, built ${info.build_date}` : ''}). ` +
-      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC, Hcalory (MVP1) and HeatGenie / Boygu heaters. Open source under the MIT License.';
+      'Speaks AirHeaterBLE (AA55/AA66), Sunster V2.1, Sunster Neo, HeaterCC, Hcalory, FDIK and HeatGenie / Boygu heaters. Open source under the MIT License.';
   } catch (e) {
     S.cfg = {};
   }

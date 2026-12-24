@@ -23,7 +23,8 @@ FAMILY_LABELS = {
     "AA55": "AirHeaterBLE (AA55)", "AA55-enc": "AirHeaterBLE (AA55, encrypted)",
     "AA66": "AirHeaterBLE (AA66)", "AA66-enc": "AirHeaterBLE (AA66, encrypted)",
     "CBFF": "Sunster V2.1 (CBFF)", "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-    "HCALORY": "Hcalory (MVP1)", "HEATGENIE": "HeatGenie / Boygu",
+    "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "FDIK": "FDIK A5.0",
+    "HEATGENIE": "HeatGenie / Boygu",
 }
 CONNECT_HELP = ("Couldn't connect to {name}. Make sure the heater is powered and in range, and "
                 "close the phone app first — the heater only accepts one Bluetooth connection at a time.")
@@ -55,6 +56,8 @@ STILL_RESPONDING = "The heater is still responding to the last start/stop. Try a
 EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
 SLEEP_FINISH_S = 1.8
 CONNECT_TIMEOUT_S = 45.0        # finding the heater (20 s) plus connecting (20 s), see transport.py
+STEP_CONFIRM_S = 3.0            # how long one level/target step may take to show in the readings
+STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
 LEAVE_CONFIRM_S = 2.5           # how long leaving waits for the heater to confirm a stop/restore
 STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-off afresh
 MAX_RECONNECT_DELAY_S = 15.0
@@ -100,6 +103,8 @@ class HeaterController:
         self._usage_path = usage_path      # None: run time / fuel kept in memory only
         self._program_store = program_store
         self._cmd_tasks: set = set()
+        self._step_tasks: set = set()    # level/target changes being made step by step
+        self._step_unsettled = False     # a step was sent whose effect hasn't been seen
         self._emergency_epoch = 0        # bumped by every emergency stop
         self._awake = False
         self._factory = transport_factory or default_factory
@@ -343,7 +348,7 @@ class HeaterController:
     def set_level(self, n) -> dict:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
-        return self._command(lambda p: p.cmd_level(int(n)), f"level {n}", override=True)
+        return self._set_value("level", n, lambda p: p.cmd_level(int(n)), f"level {n}")
 
     def set_temp(self, c) -> dict:
         if self._emergency_busy():
@@ -354,7 +359,15 @@ class HeaterController:
             return {"ok": False, "error": "Invalid target temperature."}
         if not math.isfinite(cf):
             return {"ok": False, "error": "Invalid target temperature."}
-        return self._command(lambda p: p.cmd_temp(cf), f"target {cf}°C", override=True)
+        return self._set_value("temperature", cf, lambda p: p.cmd_temp(cf), f"target {cf}°C")
+
+    def _set_value(self, kind: str, value, builder, label: str) -> dict:
+        with self._lock:
+            p = self._proto
+        if p is None or kind not in p.stepped:
+            return self._command(builder, label, override=True)
+        return self._command(None, label, override=True, timeout_s=STEP_TIMEOUT_S,
+                             run=lambda p, epoch: self._run_steps(p, kind, float(value), label, epoch))
 
     def _override(self) -> None:
         with self._lock:
@@ -855,6 +868,8 @@ class HeaterController:
                             return None
                         kind = detect.classify(frame, mac)
                         kind = "CBFF" if kind == "CBFF-locked" else kind
+                        if kind == "HCALORY" and family == "HCALORY2":
+                            kind = family      # both generations send the same status
                         # a late reply to an earlier probe is just as good
                         hit = next((c for c in candidates if c[0] == kind and c[2] == notify_uuid), None)
                         if kind == family or hit is not None:
@@ -1022,7 +1037,7 @@ class HeaterController:
     async def _resend_emergency(self, p: Protocol) -> None:
         """Repeat the stop without waiting for a reading. Never on a toggle protocol, where a
         second blind toggle could start the heater again."""
-        if p.family == "ABBA":
+        if p.toggle_power:
             return
         try:
             for frame in p.cmd_power(False):
@@ -1097,7 +1112,9 @@ class HeaterController:
                 await asyncio.sleep(delay)
 
     # commands -------------------------------------------------------------
-    def _command(self, builder, label: str, epoch: Optional[int] = None, override: bool = False) -> dict:
+    def _command(self, builder, label: str, epoch: Optional[int] = None, override: bool = False,
+                 run=None, timeout_s: float = 0.0) -> dict:
+        replaces = override or epoch is not None     # a user or programme change, not a heater setting
         with self._lock:
             p, link = self._proto, self._link
             if epoch is None:
@@ -1114,9 +1131,15 @@ class HeaterController:
             return {"ok": False, "error": NOT_FRESH}
         if override:
             self._override()
-        fut = self._submit(self._run_command(p, builder, label, epoch))
+        if replaces:
+            self._loop.call_soon_threadsafe(self._cancel_steps)
+        fut = self._submit(run(p, epoch) if run else self._run_command(p, builder, label, epoch))
         try:
-            fut.result(float(self.config.get("command_timeout_s", 15.0)))
+            fut.result(max(timeout_s, float(self.config.get("command_timeout_s", 15.0))))
+        except concurrent.futures.CancelledError:
+            if epoch == self._emergency_epoch:
+                return {"ok": True, "replaced": True}      # a newer change took over
+            return {"ok": False, "error": "Cancelled by the emergency stop."}
         except concurrent.futures.TimeoutError:
             fut.cancel()  # a command reported as failed must never go out later
             msg = "The heater didn't respond in time, so the command was cancelled."
@@ -1175,7 +1198,7 @@ class HeaterController:
                 return False
             if poll_interval_s and now >= next_poll:
                 try:
-                    await self._write(p.write_uuid, p.status_request(), "prime status poll")
+                    await self._write(p.write_uuid, p.status_request(), "status poll")
                 except Exception:
                     pass
                 next_poll = self._loop.time() + poll_interval_s
@@ -1265,6 +1288,71 @@ class HeaterController:
                         )
         finally:
             self._cmd_tasks.discard(task)
+
+    async def _run_steps(self, p: Protocol, kind: str, value: float, label: str, epoch: int) -> None:
+        """Move a level or target with up/down presses, one at a time: the next press goes out
+        only once the heater reports the one before it."""
+        if self._cmd_lock is None:
+            self._cmd_lock = asyncio.Lock()
+        task = asyncio.current_task()
+        self._cmd_tasks.add(task)
+        self._step_tasks.add(task)
+        noun = "level" if kind == "level" else "target"
+
+        async def reading(predicate) -> bool:
+            with self._lock:
+                seq = self._status_seq
+            await self._write(p.write_uuid, p.status_request(), "status request")
+            return await self._wait_status(p, predicate, seq, STEP_CONFIRM_S, 0.6)
+
+        try:
+            async with self._cmd_lock:
+                if epoch != self._emergency_epoch:
+                    raise RuntimeError("Cancelled by the emergency stop.")
+                if self._step_unsettled:       # an earlier press may still be on its way into the readings
+                    for _ in range(2):
+                        await reading(lambda _p: True)
+                    self._step_unsettled = False
+                with self._lock:
+                    frames = p.cmd_mode(kind)
+                for frame in frames:
+                    await self._write(p.write_uuid, frame, label)
+                    await asyncio.sleep(0.25)
+                if not await reading(lambda pr: pr.step_value(kind) is not None):
+                    if p.state.power_on is False:
+                        raise RuntimeError(f"Start the heater before changing its {noun}.")
+                    raise RuntimeError(f"The heater didn't report its {noun}, so it was not changed.")
+                for _ in range(200):
+                    with self._lock:
+                        now, target = p.step_value(kind), p.step_target(kind, value)
+                        seq = self._status_seq
+                    if now is None:
+                        raise RuntimeError(f"The heater left {kind} mode, so its {noun} was not changed further.")
+                    if now == target:
+                        return
+                    up = target > now
+                    self._step_unsettled = True
+                    await self._write(p.write_uuid, p.cmd_step(kind, up), label)
+                    await asyncio.sleep(0.1)
+                    if await reading(lambda pr: pr.step_value(kind) != now):
+                        self._step_unsettled = False
+                        continue
+                    with self._lock:
+                        answers = self._status_seq - seq
+                    if self._link != "connected" or answers < 3:
+                        raise RuntimeError(f"The heater didn't confirm the change; its {noun} was last {now}.")
+                    if up:
+                        with self._lock:
+                            p.note_step_limit(kind, now)
+                        raise RuntimeError(f"The heater stopped at {noun} {now}, which may be its highest.")
+                    raise RuntimeError(f"The heater stopped at {noun} {now}.")
+        finally:
+            self._cmd_tasks.discard(task)
+            self._step_tasks.discard(task)
+
+    def _cancel_steps(self) -> None:
+        for task in list(self._step_tasks):
+            task.cancel()
 
     def _cancel_commands(self) -> None:
         current = asyncio.current_task()

@@ -630,3 +630,78 @@ def test_demo_end_to_end():
         assert c.snapshot(0)["history"]
     finally:
         c.shutdown()
+
+
+class SteppingAbba(FakeTransport):
+    """A HeaterCC heater that takes one step at a time, shows it one reading late and stops at level 6."""
+
+    def __init__(self, mode=0, value=4, top=6, on=1):
+        super().__init__()
+        self.mode, self.value, self.top, self.on = mode, value, top, on
+        self.shown = (mode, value)
+
+    async def connect(self, address, on_frame, on_disconnect):
+        await super().connect(address, on_frame, on_disconnect)
+        return {uuid16(0xFFF1): {"notify"}, uuid16(0xFFF2): {"write"}}
+
+    async def write(self, uuid, data):
+        self.writes.append(bytes(data))
+        if data == abba_build(0xBB, 0xA2):
+            self.value = min(self.top, self.value + 1)
+        elif data == abba_build(0xBB, 0xA3):
+            self.value = max(1, self.value - 1)
+        elif data == abba_build(0xBB, 0xAC):
+            self.mode, self.value = 0, 3                       # the heater picks its own level
+        elif data == abba_build(0xCC, 0):
+            f = bytearray(ABBA_RUNNING_L7)
+            f[4], f[5], f[6] = self.on, *self.shown
+            self.shown = (self.mode, self.value)
+            asyncio.get_running_loop().call_later(0.01, self.on_frame, bytes(f))
+
+    def steps(self):
+        return [d[4] for d in self.writes if d[3] == 0xBB]
+
+
+def _abba(make_ctrl, **kw):
+    c, t = make_ctrl(SteppingAbba(**kw))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["family"] == "ABBA" and c.snapshot(0)["fresh"], 10)
+    return c, t
+
+
+def test_levels_are_stepped_one_at_a_time_and_confirmed(make_ctrl):
+    c, t = _abba(make_ctrl)
+    assert c.set_level(6)["ok"]
+    assert t.steps() == [0xA2, 0xA2] and t.value == 6
+
+
+def test_a_level_after_a_mode_change_starts_from_the_heaters_own_level(make_ctrl):
+    c, t = _abba(make_ctrl, mode=1, value=22)
+    assert c.set_level(2)["ok"]
+    assert t.steps() == [0xAC, 0xA3] and t.value == 2
+
+
+def test_stepping_stops_at_the_heaters_highest_level(make_ctrl):
+    c, t = _abba(make_ctrl, value=5)
+    r = c.set_level(9)
+    assert not r["ok"] and "level 6" in r["error"]
+    assert t.steps() == [0xA2, 0xA2]
+    assert list(c.snapshot(0)["caps"]["level_range"]) == [1, 6]
+
+
+def test_no_step_while_the_heater_is_off(make_ctrl):
+    c, t = _abba(make_ctrl, value=0, on=0)
+    r = c.set_level(3)
+    assert not r["ok"] and "Start" in r["error"]
+    assert t.steps() == []
+
+
+def test_a_new_command_replaces_a_level_still_being_stepped(make_ctrl):
+    import threading
+    c, t = _abba(make_ctrl, value=1, top=10)
+    th = threading.Thread(target=c.set_level, args=(10,))
+    th.start()
+    assert wait_for(lambda: t.value >= 3)
+    assert c.set_level(2)["ok"]
+    th.join(10)
+    assert t.value == 2 and max(t.steps()) == 0xA3

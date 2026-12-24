@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import struct
 import time
-from typing import List, Optional
+from datetime import datetime
+from typing import Callable, List, Optional
 
 from . import errors
 from .base import (ALT_UNITS, TEMP_UNITS, Capabilities, Protocol, SettingSpec,
@@ -25,22 +26,18 @@ def build(op: int, arg: int = 0, unit: int = 0) -> bytes:
     return bytes(p)
 
 
-class ABBAProtocol(Protocol):
-    family = "ABBA"
-    service_uuid = uuid16(0xFFF0)
-    write_uuid = uuid16(0xFFF2)
-    notify_uuid = uuid16(0xFFF1)
+class ToggleProtocol(Protocol):
+    """A heater whose start and stop are the same button."""
 
     TOGGLE_CONFIRM_S = 6.0
+    toggle_power = True
+    power_frame = b""
 
     def __init__(self) -> None:
         super().__init__()
         self._toggle_expect: Optional[bool] = None
         self._toggle_at = 0.0
         self._toggle_sent = False
-
-    def status_request(self) -> bytes:
-        return build(0xCC, 0)
 
     def cmd_power(self, on: bool) -> List[bytes]:
         # Power is a toggle on this protocol: only send it when we know the
@@ -54,15 +51,45 @@ class ABBAProtocol(Protocol):
             raise ValueError("Still waiting for the heater to confirm the last start/stop.")
         self._toggle_expect, self._toggle_at = on, time.monotonic()
         self._toggle_sent = False
-        return [build(0xBB, POWER)]
+        return [self.power_frame]
 
     def note_sending(self, frame: bytes) -> None:
-        if bytes(frame) == build(0xBB, POWER):
+        if bytes(frame) == self.power_frame:
             self._toggle_sent, self._toggle_at = True, time.monotonic()
 
     def commands_cancelled(self) -> None:
         if not self._toggle_sent:      # it never left: nothing to wait for
             self._toggle_expect = None
+
+    def _toggle_seen(self) -> None:
+        if self._toggle_expect is not None and self.state.power_on == self._toggle_expect:
+            self._toggle_expect = None
+
+
+class ABBAProtocol(ToggleProtocol):
+    family = "ABBA"
+    service_uuid = uuid16(0xFFF0)
+    write_uuid = uuid16(0xFFF2)
+    notify_uuid = uuid16(0xFFF1)
+    stepped = ("level",)
+    power_frame = build(0xBB, POWER)
+
+    def __init__(self, clock: Optional[Callable[[], datetime]] = None) -> None:
+        super().__init__()
+        self._clock = clock or (lambda: datetime.now())
+        self._max_level = 10      # some models stop lower: learnt when a step up has no effect
+
+    def status_request(self) -> bytes:
+        return build(0xCC, 0)
+
+    def step_value(self, kind: str) -> Optional[int]:
+        return (self.state.set_level or None) if kind == self.state.mode == "level" else None  # 0: switched off
+
+    def cmd_step(self, kind: str, up: bool) -> bytes:
+        return build(0xBB, UP if up else DOWN)
+
+    def note_step_limit(self, kind: str, value: int) -> None:
+        self._max_level = clamp(value, 1, 10)
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_KEYS:
@@ -87,6 +114,10 @@ class ABBAProtocol(Protocol):
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         st = self.state.settings
+        if key == "sync_clock":
+            now = self._clock()
+            p = bytes((0xBA, 0xAB, 0x05, 0xEA, now.hour, now.minute, now.second, now.isoweekday() % 7))  # Sunday is 0
+            return [p + bytes((sum(p) & 0xFF,))]
         if key == "temp_unit":
             return [build(0xBB, UNIT_F if value else UNIT_C)]
         if key == "altitude_unit":
@@ -100,7 +131,8 @@ class ABBAProtocol(Protocol):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            modes=["level", "temperature", "ventilation"], absolute_level=False,
+            modes=["level", "temperature", "ventilation"], level_range=(1, self._max_level),
+            absolute_level=False,
             settings=[
                 SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
                 SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
@@ -108,6 +140,7 @@ class ABBAProtocol(Protocol):
                             help="Heater stops when the room is warm and restarts when it cools."),
                 SettingSpec("high_altitude", "High-altitude mode", "bool",
                             help="Adjusts fuel/air mix for thin air."),
+                SettingSpec("sync_clock", "Sync heater clock to PC", "action"),
             ])
 
     def frame_length(self, head: bytes) -> Optional[int]:
@@ -130,8 +163,7 @@ class ABBAProtocol(Protocol):
         s.phase_raw = status
         s.phase = PHASES.get(status, "unknown")
         s.power_on = status in (1, 4)
-        if self._toggle_expect is not None and s.power_on == self._toggle_expect:
-            self._toggle_expect = None
+        self._toggle_seen()
         unit_f = f[10] == 1
         s.temp_unit = "F" if unit_f else "C"
         if f[5] == 0xFF:
@@ -141,6 +173,8 @@ class ABBAProtocol(Protocol):
             s.error_code, s.error_text = 0, ""
             if f[5] == 0:
                 s.mode, s.set_level = "level", f[6]
+                if f[6] > self._max_level:
+                    self._max_level = 10
             elif f[5] == 1:
                 s.mode = "temperature"
                 s.set_temp = f_to_c(f[6]) if unit_f else f[6]

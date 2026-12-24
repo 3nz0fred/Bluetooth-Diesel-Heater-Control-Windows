@@ -108,3 +108,25 @@ def test_fahrenheit_target_says_so():
     p.parse(bytes(f))
     frame = p.cmd_temp(22)[0]
     assert frame[:7] == H("baab04db480001") and frame[7] == sum(frame[:7]) & 0xFF
+
+
+def test_clock_sync_matches_the_captured_packet():
+    from datetime import datetime
+    p = ABBAProtocol(clock=lambda: datetime(2026, 12, 27, 15, 42, 4))          # a Sunday
+    assert p.cmd_setting("sync_clock", 0) == [bytes.fromhex("baab05ea0f2a040091")]
+    assert "sync_clock" in {s.key for s in p.capabilities().settings}
+
+
+def test_a_level_the_heater_refuses_becomes_the_highest():
+    p = ABBAProtocol()
+    f = bytearray.fromhex("abba11cc01000600010c002e02bc000104d2000000")
+    p.parse(bytes(f))
+    assert p.step_value("level") == 6
+    p.note_step_limit("level", 6)
+    assert p.capabilities().level_range == (1, 6)
+    f[6] = 8                                                                   # it does go higher after all
+    p.parse(bytes(f))
+    assert p.capabilities().level_range == (1, 10)
+    f[6] = 0                                                                   # switched off: no level
+    p.parse(bytes(f))
+    assert p.step_value("level") is None

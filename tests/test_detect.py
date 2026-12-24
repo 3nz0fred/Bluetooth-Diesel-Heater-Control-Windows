@@ -41,6 +41,7 @@ def test_gatt_layouts():
     assert detect.families_for_gatt(abba) == [
         ("ABBA", uuid16(0xFFF2), uuid16(0xFFF1)),
         ("HCALORY", uuid16(0xFFF2), uuid16(0xFFF1)),
+        ("FDIK", uuid16(0xFFF2), uuid16(0xFFF1)),
     ]
 
     assert detect.families_for_gatt({uuid16(0x2A00): {"read"}}) == []

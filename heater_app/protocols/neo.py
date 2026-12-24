@@ -192,7 +192,8 @@ class NeoProtocol(Protocol):
             s.power_on = True
         elif raw in OFF_STATES:
             s.power_on = False
-        s.voltage = round(f[6] / 10, 1)
+        volts = (f[5] << 8) | f[6]        # 24 V systems need both bytes; on older units byte 5 is something else
+        s.voltage = round((volts if volts <= 320 else f[6]) / 10, 1)
         run_type = f[34]
         if run_type in RUN_TYPES:
             s.mode = RUN_TYPES[run_type]

@@ -277,3 +277,31 @@ def test_aa66_fault_family(raw, code, text):
     p = AAProtocol()
     assert p.parse(bytes(f))
     assert (p.state.error_code, p.state.error_text) == (code, text)
+
+
+def _board(version, mode=1, marker=0, on=1):
+    f = bytearray(48)
+    f[0], f[1], f[3], f[5], f[8], f[9], f[10] = 0xAA, 0x66, on, 3, mode, 20, 3
+    f[12], f[17], f[44] = 125, marker, version
+    p = AAProtocol()
+    assert p.parse(xor_password(bytes(f)))
+    return p
+
+
+def test_level_limit_by_board():
+    assert _board(6).capabilities().level_range == (1, 5)
+    assert _board(6, marker=0xF0).capabilities().level_range == (1, 5)
+    assert _board(2, marker=0xF0).capabilities().level_range == (1, 4)
+    assert _board(2).capabilities().level_range == (1, 10)
+    assert _board(6).cmd_level(10)[-1] == build(4, 5)
+
+
+def test_max_heat_on_board_5():
+    p = _board(5)
+    assert "boost" in p.capabilities().modes and "boost" not in _board(4).capabilities().modes
+    assert p.cmd_mode("boost") == [build(2, 4)]
+    assert _board(5, mode=4).state.mode == "boost"
+    with pytest.raises(ValueError):
+        _board(5, on=0).cmd_mode("boost")
+    with pytest.raises(ValueError):
+        _board(4).cmd_mode("boost")

@@ -10,12 +10,12 @@
 An open-source **Windows 10/11 desktop controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** over **Bluetooth Low Energy (BLE)** — ideal for campervans, vanlife, RVs, garages, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**.
 
 - **Download Latest Release:** [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)
-- **Windows Installer:** `BluetoothDieselHeaterControl-3.0.4-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
-- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-3.0.4-win64.exe`
+- **Windows Installer:** `BluetoothDieselHeaterControl-3.1.0-win64-setup.exe` (installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl` with Start Menu & Desktop shortcuts and Add/Remove Programs uninstaller)
+- **Portable single-file `.exe`:** `BluetoothDieselHeaterControl-3.1.0-win64.exe`
 - **Looking for Android?** See the companion [Bluetooth Diesel Heater Control for Android](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control).
 
 <p align="center">
-<img src="docs/screenshots/win-dashboard.png" alt="Version 3.0.4 dashboard: a live cutaway of the heater burning at level 7, with readings, dial and controls on glass panels" width="820">
+<img src="docs/screenshots/win-dashboard.png" alt="Version 3.1.0 dashboard: a live cutaway of the heater burning at level 7, with readings, dial and controls on glass panels" width="820">
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ displays a value the heater hasn't reported.
 | **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). |
 | **Stop / shutdown sequence** | Burn-off (if enabled), then fuel off, then fan cool-down (with approximate progress), then standby. Pressing Stop again, or "Stop now", skips the burn-off. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, or Hcalory. |
+| **Fan only** | Supported on `ABBA` and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, Hcalory, or FDIK. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby-only, fault-free safety gate with live countdown and Stop priming). |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap "Refilled" (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
@@ -78,9 +78,11 @@ The app supports and auto-detects all of them:
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
 | Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level (with level-target °C info), cleaning phase, `0x5C` config info, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Diagnostics → Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target) |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target, auto start/stop, °C/°F unit) |
+| Hcalory MVP2 (service BD39) | Hcalory | Full, as MVP1 plus PIN and clock. Built from public captures, not yet tried on a real heater |
+| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level, target. Built from public captures, not yet tried on a real heater |
 | HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (readings, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
-| Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Export a diagnostics log so support can be added |
+| Webasto Cronus | ThermoConnect | **Recognised only:** the app says so and sends nothing. Export a diagnostics log so support can be added |
 
 Protocol details and sources: [docs/protocol-research.md](docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

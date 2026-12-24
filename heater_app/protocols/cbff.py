@@ -24,6 +24,8 @@ DISPLAY_FAMILIES = ("XMZ", "TY", "DD1", "DD2")  # the top two bits of the displa
 MODES = {1: "level", 2: "temperature", 3: "ventilation", 4: "boost"}
 MODE_CODES = {v: k for k, v in MODES.items()}
 ON_STATES = {2, 5, 6}
+FAN_BOARDS, BOOST_BOARDS = (1, 11, 21), (1, 10)       # as the Sunster app offers them
+METADATA_AT = (1, 11, 21)                             # ask with these status replies until it answers
 
 # setting key -> (index in the 13-byte 03/01 payload, status byte offset)
 SETTING_SLOTS = {
@@ -65,7 +67,7 @@ def build_feaa(cmd1: int, cmd2: int, payload: bytes = b"") -> bytes:
 
 
 def _valid_feaa(f: bytes) -> bool:
-    return (len(f) >= 9 and f[0] == 0xFE and f[1] == 0xAA
+    return (len(f) >= 9 and f[0] == 0xFE and f[1] == 0xAA and f[2] != 0x0A  # 0x0A: an air conditioner
             and (f[4] | (f[5] << 8)) == len(f) and (sum(f[:-1]) & 0xFF) == f[-1])
 
 
@@ -97,6 +99,11 @@ class CBFFProtocol(Protocol):
         self._last_handshake = float("-inf")
         self._assume_off_until = 0.0
         self._assume_on_until = 0.0
+        self._board: Optional[int] = None
+        self._languages = 0                # bit n: language n + 1 is installed; 0 while unknown
+        self._max_level = 10
+        self._metadata = False
+        self._statuses = 0
 
     # -- framing ------------------------------------------------------------
     def _out(self, frame: bytes) -> bytes:
@@ -142,11 +149,17 @@ class CBFFProtocol(Protocol):
         return self._run(on, mode, self._param_for(mode))
 
     def _vent_supported(self) -> bool:
-        return self.allow_ventilation or self.state.mode == "ventilation"
+        return self.allow_ventilation or self._board in FAN_BOARDS or self.state.mode == "ventilation"
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_CODES:
             raise ValueError(f"Unsupported mode {mode}")
+        if mode == "boost":
+            if self._board not in BOOST_BOARDS:
+                raise ValueError("This heater doesn't offer Boost.")
+            if not self._on():
+                raise ValueError("Start the heater before switching to Boost.")
+            return self._run(True, mode, self._raw[12] if self._raw else 0)
         on = True if mode == "ventilation" else self._on()
         return self._run(on, mode, self._param_for(mode))
 
@@ -194,10 +207,12 @@ class CBFFProtocol(Protocol):
 
     def capabilities(self) -> Capabilities:
         st = self.state.settings
+        languages = [o for o in V21_LANGUAGES if not self._languages or o[0] in (0, st.get("language"))
+                     or self._languages >> (o[0] - 1) & 1]
         specs = [
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-            SettingSpec("language", "Voice / display language", "choice", V21_LANGUAGES),
+            SettingSpec("language", "Voice / display language", "choice", languages),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
             SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9,
@@ -212,7 +227,9 @@ class CBFFProtocol(Protocol):
         visible = [sp for sp in specs if sp.key in st]
         visible.append(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
         modes = ["level", "temperature", "ventilation"] if self._vent_supported() else ["level", "temperature"]
-        return Capabilities(modes=modes, settings=visible)
+        if self._board in BOOST_BOARDS or self.state.mode == "boost":
+            modes.append("boost")
+        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=visible)
 
     # -- parsing ------------------------------------------------------------
     def is_partial_head(self, head: bytes) -> bool:
@@ -261,6 +278,9 @@ class CBFFProtocol(Protocol):
                 self.encrypt = was_enc
                 self._locked, self.problem = 0, None
                 self._decode_status(f)
+                self._statuses += 1
+                if not self._metadata and self._statuses in METADATA_AT:
+                    self._pending.append(self._out(build_feaa(0x00, 0x03)))
                 return True
             if _valid_feaa(f):
                 self.encrypt = was_enc
@@ -268,6 +288,10 @@ class CBFFProtocol(Protocol):
                     self.authenticated = f[8] == 0x01
                     if not self.authenticated:
                         self.problem = PIN_PROBLEM
+                elif f[6] == 0x80 and f[7] == 0x03 and len(f) >= 29:
+                    self._metadata = True
+                    self._languages = f[16] | (f[17] << 8)
+                    self._max_level = {1: 4, 2: 5}.get(f[27], 10)
                 return False
         return False
 
@@ -286,6 +310,7 @@ class CBFFProtocol(Protocol):
         self._raw = bytes(f)
         s = self.state
         version = f[2] if f[0] == 0xCB else 0
+        self._board = f[8] if f[0] == 0xFE else None
         run_state, run_mode, run_param = f[10], f[11], f[12]
         step = f[14]
         s.power_on = run_state in ON_STATES and step not in (4, 5)

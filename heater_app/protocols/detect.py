@@ -7,7 +7,8 @@ from .aa import AAProtocol
 from .abba import ABBAProtocol
 from .base import Protocol, uuid16
 from .cbff import CBFFProtocol, _valid_feaa, crypt
-from .hcalory import HcaloryProtocol, has_hcalory_prefix
+from .fdik import STATUS, FDIKProtocol, valid_fdik
+from .hcalory import Hcalory2Protocol, HcaloryProtocol, has_hcalory_prefix
 from .heatgenie import HeatGenieProtocol
 from .neo import NeoProtocol
 
@@ -23,7 +24,7 @@ NOTIFIES = {"notify", "indicate"}
 Candidate = Tuple[str, str, str]  # family, write uuid, notify uuid
 LABELS = {"AA": "AirHeaterBLE (AA55/AA66)", "CBFF": "Sunster V2.1 (CBFF)",
           "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-          "HCALORY": "Hcalory (MVP1)", "HEATGENIE": "HeatGenie / Boygu"}
+          "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "FDIK": "FDIK A5.0", "HEATGENIE": "HeatGenie / Boygu"}
 
 
 def recognised_only(
@@ -68,8 +69,11 @@ def families_for_gatt(
         if "notify" in p1 and p2 & WRITES:
             out.append(("ABBA", FFF2, FFF1))
             out.append(("HCALORY", FFF2, FFF1))
+            out.append(("FDIK", FFF2, FFF1))
     elif p1 is not None and p1 & WRITES and "notify" in p1 and FFE1 not in chars:
         out += [("CBFF", FFF1, FFF1), ("AA", FFF1, FFF1)]
+    if chars.get(BDF7, set()) & WRITES and chars.get(BDF8, set()) & NOTIFIES:
+        out.append(("HCALORY2", BDF7, BDF8))
     sv = {s.lower() for s in services} if services else set()
     if ENV_SENSING in sv:
         scoped = {k.lower() for k in (service_chars or {}).get(ENV_SENSING, ())}
@@ -98,6 +102,8 @@ def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
         return "CBFF"
     if frame[:2] == b"\xAB\xBA":
         return "ABBA"
+    if valid_fdik(frame, (STATUS,)):
+        return "FDIK"
     if has_hcalory_prefix(frame):
         return "HCALORY"
     if HeatGenieProtocol().parse(frame):
@@ -113,6 +119,7 @@ def frame_length(head: bytes, mac: Optional[str]) -> Optional[int]:
         CBFFProtocol(mac=mac).frame_length,
         NeoProtocol().frame_length,
         ABBAProtocol().frame_length,
+        FDIKProtocol().frame_length,
         HcaloryProtocol().frame_length,
         HeatGenieProtocol().frame_length,
     ):
@@ -150,6 +157,10 @@ def make(family: str, cfg: dict, mac: Optional[str],
         p = ABBAProtocol()
     elif family == "HCALORY":
         p = HcaloryProtocol()
+    elif family == "HCALORY2":
+        p = Hcalory2Protocol(pin=pin)
+    elif family == "FDIK":
+        p = FDIKProtocol()
     elif family == "HEATGENIE":
         p = HeatGenieProtocol()
     else:
@@ -169,4 +180,6 @@ def probe_frames(family: str, cfg: dict, mac: Optional[str]) -> List[bytes]:
         return frames
     if family == "NEO":
         return p.handshake()  # its replies identify the heater; polling waits for its altitude
-    return [p.status_request()]
+    if family == "FDIK":
+        return [p.status_request()] * 2  # it answers with its status and its settings in turn
+    return p.handshake() + [p.status_request()]

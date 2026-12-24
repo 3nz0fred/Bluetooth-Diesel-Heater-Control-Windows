@@ -175,3 +175,14 @@ def test_parse_garbage_returns_false():
     p = NeoProtocol()
     for junk in (b"", b"\x5a", os.urandom(39)[:5], H("5a25") + bytes(10)):
         assert p.parse(junk) is False
+
+
+def test_voltage_of_a_24_volt_system():
+    f = bytearray(39)
+    f[0], f[1], f[5], f[6], f[34] = 0x5A, 37, 1, 0x18, 1           # 0x0118 = 28.0 V
+    p = NeoProtocol()
+    p.parse(bytes(f))
+    assert p.state.voltage == 28.0
+    f[6] = 126                                                      # byte 5 isn't part of the voltage here
+    p.parse(bytes(f))
+    assert p.state.voltage == 12.6

@@ -25,7 +25,7 @@ SETTING_CMDS = {
 STEPS = {0: "standby", 1: "self_test", 2: "ignition", 3: "running", 4: "cooldown",
          6: "ventilation"}
 MODES = {0: "manual", 1: "level", 2: "temperature", 3: "ventilation"}
-MODE_CODES = {"level": 1, "temperature": 2, "ventilation": 3}
+MODE_CODES = {"level": 1, "temperature": 2, "ventilation": 3, "boost": 4}
 
 
 def build(cmd: int, arg: int, pin: int = 1234) -> bytes:
@@ -47,6 +47,8 @@ class AAProtocol(Protocol):
 
     VENT_BOARDS = (3, 4, 5)  # mainboard versions the reference implementation enables fan-only on
 
+    MAX_HEAT_BOARD = 5
+
     def __init__(self, pin: int = 1234,
                  clock: Optional[Callable[[], Tuple[int, int]]] = None,
                  allow_ventilation: bool = False) -> None:
@@ -56,6 +58,7 @@ class AAProtocol(Protocol):
         self.encrypted = False
         self.allow_ventilation = allow_ventilation  # user opt-in (experimental)
         self._mainboard: Optional[int] = None
+        self._max_level = 10
 
     def _vent_supported(self) -> bool:
         return (self.allow_ventilation or self._mainboard in self.VENT_BOARDS
@@ -77,6 +80,11 @@ class AAProtocol(Protocol):
         if mode == "ventilation" and not self._vent_supported():
             raise ValueError("This heater doesn't offer fan-only mode. "
                              "You can try it via Settings → Try fan-only on this heater.")
+        if mode == "boost":
+            if self._mainboard != self.MAX_HEAT_BOARD:
+                raise ValueError("This heater doesn't offer Max Heat.")
+            if not self.state.power_on:
+                raise ValueError("Start the heater before switching to Max Heat.")
         return [self._b(CMD_MODE, MODE_CODES[mode])]
 
     # CMD_VALUE means "level" or "target" depending on the heater's current mode,
@@ -130,7 +138,9 @@ class AAProtocol(Protocol):
         if self.encrypted:  # these heaters report their settings: hide what they don't support
             s = [sp for sp in s if sp.kind == "action" or sp.key in self.state.settings]
         modes = ["level", "temperature"] + (["ventilation"] if self._vent_supported() else [])
-        return Capabilities(modes=modes, settings=s)
+        if self._mainboard == self.MAX_HEAT_BOARD:
+            modes.append("boost")
+        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=s)
 
     # -- parsing ----------------------------------------------------------
     def frame_length(self, head: bytes) -> Optional[int]:
@@ -205,6 +215,9 @@ class AAProtocol(Protocol):
         self.family = "AA66-enc" if aa66 else "AA55-enc"
         s = self.state
         self._common(f[3], f[5], f[8])
+        if f[8] == 4:
+            s.mode = "boost"
+        self._max_level = 5 if f[44] == 6 else 4 if f[17] == 0xF0 else 10
         s.altitude = int(round(struct.unpack_from(">H", f, 6)[0] / 10))
         unit_f = f[27] == 1
         s.temp_unit = "F" if unit_f else "C"

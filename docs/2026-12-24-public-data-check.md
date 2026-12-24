@@ -36,13 +36,26 @@ Most of the sources outside the AA family trace back to that one project, so the
 - Hcalory: power, mode and step commands, readings in degrees C.
 - HeatGenie: commands, readings, fault list, fuel priming.
 
-## Not changed
+## Added later the same day
 
-| Heater | Difference | Why it was left |
+Everything first listed here as "not changed" was then added, except the last table. None of it has been tried on a
+real heater.
+
+| Heater | Added | Evidence |
 |---|---|---|
-| AirHeaterBLE | Some boards have 4 or 5 levels; one has "Max Heat" | A new feature |
-| Sunster V2.1 | Fan-only and "Plus" by board type; the heater's own language list | A new feature |
-| HeaterCC | No clock sync; one captured controller has 6 levels and needs each step confirmed | A new feature, and level counts vary |
-| Hcalory | No automatic start/stop or unit setting; MVP2 and MVP3 not supported | A new feature |
-| Sunster Neo | A supply above 25.5 V may be read too low | Unclear whether every controller uses the extra byte |
-| Webasto Cronus, FDIK A5.0, Belief/JP, MaXpeedingRods | Not supported | A new feature |
+| AirHeaterBLE | 4 or 5 levels, and "Max Heat", by board | Public project |
+| Sunster V2.1 | Fan-only and "Plus" by board type; the heater's own languages and highest level | Public project |
+| HeaterCC | Clock sync; levels changed one confirmed step at a time, and the highest level learnt | Captured packet; captured 6-level controller |
+| Hcalory | Automatic start/stop, temperature unit | Public project, captured status replies |
+| Hcalory MVP2 (BD39) | Full support | Captured status and PIN replies; commands from the public project |
+| Hcalory MVP1 | Replies starting `00 01` and `00 03` accepted (only `00 02` was) | Captured status replies |
+| Sunster Neo | Supply voltage above 25.5 V | Public project |
+| FDIK A5.0 | Full support | Captures published by Menno000 |
+
+## Still not supported
+
+| Heater | Why |
+|---|---|
+| Webasto Cronus, Belief/JP | No message from a real heater is public, and some models are water heaters. Guessing is not safe |
+| MaXpeedingRods | Needs secret keys from the owner's cloud account, and is untested even in the public project |
+| Hcalory models numbered after MVP2 on service FFF0 | Told apart by their advertisement; no capture of one |
