@@ -151,3 +151,28 @@ def test_api_updater_bridge():
     assert wired.download_update() == {"ok": True, "state": "downloading"}
     assert wired.cancel_update() == {"ok": True, "state": "available"}
     assert wired.install_update() == {"ok": True}
+
+
+def test_exported_log_hides_the_hcalory_pin():
+    from heater_app.api import _redact_tx_hex
+    from heater_app.protocols.hcalory import Hcalory2Protocol
+    sent = Hcalory2Protocol(pin=4321).handshake()[0].hex(" ")
+    assert _redact_tx_hex(sent) == "00 02 00 01 00 01 00 0a 0c 00 00 05 01 ** ** ** ** **"
+    reply = "00 03 00 01 00 01 00 0b 0c 00 00 06 01 01 02 03 04 01 1e"      # the heater repeats the PIN
+    assert _redact_tx_hex(reply) == "00 03 00 01 00 01 00 0b 0c 00 00 06 01 ** ** ** ** 01 **"
+    status = "00 03 00 01 00 01 00 23 03 00 00 1a 00"
+    assert _redact_tx_hex(status) == status
+
+
+def test_exported_log_hides_the_pin_in_received_frames(tmp_path):
+    class Ctrl:
+        def snapshot(self, _since):
+            return {"device": None, "family_label": "Hcalory (MVP2)", "state": None}
+
+        def log_entries(self):
+            return [{"t": 0.0, "dir": "rx", "note": "",
+                     "hex": "00 03 00 01 00 01 00 0b 0c 00 00 06 01 01 02 03 04 01 1e"}]
+
+    res = Api(Ctrl(), {}, save=lambda c: None, export_dir=tmp_path).export_log()
+    text = open(res["path"], encoding="utf-8").read()
+    assert "01 02 03 04" not in text and "0b 0c" in text

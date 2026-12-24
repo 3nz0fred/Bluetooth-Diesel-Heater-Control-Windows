@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.1.1] - 2026-12-24
+
+### Fixed
+- **Exported logs no longer show the PIN of Hcalory MVP2 heaters.** If you exported a log from 3.1.0 with one of these heaters, don't share it.
+
+### Changed
+- Shorter wording about heater brands on the Info tab.
+
 ## [3.1.0] - 2026-12-24
 
 ### Added
@@ -195,7 +203,7 @@ These follow the makers' own apps and public captures, but have not been tried o
 ## [2.1.0] - 2026-11-30
 
 ### Changed
-- Renamed to **Bluetooth Diesel Heater Control**: an independent, unofficial app with no ties to
+- Renamed to **Bluetooth Diesel Heater Control**: an independent app with no ties to
   any heater maker (disclaimer in the README). The program is now
   `BluetoothDieselHeaterControl.exe`, and the repository is renamed to match.
 - Settings move to `%APPDATA%\BluetoothDieselHeaterControl`; your old settings are copied over

@@ -1,13 +1,13 @@
 """Bluetooth Diesel Heater Control: diesel heater BLE controller.
 
-Independent, unofficial app. Not affiliated with, endorsed by or connected to
-Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
+Not affiliated with any heater manufacturer. Brand names are used only to describe
+compatibility.
 
 Copyright (C) 2026 3nz0fred
 SPDX-License-Identifier: MIT
 """
 
-__version__ = "3.1.0"
+__version__ = "3.1.1"
 APP_NAME = "Bluetooth Diesel Heater Control"
 LICENSE = "MIT"
 

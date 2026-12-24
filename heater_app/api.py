@@ -26,8 +26,18 @@ def _redact_mac(text: str) -> str:
     return _MAC_RE.sub(lambda m: f"**:**:**:{m.group(2)}", text)
 
 
+def _redact_hcalory_pin(hex_str: str) -> str:
+    """Hcalory MVP2 sign-in: the PIN is in our message and repeated in the heater's reply."""
+    parts = hex_str.split()
+    if len(parts) >= 18 and parts[0] == "00" and parts[7] in ("0a", "0b") and parts[8] == "0c":
+        for i in (13, 14, 15, 16, -1):
+            parts[i] = "**"
+        return " ".join(parts)
+    return hex_str
+
+
 def _redact_tx_hex(hex_str: str) -> str:
-    parts = hex_str.strip().split()
+    parts = _redact_hcalory_pin(hex_str).strip().split()
     if len(parts) >= 8 and parts[0].lower() == "aa" and parts[1].lower() in ("55", "66"):
         parts[2] = "**"
         parts[3] = "**"
@@ -183,7 +193,7 @@ class Api:
                      f"State: {snap.get('state')}", ""]
             for e in self._c.log_entries():
                 stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
-                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else e["hex"]
+                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else _redact_hcalory_pin(e["hex"])
                 lines.append(f"{stamp}  {e['dir'].upper():5}  {hx:<150}  {_redact_mac(e['note'])}".rstrip())
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             return {"ok": True, "path": str(path)}

@@ -5,8 +5,6 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Android Companion](https://img.shields.io/badge/Android-Companion%20App-3DDC84)](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control)
 
-> Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.
-
 A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters over Bluetooth**. It works with 2 kW, 5 kW and 8 kW parking heaters that use the **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, HeaterCC / AirHeaterCC or FDIK** boards and apps, and takes the place of the maker's phone app. Made for campervans, motorhomes, boats, garages and workshops.
 
 **[Download for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)** · [Supported heaters](#supported-heaters) · [What's new](CHANGELOG.md) · [Android app](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control)
@@ -58,8 +56,8 @@ A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters
 ## Download and install
 You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
 
-- **Installer:** `BluetoothDieselHeaterControl-3.1.0-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
-- **Portable:** `BluetoothDieselHeaterControl-3.1.0-win64.exe` is a single file that runs without installing
+- **Installer:** `BluetoothDieselHeaterControl-3.1.1-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.1.1-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -100,7 +98,7 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app d
 
 **Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated.
 
-Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs redact BLE MACs, PINs, and Neo passwords.
+Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs hide PINs, Neo passwords and half of the Bluetooth address.
 
 ## Supported heaters
 Diesel heaters sold under many brands use different Bluetooth protocols, depending on their controller board.
@@ -155,6 +153,6 @@ see the **Info** tab in the app, or the `.exe`'s Properties → Details. Builds 
 GitHub release for each version tag (X.Y.Z).
 
 ## Licence
-Copyright (C) 2026 3nz0fred.
+Copyright (C) 2026 3nz0fred. Not affiliated with any heater manufacturer. Brand names are used only to describe compatibility.
 
 This program is released under the MIT License; see [LICENSE](LICENSE).
