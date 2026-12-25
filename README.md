@@ -125,7 +125,7 @@ The app works out which one yours uses when it connects:
 | HeaterCC "ABBA" | AirHeaterCC | Power, thermostat, level, fan only, weekly timers, clock sync. Units, auto start/stop with its restart and stop limits, high-altitude mode. Voltage, altitude, faults |
 | HeatGenie / Boygu (service 181A) | HeatGenie | Power, thermostat, level, fan only, weekly timers, clock sync, °C/°F, **fuel pump priming**, and auto start/stop on boards that have it. Fan speed, pump, glow plug, intake and outlet readings, firmware, rated power, and altitude where a sensor is fitted |
 | Hcalory MVP1 / W1 (service FFF0) | Hcalory | Power, thermostat, level 1 to 6, fan only, clean-out, timers, auto start/stop, units, high-altitude mode. Voltage, altitude and its correction where reported, faults |
-| Hcalory MVP1.2 and 1.3 (service FFF0) | Hcalory | As MVP1, with a PIN and level 1 to 10. New in 3.1.2, built only from the maker's app |
+| Hcalory MVP1.2 and 1.3 (service FFF0) | Hcalory | As MVP1, with a PIN and level 1 to 10. New in 3.1.2 |
 | Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, level 1 to 10, timers by weekday, CO reading and limit, fuel used, firmware |
 | FDIK A5.0 | Parking Heater | Power, thermostat, level 1 to 6. Room temperature, voltage, faults |
 | Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
