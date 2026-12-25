@@ -7,7 +7,10 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 PHASES = ("off", "standby", "self_test", "ignition", "running", "cooldown",
-          "priming", "ventilation", "shutting_down", "fault", "unknown")
+          "priming", "ventilation", "cleaning", "waiting", "shutting_down", "fault", "unknown")
+# "waiting": switched on, but stopped until the room cools; it lights by itself
+ASK_AT = (1, 11, 21)          # ask for the slower readings with these status replies until they come
+REFRESH_EVERY = 60            # status replies between reads of timers that may be changed on the heater
 
 
 def uuid16(x: int) -> str:
@@ -24,6 +27,33 @@ def c_to_f(c: float) -> int:
 
 def f_to_c(f: float) -> float:
     return round((f - 32) * 5 / 9, 1)
+
+
+@dataclass
+class Timer:
+    """One start, by the heater's own clock."""
+    enabled: bool = False
+    days: int = 127                       # bit 0 Monday to bit 6 Sunday; 0: once, at the next such time
+    on: int = 0                           # minutes after midnight
+    off: int = 0
+    minutes: Optional[int] = None         # a run time in place of the off time; 0: until stopped
+    repeat: bool = True                   # every week, not just once
+    mode: Optional[str] = None
+    value: Optional[int] = None           # level, or target in the heater's own unit
+
+
+@dataclass
+class TimerSpec:
+    count: int                            # how many the heater holds
+    per_day: bool = False                 # one per weekday, Monday first
+    fixed: bool = False                   # always exactly `count` of them
+    choose_days: bool = False
+    once: bool = False                    # per_day only: each can run just once
+    run_time: bool = False                # timers have a run time, not an off time
+    run_step: int = 1
+    minute_step: int = 1
+    modes: List[str] = field(default_factory=list)
+    reported: bool = True                 # False: the heater never says what is set
 
 
 @dataclass
@@ -48,6 +78,7 @@ class HeaterState:
     priming_remaining_s: Optional[int] = None
     settings: Dict[str, int] = field(default_factory=dict)
     info: Dict[str, str] = field(default_factory=dict)
+    timers: Optional[List[Timer]] = None  # None: not reported (yet)
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -64,23 +95,28 @@ class SettingSpec:
     experimental: bool = False
     help: str = ""
     step: int = 1
+    button: str = ""                           # an action's button text
 
 
 @dataclass
 class Capabilities:
     modes: List[str]
     level_range: Tuple[int, int] = (1, 10)
+    level_step: int = 1
     temp_range: Tuple[int, int] = (8, 36)
     absolute_level: bool = True
     supports_priming: bool = False
     settings: List[SettingSpec] = field(default_factory=list)
+    timers: Optional[TimerSpec] = None
+    prime_faults: Tuple[int, ...] = ()    # fault codes that do not stand in the way of priming
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
 
 
 # Shared option tables -------------------------------------------------------
-LANGUAGES = [(0, "English"), (1, "Chinese"), (2, "Russian"), (3, "Silent"), (4, "German")]
+LANGUAGES = [(0, "English"), (1, "Chinese"), (2, "Russian"), (3, "Silent"), (4, "German"),
+             (5, "Turkish"), (6, "Korean")]
 V21_LANGUAGES = list(enumerate(("Off", "English", "Chinese", "Russian", "German", "Turkish", "Korean",
                                 "French", "Polish")))  # Sunster V2.1 numbers them differently
 TEMP_UNITS = [(0, "°C"), (1, "°F")]
@@ -104,6 +140,9 @@ class Protocol(ABC):
         self.state = HeaterState()
         self._pending: List[bytes] = []
         self.problem: Optional[str] = None  # user-facing link problem (e.g. PIN refused)
+        # (minutes, when) of the sync the heater's reported time comes from; kept between connections
+        self.clock_set: Optional[Tuple[int, float]] = None
+        self._statuses = 0
 
     @property
     def controls_locked(self) -> Optional[str]:
@@ -138,6 +177,71 @@ class Protocol(ABC):
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
+
+    # -- timers -------------------------------------------------------------
+    MAX_RUN_MIN = 600
+
+    def cmd_timers(self, items: list) -> List[bytes]:
+        raise ValueError(f"Timers are not supported by {self.family}")
+
+    def _check_timers(self, items: list) -> List[Timer]:
+        """The requested timers, checked: a timer starts a heater with nobody there, so nothing is guessed."""
+        spec = self.capabilities().timers
+        if spec is None or (spec.reported and self.state.timers is None):
+            raise ValueError("The heater hasn't reported its timers yet.")
+        if len(items) > spec.count or ((spec.fixed or spec.per_day) and len(items) != spec.count):
+            raise ValueError(f"This heater holds {spec.count} timers.")
+        out = []
+        for i, item in enumerate(items):
+            t = Timer(**item)
+            t.enabled, t.on, t.off = bool(t.enabled), int(t.on), int(t.off)
+            t.days = 1 << i if spec.per_day else int(t.days) & 127 if spec.choose_days else 127
+            t.repeat = bool(t.repeat) if spec.per_day and spec.once else t.days != 0
+            if not (0 <= t.on < 1440 and 0 <= t.off < 1440):
+                raise ValueError("Timer times must be between 00:00 and 23:59.")
+            if spec.run_time:
+                t.off, t.minutes = 0, int(t.minutes or 0)
+                if not 0 <= t.minutes <= self.MAX_RUN_MIN:
+                    raise ValueError(f"A timer can run for up to {self.MAX_RUN_MIN} minutes.")
+            else:
+                t.minutes = None
+                if t.enabled and t.on == t.off:
+                    raise ValueError("A timer's start and stop times must differ.")
+            if not spec.modes:
+                t.mode = t.value = None
+            elif t.mode is None:
+                if t.enabled:
+                    raise ValueError("Choose what the heater should do when the timer starts it.")
+                t.value = None
+            else:
+                if t.mode not in spec.modes or t.value is None:
+                    raise ValueError("Choose what the heater should do when the timer starts it.")
+                t.value = int(t.value)
+            out.append(t)
+        return out
+
+    def _read_timers(self) -> bytes:
+        raise NotImplementedError
+
+    def _unanswered(self) -> List[bytes]:
+        """Requests for the slower readings the heater hasn't given yet."""
+        return [] if self.state.timers is not None else [self._read_timers()]
+
+    def _ask(self) -> None:
+        """Call once per status."""
+        self._statuses += 1
+        if self._statuses in ASK_AT:
+            self._pending += self._unanswered()
+        elif self._statuses % REFRESH_EVERY == 0 and self.state.timers is not None:
+            self._pending.append(self._read_timers())
+
+    def _need_standby(self, what: str) -> None:
+        if self.state.power_on is not False or self.state.phase not in ("off", "standby"):
+            raise ValueError(f"{what} can only be started while the heater is off and has cooled down.")
+
+    def _need_stop(self) -> None:
+        if self.state.phase in ("ventilation", "cleaning", "waiting"):
+            raise ValueError("Press Stop first, then choose another mode.")
 
     # -- values that can only be stepped ----------------------------------
     def step_value(self, kind: str) -> Optional[int]:

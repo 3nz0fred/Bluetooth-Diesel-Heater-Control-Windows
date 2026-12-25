@@ -51,13 +51,13 @@ A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters
 - **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
 - **Diagnostics:** a live log of every Bluetooth message, which you can export
 - **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
-- **Demo heater** built in, so you can try everything without a heater
+- **Demo heater** built in, with the features of every supported make, so you can try everything without one. Your own heater may show fewer
 
 ## Download and install
 You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
 
-- **Installer:** `BluetoothDieselHeaterControl-3.1.1-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
-- **Portable:** `BluetoothDieselHeaterControl-3.1.1-win64.exe` is a single file that runs without installing
+- **Installer:** `BluetoothDieselHeaterControl-3.1.2-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.1.2-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -69,9 +69,9 @@ You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either 
 
 | Area | What you get |
 |---|---|
-| Dashboard | A live cutaway of the heater driven by its own readings, room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), readings, fault banner with plain-language fault text. Scroll down for the **fuel tank**, the **soot** in the burner and more readings. Drag to turn the heater |
+| Dashboard | A live cutaway of the heater driven by its own readings, room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), readings, fault banner with plain-language fault text. Scroll down for the **fuel tank**, the **soot** in the burner and the last 15 minutes. Drag to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
-| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, auto update check |
+| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, clock sync. The heater's own **weekly timers**. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, automatic clock sync, auto update check |
 | Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
 | Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install), MIT licence, and third-party notices |
 
@@ -85,8 +85,11 @@ displays a value the heater hasn't reported.
 | **Turbo** | Full power (your heater's highest level) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). |
 | **Stop / shutdown sequence** | Burn-off (if enabled), then fuel off, then fan cool-down (with approximate progress), then standby. Pressing Stop again, or "Stop now", skips the burn-off. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Supported on `ABBA` and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, Hcalory, or FDIK. |
-| **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby-only, fault-free safety gate with live countdown and Stop priming). |
+| **Fan only** | Supported on HeaterCC, HeatGenie / Boygu, Sunster Neo and Hcalory, and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not available on FDIK. |
+| **Clean-out** | Sunster Neo and Hcalory: the heater's own clean-out programme. Starts only while the heater is off and has cooled down. |
+| **Auto start/stop** | HeatGenie boards that have it: the heater stops when the room is warm and lights by itself when it cools. Elsewhere it is a switch in the heater's settings. |
+| **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer, every day, under Settings. A Neo heater can't report its timers, so the app shows the ones it sent. |
+| **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby only, with a live countdown and Stop priming). Any fault other than a flame-out or failed ignition must be cleared first. |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap "Refilled" (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.
@@ -108,16 +111,16 @@ The app works out which one yours uses when it connects:
 |---|---|---|
 | AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Everything the heater reports. Boards with 4 or 5 levels show the right number, and **Boost** (Max Heat) appears on boards that have it |
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Everything the heater reports. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target, level, room temperature, faults, voltage (12 V and 24 V), altitude, cleaning phase. Tank, pump and work-mode settings are shown but not changed |
-| HeaterCC "ABBA" | AirHeaterCC | Readings, faults, power, mode, level, target, fan only, clock sync |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Readings, power, mode, level, target, auto start/stop, °C/°F |
-| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN and clock. New in 3.1.0 |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target, level, room temperature, faults, voltage (12 V and 24 V), altitude, exchanger temperature, fan and pump speed, fuel level, run time, serial number. Fan only, clean-out, timers, units, voice, max heat, auto start/stop, tank and pump size |
+| HeaterCC "ABBA" | AirHeaterCC | Readings, faults, power, mode, level, target, fan only, clock sync, timers, restart and stop differences |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Readings, power, mode, level, target, fan only, clean-out, auto start/stop, timers, units, altitude and correction, fault names |
+| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, timers by weekday, CO reading and limit, fuel used, firmware |
 | FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level 1–6, target. New in 3.1.0 |
-| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Readings, faults, power, mode, level, target, °C/°F, clock sync, fuel pump priming |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Readings, faults, power, mode, level, target, °C/°F, fan only, auto start/stop, timers, fan speed, pump and glow plug readings, firmware, clock sync, fuel pump priming |
 | Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
 
-**How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0,
-including Hcalory MVP2 and FDIK, have not been tried on a real heater of each type yet. Tell us how yours does,
+**How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0 and 3.1.2,
+including Hcalory MVP2, FDIK and the heater timers, have not been tried on a real heater of each type yet. The AirHeaterBLE timer and clock sync have. Tell us how yours does,
 working or not, with the [heater report form](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues/new?template=heater-report.yml).
 
 HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level. The app sends one step at a time and

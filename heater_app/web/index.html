@@ -109,7 +109,7 @@
         <div class="connect-intro">
           <svg class="connect-mark"><use href="#i-bt"/></svg>
           <h1 id="connectTitle">No heater connected</h1>
-          <p id="connectText">Close the phone app first. The heater only talks to one device at a time. Then find it here.</p>
+          <p id="connectText">Close the phone app first. The heater only talks to one device at a time. Then find it here. The demo heater is simulated and has the features of every make, so your own heater may show fewer.</p>
           <div class="connect-actions">
             <button class="btn btn-primary" id="reconnectBtn" hidden>Reconnect</button>
             <button class="btn btn-primary" id="scanBtn">Find heaters</button>
@@ -224,7 +224,7 @@
           </div>
         </div>
 
-        <svg class="still" id="still" viewBox="0 0 900 184" role="img" aria-label="Cutaway of the heater"></svg>
+        <svg class="still" id="still" viewBox="0 -22 900 206" role="img" aria-label="Cutaway of the heater"></svg>
         <ol class="phases" id="phases" aria-label="Heater phase">
           <li data-phase="standby"><span class="ph-n">1</span>Standby</li>
           <li data-phase="self_test"><span class="ph-n">2</span>Self-test</li>
@@ -234,13 +234,8 @@
         </ol>
 
         <div class="readings" id="primaryReadings"></div>
-        <div class="more-readings-wrap" id="moreReadingsWrap" hidden>
-          <button class="more-readings-toggle" id="moreReadingsToggle" type="button" aria-expanded="false">
-            <span id="moreReadingsLabel">More readings</span>
-            <svg class="ico more-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          <div class="readings more-readings-grid" id="moreReadings" hidden></div>
-        </div>
+        <div class="readings more-readings-grid" id="moreReadings" hidden></div>
+        <p class="reading-facts" id="readingFacts" hidden></p>
         <div class="fuel-soot-grid" id="fuelSootGrid" hidden>
           <div class="fuel-card" id="fuelCard" hidden></div>
           <div class="soot-card" id="sootCard" hidden></div>
@@ -270,7 +265,7 @@
         </div>
         <div class="sec"><section class="g pan" id="slotFuel" aria-label="Fuel"></section></div>
         <div class="sec"><section class="g pan" id="slotSoot" aria-label="Soot"></section></div>
-        <div class="sec"><section class="g pan pan-more" id="slotMore" aria-label="More readings"></section></div>
+        <div class="sec"><section class="g pan pan-more" id="slotMore" aria-label="Last 15 minutes"></section></div>
       </div>
     </section>
 
@@ -301,6 +296,19 @@
           <h2>Heater</h2>
           <p class="muted small" id="heaterSettingsNote">Connect to a heater to change its settings.</p>
           <div id="heaterSettings"></div>
+        </div>
+
+        <div class="sheet" id="timerCard" hidden>
+          <h2><svg class="ico h-ico"><use href="#i-clock"/></svg>Heater timers</h2>
+          <p class="muted small">These run on the heater itself, even with this app closed. Only switch one on if it is safe for the heater to start with nobody there. Saving also sets the heater's clock from this PC.</p>
+          <p class="muted small" id="timerNote" hidden>This heater can't report the timers it already holds. Saving replaces all seven days.</p>
+          <div id="timerRows"></div>
+          <div class="tm-foot">
+            <button class="btn btn-quiet btn-small" id="timerAdd">Add a timer</button>
+            <span class="muted small" id="timerState" role="status"></span>
+            <button class="btn btn-quiet btn-small" id="timerUndo" hidden>Undo changes</button>
+            <button class="btn btn-small" id="timerSave" disabled>Save to heater</button>
+          </div>
         </div>
 
         <div class="sheet">
@@ -436,7 +444,7 @@
             <label class="switch"><input type="checkbox" id="cfgCalm"><span></span></label>
           </div>
           <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater<span class="tag-exp">Experimental</span></label>
+            <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater&nbsp; <span class="tag-exp">Experimental</span></label>
               <span class="row-help" id="cfgFanHelp">Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.</span></div>
             <label class="switch"><input type="checkbox" id="cfgFan"><span></span></label>
           </div>
@@ -444,6 +452,11 @@
             <div class="row-text"><label class="row-label" for="cfgAuto">Reconnect on launch</label>
               <span class="row-help">Connects to the last heater when the app opens.</span></div>
             <label class="switch"><input type="checkbox" id="cfgAuto"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgClock">Sync heater clock automatically</label>
+              <span class="row-help">Sets the heater's clock from this PC on connecting and every hour, so its timer starts on time.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgClock"><span></span></label>
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgUpdateCheck">Check for updates automatically</label>
@@ -612,6 +625,9 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="looks.js"></script>
 <script src="scene.js"></script>
+<script src="timers.js"></script>
+<script src="readings.js"></script>
+<script src="stages.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

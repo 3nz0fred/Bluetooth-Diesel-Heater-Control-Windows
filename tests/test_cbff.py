@@ -113,15 +113,15 @@ def test_clock_sync_counts_sunday_as_zero():
     assert p.cmd_setting("sync_clock", 0)[0][15] == 0
 
 
-def test_unit_markers_are_converted_when_written_back():
+def test_unit_markers_are_dropped_when_written_back():
     status = bytearray(CAPTURED)
     status[17], status[20] = 0xF1, 0xF0                            # °F and metres, each with the marker
     status[-1] = sum(status[:-1]) & 0xFF
     p = CBFFProtocol()
     assert p.parse(bytes(status)) is True
-    assert list(p.cmd_setting("language", 2)[0][8:10]) == [128, 129]
-    assert list(p.cmd_setting("temp_unit", 0)[0][8:10]) == [128, 128]
-    assert list(p.cmd_setting("altitude_unit", 1)[0][8:10]) == [129, 129]
+    assert list(p.cmd_setting("language", 2)[0][8:10]) == [0, 1]
+    assert list(p.cmd_setting("temp_unit", 0)[0][8:10]) == [0, 0]
+    assert list(p.cmd_setting("altitude_unit", 1)[0][8:10]) == [1, 1]
 
 
 def test_clock_sync_refused_before_any_status():
@@ -233,7 +233,7 @@ def test_the_other_unit_markers():
     p.parse(bytes(f))
     assert "temp_unit" not in p.state.settings
     assert p.state.settings["altitude_unit"] == 1 and p.state.altitude_unit == "ft"
-    assert list(p.cmd_setting("backlight", 5)[0][8:10]) == [129, 255]
+    assert list(p.cmd_setting("backlight", 5)[0][8:10]) == [3, 2]
 
 
 def test_fan_level_is_read_in_ventilation():
@@ -245,13 +245,12 @@ def test_fan_level_is_read_in_ventilation():
     assert p.state.set_level == 7
 
 
-def test_fault_code_in_byte16_when_no_family():
+def test_a_low_byte16_is_no_fault_without_a_family():
     f = bytearray(CAPTURED)
     f[15], f[16] = 0, 7
     p = CBFFProtocol()
     p.parse(_fix_checksum(f))
-    assert p.state.error_code == 7
-    assert p.state.error_text == "Fan fault"
+    assert p.state.error_code == 0 and p.state.error_text == ""
 
 
 def test_parse_garbage_returns_false():
@@ -323,7 +322,7 @@ def test_modes_by_board():
 
 def test_metadata_gives_the_languages_and_the_highest_level():
     p = _on_board(2)
-    assert p.take_pending() == [build_feaa(0, 3)]
+    assert build_feaa(0, 3) in p.take_pending()
     assert p.capabilities().level_range == (1, 10)
     reply = bytearray(28)
     reply[:8] = bytes((0xFE, 0xAA, 0, 0, 29, 0, 0x80, 3))
@@ -342,7 +341,7 @@ def test_metadata_is_asked_for_three_times_at_most():
     asked = 0
     for _ in range(50):
         p.parse(CAPTURED)
-        asked += len(p.take_pending())
+        asked += p.take_pending().count(build_feaa(0, 3))
     assert asked == 3
 
 
@@ -352,3 +351,76 @@ def test_an_air_conditioner_is_not_a_heater():
     f[-1] = sum(f[:-1]) & 0xFF
     if f[0] == 0xFE:
         assert not CBFFProtocol().parse(bytes(f))
+
+
+def _cb(mac=None, **at):
+    f = bytearray(CAPTURED)
+    for k, v in at.items():
+        f[int(k[1:])] = v
+    p = CBFFProtocol()
+    assert p.parse(_fix_checksum(f))
+    return p
+
+
+def _spec(p, key):
+    return next((s for s in p.capabilities().settings if s.key == key), None)
+
+
+def test_a_dangerous_co_reading_is_never_hidden():
+    for raw, ppm in ((500, 50.0), (6553, 655.3), (20000, 2000.0), (65529, 6552.9)):
+        assert _cb(b27=raw & 0xFF, b28=raw >> 8).state.co_ppm == ppm
+    assert _cb(b27=0xFF, b28=0xFF).state.co_ppm is None         # no sensor
+
+
+def test_a_fahrenheit_heater_reports_every_temperature_in_fahrenheit():
+    s = _cb(b17=1, b18=68, b19=0, b25=212 * 10 & 0xFF, b26=212 * 10 >> 8).state
+    assert (s.temp_unit, s.cabin_temp, s.case_temp) == ("F", 20.0, 100.0)
+    s = _cb(b17=0, b18=20, b19=0, b25=0xE8, b26=3).state
+    assert (s.cabin_temp, s.case_temp) == (20, 100.0)
+
+
+def test_offsets_and_differences_use_the_heaters_unit():
+    c, f = _cb(b17=0), _cb(b17=1)
+    for key, in_c, in_f in (("temp_offset", (-15, 15), (-27, 27)), ("startup_temp_diff", (1, 10), (2, 18)),
+                            ("shutdown_temp_diff", (0, 10), (0, 18))):
+        for p, (lo, hi), unit in ((c, in_c, "\u00b0C"), (f, in_f, "\u00b0F")):
+            spec = _spec(p, key)
+            assert (spec.min, spec.max) == (lo, hi) and unit in spec.label + spec.help
+
+
+def test_run_stages():
+    for state, step, phase, on in ((2, 1, "self_test", True), (2, 2, "ignition", True), (2, 3, "running", True),
+                                   (3, 0, "cooldown", False), (4, 0, "priming", False), (6, 3, "fault", True),
+                                   (6, 4, "cooldown", False), (5, 0, "waiting", True)):
+        s = _cb(b10=state, b11=1, b14=step).state
+        assert (s.phase, s.power_on) == (phase, on), (state, step)
+    assert _cb(b10=2, b11=3, b14=1).state.phase == "ventilation"
+
+
+def _metadata(p, part=0x0008A322, key_mode=0, max_gear=0):
+    r = bytearray(29)
+    r[:8] = bytes((0xFE, 0xAA, 0, 0, 30, 0, 0x80, 3))
+    r[8:12] = part.to_bytes(4, "little")
+    r[26], r[27] = key_mode, max_gear
+    assert not p.parse(bytes(r) + bytes((sum(r) & 0xFF,)))
+    return p
+
+
+def test_the_heaters_own_list_of_modes_wins_over_the_board_type():
+    p = _metadata(_cb(b8=1), key_mode=0x83)                     # level and thermostat only
+    assert p.capabilities().modes == ["level", "temperature"]
+    with pytest.raises(ValueError):
+        p.cmd_mode("boost")
+    p = _metadata(_cb(b8=0, b10=2), key_mode=0x8F)
+    assert p.capabilities().modes == ["level", "temperature", "ventilation", "boost"]
+    assert p.cmd_mode("boost") and p.cmd_mode("ventilation")
+    assert _metadata(_cb(b8=1), key_mode=0x03).capabilities().modes[-1] == "boost"   # flag not set: by board
+
+
+def test_part_number_and_the_model_without_tank_or_pump_settings():
+    p = _metadata(_cb())
+    assert p.state.info["Part number"] == "0008A322"
+    p = _metadata(_cb(b36=2, b37=1), part=0x11240905)
+    assert _spec(p, "tank_volume") is None and _spec(p, "pump_type") is None
+    assert list(p.cmd_setting("backlight", 5)[0][8:21][6:8]) == [255, 255]
+    assert (_spec(p, "startup_temp_diff").min, _spec(p, "shutdown_temp_diff").min) == (1, 0)

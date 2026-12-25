@@ -482,7 +482,7 @@ def test_nothing_powers_on_after_a_stop_in_any_family():
     assert fr[-1][6:10] == bytes([1, 0, 1, 5])              # stop frame carries the restored level
     assert not any(f[6:8] == b"\x01\x01" for f in fr[fr.index(fr[-1]):])
 
-    neo = NeoProtocol(); _as_running(neo); neo.state.altitude = 100
+    neo = NeoProtocol(); _as_running(neo); neo.state.altitude = neo._set_alt = 100
     assert HeaterController._frames_for(neo, [("level", 5), ("power", False)])[-1] == neo_control(0x5C, 1, 20, 100)
 
     ab = ABBAProtocol(); ab.parse(ABBA_RUNNING_L7)
@@ -493,7 +493,7 @@ def test_nothing_powers_on_after_a_stop_in_any_family():
 def test_start_from_off_really_starts_at_full_power():
     cb = CBFFProtocol(); _as_off(cb)
     assert HeaterController._frames_for(cb, [("level", 10), ("power", True)])[-1][6:10] == bytes([1, 1, 1, 10])
-    neo = NeoProtocol(); _as_off(neo); neo.state.altitude = 100
+    neo = NeoProtocol(); _as_off(neo); neo.state.altitude = neo._set_alt = 100
     assert HeaterController._frames_for(neo, [("level", 10), ("power", True)])[-1] == neo_control(0x5A, 1, 35, 100)
 
 
@@ -705,3 +705,117 @@ def test_a_new_command_replaces_a_level_still_being_stepped(make_ctrl):
     assert c.set_level(2)["ok"]
     th.join(10)
     assert t.value == 2 and max(t.steps()) == 0xA3
+
+
+def _clock_writes(t):
+    return [w for w in t.writes if len(w) == 8 and w[4] == 10]
+
+
+def test_auto_sync_sets_the_clock_once_per_connection(make_ctrl):
+    c, t = make_ctrl(cfg={"auto_sync_clock": True})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: len(_clock_writes(t)) == 1)
+    lt = time.localtime()
+    sent = _clock_writes(t)[0]
+    assert (lt.tm_hour * 60 + lt.tm_min - (sent[5] | sent[6] << 8)) % 1440 <= 1      # this PC's time
+    seq = c._status_seq
+    assert wait_for(lambda: c._status_seq > seq + 5)
+    assert len(_clock_writes(t)) == 1
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: len(_clock_writes(t)) == 2)                              # and after a reconnect
+    assert build(3, 1) not in t.writes and build(3, 0) not in t.writes
+
+
+def test_auto_sync_can_be_off_and_starts_when_switched_on(make_ctrl):
+    c, t = make_ctrl(cfg={"auto_sync_clock": False})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c._status_seq > 5)
+    assert _clock_writes(t) == []
+    c.config["auto_sync_clock"] = True
+    assert wait_for(lambda: len(_clock_writes(t)) == 1)
+
+
+def test_auto_sync_waits_for_an_emergency_stop(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"])
+    assert c.emergency_stop()["ok"]                       # the sample keeps saying "running": still stopping
+    c.config["auto_sync_clock"] = True
+    seq = c._status_seq
+    assert wait_for(lambda: c._status_seq > seq + 3)
+    assert c.programs.emergency_active() and _clock_writes(t) == []
+
+
+def test_a_failed_auto_sync_is_only_logged(make_ctrl):
+    c, t = make_ctrl()
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"])
+    real = t.write
+
+    async def write(uuid, data):
+        if bytes(data)[4] == 10:
+            raise OSError("write failed")
+        await real(uuid, data)
+    t.write = write
+    c.config["auto_sync_clock"] = True
+    assert wait_for(lambda: any("clock" in e["note"].lower() and e["dir"] == "error" for e in c.snapshot(0)["log"]))
+    snap = c.snapshot(0)
+    assert snap["link"] == "connected" and not snap["error"]
+
+
+def test_auto_sync_repeats_every_hour(make_ctrl, monkeypatch):
+    monkeypatch.setattr("heater_app.controller.CLOCK_SYNC_EVERY_S", 0.3)
+    c, t = make_ctrl(cfg={"auto_sync_clock": True})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: len(_clock_writes(t)) >= 3)
+
+
+def test_a_clock_sync_is_remembered_for_the_next_connection(tmp_path):
+    import json
+    from test_aa import _clock_frame
+    path = tmp_path / "usage.json"
+
+    def ctrl(sample):
+        t = FakeTransport()
+        t.sample = sample
+        return HeaterController(dict(CFG), transport_factory=lambda addr: t, usage_path=path), t
+
+    c, t = ctrl(_clock_frame(600))
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: c.snapshot(0)["fresh"])
+        assert c.set_setting("sync_clock", 0)["ok"]
+        lt = time.localtime()
+        t.sample = _clock_frame(lt.tm_hour * 60 + lt.tm_min)
+        assert wait_for(lambda: "clock_set" in json.loads(path.read_text())["AA:BB:CC:DD:EE:FF"])
+    finally:
+        c.shutdown()
+    data = json.loads(path.read_text())
+    minutes = data["AA:BB:CC:DD:EE:FF"]["clock_set"][0]
+    data["AA:BB:CC:DD:EE:FF"]["clock_set"] = [minutes, time.time() - 7210]      # two hours pass
+    path.write_text(json.dumps(data))
+    c, t = ctrl(_clock_frame(minutes))
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: c.snapshot(0)["fresh"])
+        later = (minutes + 120) % 1440
+        assert c.snapshot(0)["state"]["info"]["Heater clock (est.)"] == f"{later // 60:02d}:{later % 60:02d}"
+    finally:
+        c.shutdown()
+
+
+def test_timers_are_sent_through_the_controller(make_ctrl):
+    from heater_app.protocols.base import Timer
+    c, t = _connected(make_ctrl)
+    items = [{"enabled": True, "on": 390, "off": 465}]
+    res = c.set_timers(items)
+    assert not res["ok"] and "not supported" in res["error"].lower()
+    sent = []
+    c._proto.cmd_timers = lambda wanted: sent.append(wanted) or []
+    assert c.set_timers(items) == {"ok": True} and sent == [items]
+    for bad in (None, "x", [1], [{"on": 1, "surprise": 2}], [{"on": "x"}], [{"on": None}]):
+        res = c.set_timers(bad)
+        assert not res["ok"] and "timer" in res["error"].lower()
+    assert len(sent) == 1
+    c._proto.state.timers = [Timer(True, 3, 390, 465)]
+    assert c.snapshot(0)["state"]["timers"][0]["days"] == 3

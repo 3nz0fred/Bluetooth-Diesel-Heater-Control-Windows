@@ -7,8 +7,9 @@ from .aa import AAProtocol
 from .abba import ABBAProtocol
 from .base import Protocol, uuid16
 from .cbff import CBFFProtocol, _valid_feaa, crypt
+from .demo import DemoProtocol
 from .fdik import STATUS, FDIKProtocol, valid_fdik
-from .hcalory import Hcalory2Protocol, HcaloryProtocol, has_hcalory_prefix
+from .hcalory import Hcalory2Protocol, Hcalory12Protocol, HcaloryProtocol, has_hcalory_prefix
 from .heatgenie import HeatGenieProtocol
 from .neo import NeoProtocol
 
@@ -24,7 +25,8 @@ NOTIFIES = {"notify", "indicate"}
 Candidate = Tuple[str, str, str]  # family, write uuid, notify uuid
 LABELS = {"AA": "AirHeaterBLE (AA55/AA66)", "CBFF": "Sunster V2.1 (CBFF)",
           "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-          "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "FDIK": "FDIK A5.0", "HEATGENIE": "HeatGenie / Boygu"}
+          "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "HCALORY12": "Hcalory (MVP1.2)",
+          "FDIK": "FDIK A5.0", "HEATGENIE": "HeatGenie / Boygu"}
 
 
 def recognised_only(
@@ -61,7 +63,7 @@ def families_for_gatt(
     chars = {k.lower(): set(v) for k, v in chars.items()}
     out: List[Candidate] = []
     if FFE1 in chars:
-        out += [("AA", FFE1, FFE1), ("CBFF", FFE1, FFE1)]
+        out += [("AA", FFE1, FFE1), ("CBFF", FFE1, FFE1), ("ABBA", FFE1, FFE1)]
     p1, p2 = chars.get(FFF1), chars.get(FFF2)
     if p1 is not None and p2 is not None:
         if p1 & WRITES and "notify" in p2:
@@ -70,6 +72,8 @@ def families_for_gatt(
             out.append(("ABBA", FFF2, FFF1))
             out.append(("HCALORY", FFF2, FFF1))
             out.append(("FDIK", FFF2, FFF1))
+            out.append(("NEO", FFF2, FFF1))      # older units, as the maker's app falls back to
+            out.append(("HCALORY12", FFF2, FFF1))
     elif p1 is not None and p1 & WRITES and "notify" in p1 and FFE1 not in chars:
         out += [("CBFF", FFF1, FFF1), ("AA", FFF1, FFF1)]
     if chars.get(BDF7, set()) & WRITES and chars.get(BDF8, set()) & NOTIFIES:
@@ -86,6 +90,13 @@ def families_for_gatt(
             for n in notifies:
                 out.append(("HEATGENIE", w, n))
     return out
+
+
+def probe_order(candidates: List[Candidate]) -> List[Candidate]:
+    """Twice round: a first reply that was slow or lost must not write off a working heater. The later Hcalory
+    models come after that: an older one that was only slow would be taken for them."""
+    last = [c for c in candidates if c[0] == "HCALORY12"]
+    return [c for c in candidates if c not in last] * 2 + last
 
 
 def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
@@ -149,6 +160,8 @@ def make(family: str, cfg: dict, mac: Optional[str],
     pin = int(cfg.get("pin", 1234))
     if family == "AA":
         p: Protocol = AAProtocol(pin=pin, allow_ventilation=bool(cfg.get("fan_only_opt_in")))
+    elif family == "DEMO":        # never detected: the controller picks it for the simulated heater
+        p = DemoProtocol(pin=pin)
     elif family == "CBFF":
         p = CBFFProtocol(pin=pin, mac=mac, allow_ventilation=bool(cfg.get("fan_only_opt_in")))
     elif family == "NEO":
@@ -159,6 +172,8 @@ def make(family: str, cfg: dict, mac: Optional[str],
         p = HcaloryProtocol()
     elif family == "HCALORY2":
         p = Hcalory2Protocol(pin=pin)
+    elif family == "HCALORY12":
+        p = Hcalory12Protocol(pin=pin)
     elif family == "FDIK":
         p = FDIKProtocol()
     elif family == "HEATGENIE":

@@ -6,7 +6,7 @@ import math
 import os
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 from .protocols.base import HeaterState
 
@@ -77,6 +77,8 @@ class UsageTracker:
         self.used_since_refill = 0.0
         self.fuel_type = "diesel"
         self.soot_pct = 0.0
+        self.timers: Optional[list] = None      # the timers last sent to a heater that can't report them
+        self.clock_set: Optional[Tuple[int, float]] = None  # the time last sent to the heater's clock, and when
         self.rate_lph: Optional[float] = None
         self._last_now: Optional[float] = None
         self._last_save: Optional[float] = None
@@ -115,6 +117,12 @@ class UsageTracker:
         ft = rec.get("fuel_type")
         self.fuel_type = ft if ft in FUEL_PROFILES else "diesel"
         self.soot_pct = _clamp(num("soot_pct", 0.0), 0.0, 100.0)
+        c = rec.get("clock_set")
+        if (isinstance(c, list) and len(c) == 2 and type(c[0]) is int and 0 <= c[0] < 1440
+                and type(c[1]) in (int, float) and math.isfinite(c[1])):
+            self.clock_set = (c[0], float(c[1]))
+        if isinstance(rec.get("timers"), list):
+            self.timers = rec["timers"]          # checked by the protocol before use
 
     def save(self) -> None:
         if self.path is None:
@@ -131,6 +139,8 @@ class UsageTracker:
                 "used_since_refill": self.used_since_refill,
                 "fuel_type": self.fuel_type,
                 "soot_pct": self.soot_pct,
+                **({"clock_set": list(self.clock_set)} if self.clock_set else {}),
+                **({"timers": self.timers} if self.timers else {}),
             }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(self.path.name + ".tmp")
@@ -244,6 +254,16 @@ class UsageTracker:
     def set_fuel_type(self, fuel_type: str) -> None:
         if fuel_type in FUEL_PROFILES and self.fuel_type != fuel_type:
             self.fuel_type = fuel_type
+            self.save()
+
+    def set_clock(self, clock_set: Optional[Tuple[int, float]]) -> None:
+        if clock_set != self.clock_set:
+            self.clock_set = clock_set
+            self.save()
+
+    def set_timers(self, timers: Optional[list]) -> None:
+        if timers and timers != self.timers:
+            self.timers = timers
             self.save()
 
     def reset_soot(self) -> None:

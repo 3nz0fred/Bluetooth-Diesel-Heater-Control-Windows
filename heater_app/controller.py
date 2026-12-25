@@ -15,7 +15,7 @@ from typing import Callable, Optional
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
-from .protocols.base import Protocol
+from .protocols.base import Protocol, Timer
 from .protocols.reassembler import Reassembler
 from .usage import UsageTracker
 
@@ -23,7 +23,7 @@ FAMILY_LABELS = {
     "AA55": "AirHeaterBLE (AA55)", "AA55-enc": "AirHeaterBLE (AA55, encrypted)",
     "AA66": "AirHeaterBLE (AA66)", "AA66-enc": "AirHeaterBLE (AA66, encrypted)",
     "CBFF": "Sunster V2.1 (CBFF)", "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-    "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "FDIK": "FDIK A5.0",
+    "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "HCALORY12": "Hcalory (MVP1.2)", "FDIK": "FDIK A5.0",
     "HEATGENIE": "HeatGenie / Boygu",
 }
 CONNECT_HELP = ("Couldn't connect to {name}. Make sure the heater is powered and in range, and "
@@ -60,6 +60,7 @@ STEP_CONFIRM_S = 3.0            # how long one level/target step may take to sho
 STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
 LEAVE_CONFIRM_S = 2.5           # how long leaving waits for the heater to confirm a stop/restore
 STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-off afresh
+CLOCK_SYNC_EVERY_S = 3600.0      # as AirHeaterBLE does; the other makers' apps do it at other times
 MAX_RECONNECT_DELAY_S = 15.0
 QUIET_EMERGENCY_S = 4.0         # no answer for this long during an emergency stop: reconnect
 STOP_UNCONFIRMED = ("The stop for {name} was not confirmed, so the heater may still be running. Check the "
@@ -128,6 +129,7 @@ class HeaterController:
         self._last_hist = 0.0
         self._detect_q: Optional[asyncio.Queue] = None
         self._fresh = False            # a status arrived since the last (re)connect
+        self._clock_due = 0.0          # when auto_sync_clock may next run; 0 on a new connection
         self._last_power: Optional[tuple] = None   # (on, monotonic time) of the last power command
         self._last_heater_tank_idx: Optional[int] = None
         self._voltage_ignored = False
@@ -161,7 +163,7 @@ class HeaterController:
             label = FAMILY_LABELS.get(fam, fam) if fam else None
             return {
                 "seq": self._seq, "link": self._link, "demo": self._demo, "device": self._device,
-                "family": fam, "family_label": f"Demo heater, {label}" if (label and self._demo) else label,
+                "family": fam, "family_label": "Demo heater (every feature)" if (label and self._demo) else label,
                 "controls_locked": p.controls_locked if p else None,
                 "state": p.state.to_dict() if p else None,
                 "caps": p.capabilities().to_dict() if p else None,
@@ -317,7 +319,7 @@ class HeaterController:
         if start:
             if busy:
                 return {"ok": False, "error": "Wait for the active programme to finish before priming."}
-            if (p.state.error_code or 0) != 0 or p.state.phase == "fault":
+            if (p.state.error_code or 0) not in (0, *p.capabilities().prime_faults) or p.state.phase == "fault":
                 return {"ok": False, "error": "Clear the heater fault before priming the fuel pump."}
             if p.state.power_on or p.state.phase not in ("off", "standby"):
                 return {"ok": False, "error": "Fuel pump priming is only allowed when the heater is in standby."}
@@ -550,6 +552,21 @@ class HeaterController:
                     if self.usage is not None:
                         self._sync_tank(self.usage, 5.0 * v)
         return res
+
+    def set_timers(self, items) -> dict:
+        """Replace the heater's own timers with these (dicts of Timer fields)."""
+        if self._emergency_busy():
+            return {"ok": False, "error": EMERGENCY_BUSY}
+        try:
+            if not isinstance(items, list):
+                raise TypeError
+            for item in items:
+                t = Timer(**item)
+                for v in (t.days, t.on, t.off):
+                    int(v)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Invalid timer settings."}
+        return self._command(lambda p: p.cmd_timers(items), "timers")
 
     def prepare_for_sleep(self) -> None:
         """Windows is about to suspend: finish programmes now, as closing the app does."""
@@ -827,8 +844,7 @@ class HeaterController:
             return None
         mac = self._mac()
         notifying = set()
-        # Twice round: a first reply that was slow or lost must not write off a working heater.
-        for family, write_uuid, notify_uuid in candidates * 2:
+        for family, write_uuid, notify_uuid in detect.probe_order(candidates):
             if self._lost:
                 return None
             self._info(f"Trying {detect.LABELS.get(family, family)}…")
@@ -868,8 +884,8 @@ class HeaterController:
                             return None
                         kind = detect.classify(frame, mac)
                         kind = "CBFF" if kind == "CBFF-locked" else kind
-                        if kind == "HCALORY" and family == "HCALORY2":
-                            kind = family      # both generations send the same status
+                        if kind == "HCALORY" and family in ("HCALORY2", "HCALORY12"):
+                            kind = family      # all generations send the same status
                         # a late reply to an earlier probe is just as good
                         hit = next((c for c in candidates if c[0] == kind and c[2] == notify_uuid), None)
                         if kind == family or hit is not None:
@@ -881,7 +897,11 @@ class HeaterController:
                         break
                 if matched is None:
                     continue
-                proto = detect.make(family, self.config, mac, (write_uuid, notify_uuid))
+                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.config, mac, (write_uuid, notify_uuid))
+                if self.usage is not None:
+                    proto.clock_set = self.usage.clock_set
+                    if hasattr(proto, "restore_timers"):
+                        proto.restore_timers(self.usage.timers)
                 # Hand the match and everything queued behind it to the codec
                 # (e.g. Neo's settings reply carries the altitude), then route
                 # later frames straight to it via _on_frame.
@@ -948,6 +968,8 @@ class HeaterController:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
                         self.usage.update(p.state, mono, burn_off_active=burn_off_active)
+                        self.usage.set_clock(p.clock_set)
+                        self.usage.set_timers(getattr(p, "saved_timers", None))
                         idx = p.state.settings.get("tank_volume") if p.state.settings else None
                         if isinstance(idx, int) and 1 <= idx <= 10:
                             if self._last_heater_tank_idx is None:
@@ -979,6 +1001,8 @@ class HeaterController:
                 self._keep_awake(busy)
             if actions:
                 self._spawn(self._run_program_actions(p, actions, "programme", epoch))
+            elif ok:
+                self._auto_sync_clock(p, epoch)
             if problem and problem != self._error:
                 self._set_error(problem)
         self._persist_program()
@@ -986,8 +1010,27 @@ class HeaterController:
         if self._detect_q is not None:
             self._detect_q.put_nowait(data)
 
+    def _auto_sync_clock(self, p: Protocol, epoch: int) -> None:
+        """Set the heater's clock on connecting and every hour, if the user asked for it. Anything that
+        controls the heater goes first: this waits for a reading with nothing else to do."""
+        with self._lock:
+            if (time.monotonic() < self._clock_due or self._link != "connected" or not self.config.get("auto_sync_clock")
+                    or p.controls_locked or self.programs.emergency_active() or p.state.phase == "priming"):
+                return
+            self._clock_due = time.monotonic() + CLOCK_SYNC_EVERY_S
+            if not any(s.key == "sync_clock" for s in p.capabilities().settings):
+                return
+        self._spawn(self._send_clock(p, epoch))
+
+    async def _send_clock(self, p: Protocol, epoch: int) -> None:
+        try:
+            await self._run_command(p, lambda q: q.cmd_setting("sync_clock", 0), "automatic clock sync", epoch)
+        except Exception as e:
+            self._add_log("error", b"", f"Automatic clock sync failed: {_desc(e)}")
+
     # polling / reconnect --------------------------------------------------
     def _start_poll(self) -> None:
+        self._clock_due = 0.0
         with self._lock:
             self._status_at = time.monotonic()
         if self._poll_task and not self._poll_task.done():
@@ -1228,7 +1271,7 @@ class HeaterController:
                         p,
                         lambda pr: (
                             pr.state.phase_raw == 7
-                            and (pr.state.error_code or 0) == 0
+                            and (pr.state.error_code or 0) in (0, *pr.capabilities().prime_faults)
                             and not getattr(pr, "fan_active", False)
                             and not getattr(pr, "glow_plug_active", False)
                             and not getattr(pr, "pump_active", False)

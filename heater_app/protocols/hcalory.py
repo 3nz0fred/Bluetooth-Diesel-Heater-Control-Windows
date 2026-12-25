@@ -1,15 +1,19 @@
 """Hcalory "MVP1" (legacy, W1 and similar; FFF0 service) and "MVP2" (BD39 service).
-Frame: 00 02 00 01 00 01 00 | dpID (0E 04) | 00 00 | LEN | payload | CHK.
-Replies start 00 01 or 00 03 on the heaters captured so far; status replies have dpID 23 03.
+Frame: 00 02 00 01 00 01 | length from byte 8 (2) | type | 00 | payload length (2) | payload | CHK.
+Lengths stay under 256, so a command is named here by its length and type together: 0E 04.
+Replies start 00 01 or 00 03 on the heaters captured so far; status replies are type 03.
 """
 from __future__ import annotations
 
+import calendar
+import dataclasses
 import struct
 from datetime import datetime
 from typing import Callable, List, Optional
 
 from . import errors
-from .base import TEMP_UNITS, Capabilities, Protocol, SettingSpec, c_to_f, clamp, f_to_c, uuid16
+from .base import (ALT_UNITS, TEMP_UNITS, Capabilities, Protocol, SettingSpec, Timer, TimerSpec,
+                   c_to_f, clamp, f_to_c, uuid16)
 
 OP_QUERY = 0x00
 OP_STOP = 0x01
@@ -19,8 +23,17 @@ OP_DOWN = 0x04
 OP_AUTO = 0x05          # toggles auto start / stop
 OP_MODE_TEMP = 0x06
 OP_MODE_LEVEL = 0x07
+OP_FAN = 0x08
+OP_HIGH_ALT = 0x09      # toggles high-altitude mode
 OP_UNIT_C = 0x0A
 OP_UNIT_F = 0x0B
+OP_ALT_M = 0x0C
+OP_ALT_FT = 0x0D
+OP_CLEAN = 0x0E
+EXTRA_MODES = {"ventilation": (OP_FAN, "Fan only"), "cleaning": (OP_CLEAN, "Clean-out")}
+TIMERS, FUEL_USED, VERSION = 0x05, 0x14, 0x39      # message types
+FAN_ON, PLUG_ON, PUMP_ON = 0x80, 0x40, 0x20        # bits of the state byte; the low two say what it is doing
+CO_LIMITS = range(50, 901)
 HCALORY_PREFIX = bytes((0, 2, 0, 1, 0, 1, 0))
 STATUS_MIN = 32  # the last field read is bytes 30-31
 
@@ -56,9 +69,38 @@ class HcaloryProtocol(Protocol):
     write_uuid = uuid16(0xFFF2)
     notify_uuid = uuid16(0xFFF1)
     stepped = ("level", "temperature")
+    max_timers = 10        # ours, not the maker's
+
+    def __init__(self, clock: Optional[Callable[[], datetime]] = None) -> None:
+        super().__init__()
+        self._clock = clock or (lambda: datetime.now())
+        self._panel_timers: set = set()       # timers that carry the heater's own mark, to be kept
 
     def status_request(self) -> bytes:
         return build_hcalory(OP_QUERY)
+
+    def _time(self) -> bytes:
+        return struct.pack(">I", calendar.timegm(self._clock().timetuple()))     # local time as if it were UTC
+
+    def _day_mask(self, t: Timer) -> int:
+        return 0xFE                           # these models have no choice of days
+
+    @staticmethod
+    def _timer_frame(op: int, clock: bytes, body: bytes = b"") -> bytes:
+        n = len(clock) + 1 + len(body)
+        f = bytes((0, 2, 0, 1, 0, int(op == 0))) + struct.pack(">HBBH", n + 5, TIMERS, 0, n) + clock + bytes((op,)) + body
+        return f + bytes((sum(f[8:]) & 0xFF,))
+
+    def _read_timers(self) -> bytes:
+        return self._timer_frame(0, self._time())
+
+    def cmd_timers(self, items: list) -> List[bytes]:
+        body = b""
+        for t in self._check_timers(items):
+            mask = self._day_mask(t)
+            body += bytes((t.on // 60, t.on % 60, t.off // 60, t.off % 60, t.enabled,
+                           mask | ((t.on, t.off, mask) in self._panel_timers)))
+        return [self._timer_frame(1 if items else 2, self._time(), body), self._read_timers()]
 
     def cmd_power(self, on: bool) -> List[bytes]:
         if not on:
@@ -69,8 +111,15 @@ class HcaloryProtocol(Protocol):
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         ops = {"level": OP_MODE_LEVEL, "temperature": OP_MODE_TEMP}
+        if mode in EXTRA_MODES:
+            op, name = EXTRA_MODES[mode]
+            if self.state.mode == mode:
+                return []
+            self._need_standby(name)
+            return [build_hcalory(op)]
         if mode not in ops:
             raise ValueError(f"Unsupported mode {mode}")
+        self._need_stop()
         return [] if self.state.mode == mode else [build_hcalory(ops[mode])]
 
     def step_value(self, kind: str) -> Optional[int]:
@@ -87,11 +136,23 @@ class HcaloryProtocol(Protocol):
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         if key == "temp_unit":
             return [build_hcalory(OP_UNIT_F if value else OP_UNIT_C)]
-        if key == "auto_start_stop":
+        if key in ("auto_start_stop", "high_altitude"):
             current = self.state.settings.get(key)
             if current is None:
-                raise ValueError("The heater hasn't reported whether auto start / stop is on.")
-            return [] if current == int(bool(value)) else [build_hcalory(OP_AUTO)]
+                name = "auto start / stop" if key == "auto_start_stop" else "high-altitude mode"
+                raise ValueError(f"The heater hasn't reported whether {name} is on.")
+            return [] if current == int(bool(value)) else [build_hcalory(OP_AUTO if key == "auto_start_stop" else OP_HIGH_ALT)]
+        if key == "altitude_unit":
+            return [build_hcalory(OP_ALT_FT if value else OP_ALT_M)]
+        if key == "altitude_correction":
+            v = int(value)
+            return [build_frame(0x0909, struct.pack(">BHB", v < 0, abs(v), self.state.settings.get("altitude_unit", 0)))]
+        if key in ("co_limit", "co_shutoff"):
+            limit = self.state.settings.get("co_limit")
+            if limit is None:
+                raise ValueError("The heater hasn't reported its CO limit.")
+            ppm = int(value) if key == "co_limit" else limit if value else 0
+            return [build_frame(0x090D, b"\x01" + ppm.to_bytes(3, "big"))]
         return super().cmd_setting(key, value)
 
     @staticmethod
@@ -115,16 +176,28 @@ class HcaloryProtocol(Protocol):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            modes=["level", "temperature"],
+            modes=["level", "temperature", *EXTRA_MODES],
             level_range=(1, 6),
             absolute_level=False,
             settings=self._settings(),
+            timers=self._timer_spec(),
         )
 
+    def _timer_spec(self, choose_days: bool = False) -> Optional[TimerSpec]:
+        return None if self.state.timers is None else TimerSpec(self.max_timers, choose_days=choose_days)
+
     def _settings(self) -> List[SettingSpec]:
+        step, top = (300, 9900) if self.state.settings.get("altitude_unit") else (100, 3000)
         specs = [SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
                  SettingSpec("auto_start_stop", "Auto start / stop", "bool",
-                             help="Heater stops when the room is warm and restarts when it cools.")]
+                             help="Heater stops when the room is warm and restarts when it cools."),
+                 SettingSpec("high_altitude", "High-altitude mode", "bool", help="Adjusts fuel/air mix for thin air."),
+                 SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
+                 SettingSpec("altitude_correction", f"Altitude correction ({'ft' if step == 300 else 'm'})", "int",
+                             min=-top, max=top, step=step),
+                 SettingSpec("co_shutoff", "Stop when CO is too high", "bool",
+                             help="Not a substitute for a separate CO alarm."),
+                 SettingSpec("co_limit", "CO limit (ppm)", "int", min=50, max=900, step=10)]
         return [sp for sp in specs if sp.key in self.state.settings]
 
     min_head_length: int = 12
@@ -140,10 +213,34 @@ class HcaloryProtocol(Protocol):
         return 12 + head[11] + 1
 
     def parse(self, frame: bytes) -> bool:
-        if len(frame) < STATUS_MIN or not _sound(frame) or frame[8] != 0x03:
+        if not _sound(frame):
+            return False
+        if frame[8] == TIMERS and len(frame) >= 18:
+            self._parse_timers(frame)
+        elif frame[8] == FUEL_USED and len(frame) >= 19:
+            minutes, litres = int.from_bytes(frame[12:15], "big"), int.from_bytes(frame[15:17], "big")
+            self.state.info["Fuel used"] = f"{litres + frame[17] / 100:.2f} L"
+            self.state.info["Heating time (heater)"] = f"{minutes // 60} h {minutes % 60} min"
+        elif frame[8] == VERSION and len(frame) >= 16:
+            self.state.info["Firmware"] = ".".join(str(b) for b in frame[12:15])
+        if len(frame) < STATUS_MIN or frame[8] != 0x03:
             return False
         self._decode(frame)
+        self._ask()
         return True
+
+    def _parse_timers(self, f: bytes) -> None:
+        self.state.timers, self._panel_timers = [], set()
+        for i in range(17, len(f) - 6, 6):
+            on_h, on_m, off_h, off_m, enabled, mask = f[i:i + 6]
+            on, off = (on_h * 60 + on_m) % 1440, (off_h * 60 + off_m) % 1440
+            if not on and not off:
+                continue
+            days = (mask >> 7 & 1) << 6 | sum((mask >> 6 - d & 1) << d for d in range(6))    # Sunday is the top bit
+            if mask & 1:
+                self._panel_timers.add((on, off, mask & 0xFE))
+            self.state.timers.append(Timer(enabled == 1, days, on, off, repeat=days != 0))
+        self.max_timers = max(type(self).max_timers, len(self.state.timers))
 
     def _decode(self, f: bytes) -> None:
         s = self.state
@@ -154,36 +251,38 @@ class HcaloryProtocol(Protocol):
         unit_f = len(f) > 38 and f[37] == 1  # every temperature in the message is in this unit
         s.temp_unit = "F" if unit_f else "C"
         s.settings = {}
-        if f[23] in (1, 2):
-            s.settings["auto_start_stop"] = int(f[23] == 1)
+        s.settings["auto_start_stop"] = int(f[23] == 1)       # anything else is off in the maker's app
         if len(f) > 38:
             s.settings["temp_unit"] = int(unit_f)
-        if hi == 0x8:
-            s.phase = {1: "self_test", 3: "ignition", 5: "running"}.get(lo, "unknown")
+        doing, m = raw & 3, f[21]          # 0 stopped, 1 heating, 2 cooling the body, 3 fan
+        if len(f) > 38:
+            self._decode_more(f)
+        fault = raw in (0xFF, 0xF0)
+        if fault:
+            s.phase, s.power_on = "fault", False
+        elif hi == 0:
+            s.phase, s.power_on = "standby" if lo == 7 else "off", False
+        elif m == 4 or f[19] == 1:
+            s.phase, s.power_on = "cleaning", True
+        elif doing == 2:
+            s.phase, s.power_on = "shutting_down", False
+        elif m == 3 or (hi == 0xC and doing in (0, 3)):
+            s.phase, s.power_on = "ventilation", True
+        elif doing == 1:
             s.power_on = True
-        elif hi == 0xC:
-            s.phase = "ventilation"
-            s.power_on = True
-        elif hi == 0x4:
-            s.phase = "shutting_down"
-            s.power_on = False
-        elif hi == 0x0:
-            s.phase = "standby" if lo == 7 else "off"
-            s.power_on = False
-        elif hi == 0xF:
-            s.phase = "fault"
-            s.power_on = False
+            s.phase = "ignition" if raw & PLUG_ON else "running" if lo == 5 or raw & PUMP_ON else "self_test"
         else:
-            s.phase = "unknown"
+            s.phase, s.power_on = "ignition" if doing == 3 else "unknown", True
 
-        if hi == 0xF:
-            s.error_code = f[22]
-            s.error_text = errors.describe("HCALORY", f[22])
+        if fault:
+            s.error_code = f[21] if raw == 0xFF else f[22]
+            s.error_text = errors.describe("HCALORY", s.error_code)
         else:
             s.error_code = 0
             s.error_text = ""
-            m = f[21]
-            if raw == 0 or hi == 0x4:
+            if s.phase in EXTRA_MODES:
+                s.mode = s.phase
+            elif raw == 0 or doing == 2:
                 pass              # off or stopping: the set value isn't reported
             elif m == 1:
                 s.mode = "temperature"
@@ -191,14 +290,25 @@ class HcaloryProtocol(Protocol):
             elif m == 2:
                 s.mode = "level"
                 s.set_level = f[22]
-            elif m == 3:
-                s.mode = "ventilation"
+            elif s.mode in EXTRA_MODES:
+                s.mode = None         # it has ended; the real mode comes with the next start
 
         s.voltage = round(((f[24] << 8) | f[25]) / 10.0, 1)
         s.case_temp = self._signed(f, 26)
         s.cabin_temp = self._signed(f, 29)
         if unit_f:
             s.case_temp, s.cabin_temp = f_to_c(s.case_temp), f_to_c(s.cabin_temp)
+
+    def _decode_more(self, f: bytes) -> None:
+        """The bytes only the longer status carries: altitude, and on newer models CO."""
+        s = self.state
+        s.altitude = int(round(int.from_bytes(f[32:35], "big") / 10))
+        s.settings["high_altitude"] = int(f[36] == 1)
+        if len(f) >= 43:
+            s.settings["altitude_unit"] = int(f[38] == 1)
+            s.altitude_unit = "ft" if f[38] == 1 else "m"
+            correction = (f[40] << 8) | f[41]
+            s.settings["altitude_correction"] = correction if f[39] == 0 else -correction
 
     @staticmethod
     def _signed(f: bytes, at: int) -> float:
@@ -222,11 +332,38 @@ class Hcalory2Protocol(HcaloryProtocol):
     stepped = ()
 
     def __init__(self, pin: int = 1234, clock: Optional[Callable[[], datetime]] = None) -> None:
-        super().__init__()
-        self._clock = clock or (lambda: datetime.now())
+        super().__init__(clock)
         # 1234 is only this app's default: these heaters leave the factory with 0000
         self._pins = [FACTORY_PIN, pin] if pin == 1234 else [pin]
         self._asked = False
+        self._co_limit = 200                  # the maker's own starting point, until the heater reports one
+
+    def _time(self) -> bytes:
+        now = self._clock()
+        return bytes((now.hour, now.minute, now.second, now.isoweekday()))
+
+    def _day_mask(self, t: Timer) -> int:
+        return (t.days >> 6 & 1) << 7 | sum((t.days >> d & 1) << 6 - d for d in range(6))
+
+    def _unanswered(self) -> List[bytes]:
+        info = self.state.info
+        return (super()._unanswered() + ([build_frame(0x0614, b"\0")] if "Fuel used" not in info else [])
+                + ([build_frame(0x0639, b"\0")] if "Firmware" not in info else []))
+
+    def _decode_more(self, f: bytes) -> None:
+        super()._decode_more(f)
+        s = self.state
+        co, limit = struct.unpack_from(">HH", f, 12)
+        s.co_ppm = None
+        if co != 0xFFFF:                                   # FFFF: no sensor
+            s.co_ppm = co
+            s.settings["co_shutoff"] = int(f[16] == 0)
+            if limit in CO_LIMITS:
+                self._co_limit = limit
+            s.settings["co_limit"] = self._co_limit
+        s.info.pop("High-altitude step", None)
+        if f[18]:
+            s.info["High-altitude step"] = str(f[18])
 
     def handshake(self) -> List[bytes]:
         self._asked = True
@@ -236,8 +373,7 @@ class Hcalory2Protocol(HcaloryProtocol):
         return bytes(int(d) for d in f"{self._pins[0]:04d}")
 
     def status_request(self) -> bytes:
-        now = self._clock()          # every query also sets the heater's clock
-        return build_frame(0x0A0A, bytes((now.hour, now.minute, now.second, now.isoweekday(), 0)))
+        return build_frame(0x0A0A, self._time() + b"\0")          # every query also sets the heater's clock
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
@@ -248,12 +384,13 @@ class Hcalory2Protocol(HcaloryProtocol):
             build_frame(0x0706, bytes((self.step_target("temperature", c), int(self.state.temp_unit == "F"))))]
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(modes=["level", "temperature"], temp_range=(0, 40), settings=self._settings())
+        return Capabilities(modes=["level", "temperature", *EXTRA_MODES], temp_range=(0, 40), settings=self._settings(),
+                            timers=self._timer_spec(choose_days=True))
 
     def parse(self, frame: bytes) -> bool:
         if super().parse(frame):
-            if not self._asked:      # the answer to the first sign-in was missed
-                self._pending.extend(self.handshake())
+            if not self._asked:      # the answer to the first sign-in was missed: sign in before anything else
+                self._pending[:0] = self.handshake()
             return True
         if len(frame) == 19 and _sound(frame) and frame[7:9] == b"\x0B\x0C":
             if frame[17] == 1:
@@ -265,3 +402,19 @@ class Hcalory2Protocol(HcaloryProtocol):
                 else:
                     self.problem = PIN_PROBLEM
         return False
+
+
+class Hcalory12Protocol(Hcalory2Protocol):
+    """Later FFF0 models (the maker's MVP1_2 and MVP1_3): MVP2's commands with another form of the time.
+    From the maker's app, not tried on a heater, so it is tried only when nothing else has answered."""
+
+    family = "HCALORY12"
+    service_uuid = uuid16(0xFFF0)
+    write_uuid = uuid16(0xFFF2)
+    notify_uuid = uuid16(0xFFF1)
+    _time = HcaloryProtocol._time
+    _day_mask = HcaloryProtocol._day_mask
+    _unanswered = HcaloryProtocol._unanswered
+
+    def capabilities(self) -> Capabilities:
+        return dataclasses.replace(super().capabilities(), timers=self._timer_spec())

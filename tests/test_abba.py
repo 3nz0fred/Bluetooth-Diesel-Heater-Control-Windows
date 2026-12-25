@@ -6,7 +6,7 @@ from heater_app.protocols.abba import ABBAProtocol, build
 
 H = bytes.fromhex
 S1 = H("abba11cc01000700010c002e02bc000104d2000000")
-S2 = H("abba11cc06ff2a00010c002d012c00010000000000")
+S2 = H("abba11cc06ff2a00000c002d012c00010000000000")
 
 
 def test_status_request():
@@ -76,7 +76,7 @@ def test_temperature_mode_and_set():
     p = ABBAProtocol()
     p.parse(S1)  # level mode
     assert p.cmd_temp(22) == [build(0xBB, 0xAD), build(0xDB, 22)]
-    assert p.cmd_temp(99)[-1] == build(0xDB, 36)
+    assert p.cmd_temp(99)[-1] == build(0xDB, 40)
 
 
 def test_setting_toggles():

@@ -15,4 +15,15 @@ build_version_info.txt
 
 # Android app: its own repo, 3nz0fred/Bluetooth-Diesel-Heater-Control
 android/
+
+# The makers' own apps and anything taken from them: local only, never published
+apks/
+audit/
+*.apk
+*.xapk
+*.aab
+*.dex
+*.smali
+*.dump
+**/app-service*.js
 repo_dump.txt

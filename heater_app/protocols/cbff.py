@@ -5,6 +5,7 @@ with "passwordA2409PW" and the heater's MAC as ASCII.
 """
 from __future__ import annotations
 
+import math
 import struct
 import time
 from datetime import datetime
@@ -12,7 +13,7 @@ from typing import Callable, List, Optional
 
 from . import errors
 from .base import (ALT_UNITS, PUMPS, TANKS, TEMP_UNITS, V21_LANGUAGES, Capabilities,
-                   Protocol, SettingSpec, c_to_f, clamp, f_to_c, uuid16)
+                   Protocol, SettingSpec, Timer, TimerSpec, c_to_f, clamp, f_to_c, uuid16)
 
 KEY1 = b"passwordA2409PW"
 PIN_PROBLEM = ("The heater refused the PIN. Check it in Settings (the factory PIN is 1234), "
@@ -25,7 +26,12 @@ MODES = {1: "level", 2: "temperature", 3: "ventilation", 4: "boost"}
 MODE_CODES = {v: k for k, v in MODES.items()}
 ON_STATES = {2, 5, 6}
 FAN_BOARDS, BOOST_BOARDS = (1, 11, 21), (1, 10)       # as the Sunster app offers them
-METADATA_AT = (1, 11, 21)                             # ask with these status replies until it answers
+NO_TANK_OR_PUMP = 0x11240905                            # a model whose tank and pump values mean nothing
+CO_NONE = 65530                                         # tenths of a ppm; from here up there is no sensor
+EVERY_DAY = 255                                         # a timer's day byte; else bit 0 is Monday, and
+BOOST_PARAM = 11                                        # what the maker's app sends with a boost timer
+ONCE = (0, 254)                                         # these mean just once
+BY_TIMES = 128                                          # set in a timer that has an end time, not a run time
 
 # setting key -> (index in the 13-byte 03/01 payload, status byte offset)
 SETTING_SLOTS = {
@@ -37,11 +43,9 @@ SETTING_SLOTS = {
 
 
 def _unit_slot(v: int, altitude: bool) -> int:
-    """A unit byte as the 03/01 write wants it: the status marks some with a high nibble of F."""
-    if v >> 4 != 0x0F:
-        return v & 0x0F
+    """A unit byte as shown: the status marks a fixed one with a high nibble of F. 255: not supported."""
     unit = v & 0x0F
-    return 128 + (unit & 1) if unit < (4 if altitude else 2) else 255
+    return unit if v >> 4 != 0x0F else 128 + (unit & 1) if unit < (4 if altitude else 2) else 255
 
 
 def normalize_mac(mac: str) -> str:
@@ -103,7 +107,11 @@ class CBFFProtocol(Protocol):
         self._languages = 0                # bit n: language n + 1 is installed; 0 while unknown
         self._max_level = 10
         self._metadata = False
-        self._statuses = 0
+        self._modes: Optional[int] = None  # bit 2: fan only, bit 3: boost; None: go by the board
+        self._part = 0
+        self._timer_kind = 0               # 1: timers without a mode of their own
+        self._timer_slots: List[bytes] = []
+        self._fine_timers = False          # start times to 5 minutes, run times to 10
 
     # -- framing ------------------------------------------------------------
     def _out(self, frame: bytes) -> bytes:
@@ -145,17 +153,25 @@ class CBFFProtocol(Protocol):
     def cmd_power(self, on: bool) -> List[bytes]:
         self._assume_off_until = 0.0 if on else time.monotonic() + self.STOP_GRACE_S
         self._assume_on_until = time.monotonic() + self.START_GRACE_S if on else 0.0
-        mode = self._current_mode()
-        return self._run(on, mode, self._param_for(mode))
+        s, raw = self.state, self._raw
+        if s.mode not in ("level", "temperature", "ventilation"):
+            if raw is None or not raw[11]:       # it names no mode: let it use its own
+                return [self._out(build_feaa(0x01, 0x01 if on else 0x00))]
+            return [self._out(build_feaa(0x01, 0x01 if on else 0x00, bytes((raw[11], raw[12], 0xFF, 0xFF))))]
+        return self._run(on, s.mode, self._param_for(s.mode))
 
     def _vent_supported(self) -> bool:
-        return self.allow_ventilation or self._board in FAN_BOARDS or self.state.mode == "ventilation"
+        offered = self._board in FAN_BOARDS if self._modes is None else bool(self._modes & 4)
+        return self.allow_ventilation or offered or self.state.mode == "ventilation"
+
+    def _boost_supported(self) -> bool:
+        return self._board in BOOST_BOARDS if self._modes is None else bool(self._modes & 8)
 
     def cmd_mode(self, mode: str) -> List[bytes]:
         if mode not in MODE_CODES:
             raise ValueError(f"Unsupported mode {mode}")
         if mode == "boost":
-            if self._board not in BOOST_BOARDS:
+            if not self._boost_supported():
                 raise ValueError("This heater doesn't offer Boost.")
             if not self._on():
                 raise ValueError("Start the heater before switching to Boost.")
@@ -185,16 +201,28 @@ class CBFFProtocol(Protocol):
             raise ValueError(f"The heater reports '{key}' as unsupported")
         idx, _ = SETTING_SLOTS[key]
         payload = bytearray(self._settings_payload())
-        marked = key in ("temp_unit", "altitude_unit") and payload[idx] in (128, 129)
-        payload[idx] = 128 + (int(value) & 1) if marked else int(value) & 0xFF
+        if key == "temp_unit" and int(value) != payload[idx]:
+            self._convert_differences(payload, bool(value))
+        payload[idx] = int(value) & 0xFF
         return [self._out(build_feaa(0x03, 0x01, bytes(payload)))]
+
+    def _convert_differences(self, p: bytearray, to_f: bool) -> None:
+        """Offset and differences go along with a new unit, converted as the maker's app does."""
+        for idx in (4, 9, 10):
+            v = p[idx] - 256 if idx == 4 and p[idx] > 127 else p[idx]
+            if idx == 4 or v != 255:
+                p[idx] = math.floor((v * 1.8 if to_f else v / 1.8) + 0.5) & 0xFF
 
     def _settings_payload(self) -> bytes:
         """The heater's settings as last reported. Bytes 2-3 stay 0: a time there makes it a clock write."""
         raw = self._raw or bytes(47)
         p = bytearray(13)
         for idx, off in SETTING_SLOTS.values():
-            p[idx] = _unit_slot(raw[off], off == 20) if off in (17, 20) else raw[off]
+            p[idx] = raw[off] & 0x0F if off in (17, 20) else raw[off]
+        if p[5] == 0xFF:
+            p[5] = 0                          # no language: the maker's app writes 0
+        if self._part == NO_TANK_OR_PUMP:
+            p[6:8] = b"\xff\xff"
         return bytes(p)
 
     def _clock_payload(self) -> bytes:
@@ -205,8 +233,74 @@ class CBFFProtocol(Protocol):
         p[4:8] = bytes((now.year & 0xFF, now.month, now.day, now.isoweekday() % 7))  # Sunday is 0
         return bytes(p)
 
+    def _read_timers(self) -> bytes:
+        return self._out(build_feaa(0x02, 0x00))
+
+    def _unanswered(self) -> List[bytes]:
+        modern = self._raw is not None and self._raw[0] == 0xFE
+        return (([] if self._metadata else [self._out(build_feaa(0x00, 0x03))])
+                + (super()._unanswered() if modern else []))
+
+    def _parse_timers(self, f: bytes) -> None:
+        count, kind = f[8] & 0x0F, f[8] >> 4
+        size = 6 if kind == 1 else 8
+        if len(f) != 10 + count * size:
+            return
+        self._timer_kind = kind
+        self._timer_slots = [f[i:i + size] for i in range(9, 9 + count * size, size)]
+        self.state.timers = [self._timer(t) for t in self._timer_slots]
+
+    def _timer(self, t: bytes) -> Timer:
+        out = Timer(bool(t[0] & 1), 127 if t[1] == EVERY_DAY else 0 if t[1] in ONCE else t[1] & 127,
+                    (t[2] * 60 + t[3]) % 1440, repeat=t[1] not in ONCE)
+        if t[0] & BY_TIMES:
+            out.off = (t[4] * 60 + t[5]) % 1440
+        else:
+            out.minutes = t[4] | (t[5] << 8)
+        if len(t) == 8 and t[6] in MODES:
+            out.mode, out.value = MODES[t[6]], t[7]
+        return out
+
+    def _timer_spec(self) -> Optional[TimerSpec]:
+        if not self._timer_slots:
+            return None
+        modes = [] if self._timer_kind == 1 else ["level", "temperature"]
+        if modes and len(self._timer_slots) > 1:
+            modes += (["ventilation"] if self._vent_supported() else []) + (["boost"] if self._boost_supported() else [])
+        modes += [t.mode for t in self.state.timers or [] if t.mode and t.mode not in modes]
+        return TimerSpec(len(self._timer_slots), fixed=True, choose_days=len(self._timer_slots) > 1,
+                         run_time=not any(t[0] & BY_TIMES for t in self._timer_slots), modes=modes,
+                         minute_step=5 if self._fine_timers else 1, run_step=10 if self._fine_timers else 30)
+
+    def cmd_timers(self, items: list) -> List[bytes]:
+        wanted, frames = self._check_timers(items), []
+        lo, hi = self._temp_range()
+        if self.state.temp_unit == "F":
+            lo, hi = c_to_f(lo), c_to_f(hi)
+        for i, (t, old) in enumerate(zip(wanted, self._timer_slots)):
+            if t == self._timer(old):
+                continue
+            if t.mode == "boost":
+                t.value = BOOST_PARAM
+            top = {"temperature": (lo, hi), "level": (1, self._max_level), "ventilation": (1, self._max_level)}.get(t.mode or "")
+            if top and not top[0] <= (t.value or 0) <= top[1]:
+                raise ValueError(f"The timer's {'target' if t.mode == 'temperature' else 'level'} "
+                                 f"must be between {top[0]:g} and {top[1]:g}.")
+            week = t.days or ONCE[1]
+            if t.days == 127 and len(wanted) == 1:
+                week = EVERY_DAY
+            end = divmod(t.off, 60) if t.minutes is None else (t.minutes & 0xFF, t.minutes >> 8)
+            body = bytes((self._timer_kind << 4 | len(wanted),)) + (bytes((i,)) if len(wanted) > 1 else b"")
+            body += bytes((t.enabled, week, *divmod(t.on, 60), *end))
+            if self._timer_kind != 1:
+                body += bytes((MODE_CODES[t.mode], t.value or 0) if t.mode else (255, 255))
+            frames.append(self._out(build_feaa(0x02, 0x02, body)))
+        return self.cmd_setting("sync_clock", 0) + frames + [self._read_timers()]
+
     def capabilities(self) -> Capabilities:
         st = self.state.settings
+        f = self.state.temp_unit == "F"            # offsets and differences are in the heater's own unit
+        unit, offset, start_min, top = ("°F", 27, 2, 18) if f else ("°C", 15, 1, 10)
         languages = [o for o in V21_LANGUAGES if not self._languages or o[0] in (0, st.get("language"))
                      or self._languages >> (o[0] - 1) & 1]
         specs = [
@@ -215,21 +309,24 @@ class CBFFProtocol(Protocol):
             SettingSpec("language", "Voice / display language", "choice", languages),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9,
-                        help="Calibrates the room-temperature reading (°C)."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-offset, max=offset,
+                        help=f"Calibrates the room-temperature reading ({unit})."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                         help="Heater stops when the room is warm and restarts when it cools."),
-            SettingSpec("startup_temp_diff", "Restart below target by (°C)", "int", min=1, max=10),
-            SettingSpec("shutdown_temp_diff", "Stop above target by (°C)", "int", min=1, max=10),
+            SettingSpec("startup_temp_diff", f"Restart below target by ({unit})", "int",
+                        min=start_min, max=top),
+            SettingSpec("shutdown_temp_diff", f"Stop above target by ({unit})", "int",
+                        min=0, max=top),
             SettingSpec("backlight", "Display backlight", "int", min=0, max=10),
             SettingSpec("wifi", "Wi-Fi module", "bool"),
         ]
         visible = [sp for sp in specs if sp.key in st]
         visible.append(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
         modes = ["level", "temperature", "ventilation"] if self._vent_supported() else ["level", "temperature"]
-        if self._board in BOOST_BOARDS or self.state.mode == "boost":
+        if self._boost_supported() or self.state.mode == "boost":
             modes.append("boost")
-        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=visible)
+        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=visible,
+                            timers=self._timer_spec())
 
     # -- parsing ------------------------------------------------------------
     def is_partial_head(self, head: bytes) -> bool:
@@ -278,9 +375,7 @@ class CBFFProtocol(Protocol):
                 self.encrypt = was_enc
                 self._locked, self.problem = 0, None
                 self._decode_status(f)
-                self._statuses += 1
-                if not self._metadata and self._statuses in METADATA_AT:
-                    self._pending.append(self._out(build_feaa(0x00, 0x03)))
+                self._ask()
                 return True
             if _valid_feaa(f):
                 self.encrypt = was_enc
@@ -288,10 +383,20 @@ class CBFFProtocol(Protocol):
                     self.authenticated = f[8] == 0x01
                     if not self.authenticated:
                         self.problem = PIN_PROBLEM
+                elif f[6] == 0x82 and f[7] <= 4 and len(f) >= 10:
+                    self._parse_timers(f)
                 elif f[6] == 0x80 and f[7] == 0x03 and len(f) >= 29:
                     self._metadata = True
+                    self._fine_timers = len(f) > 29 and f[28] == 1
                     self._languages = f[16] | (f[17] << 8)
                     self._max_level = {1: 4, 2: 5}.get(f[27], 10)
+                    self._modes = f[26] if f[26] & 0x80 else None
+                    self._part = struct.unpack_from("<I", f, 8)[0]
+                    if self._part:
+                        self.state.info["Part number"] = f"{self._part:08X}"
+                    if self._part == NO_TANK_OR_PUMP:
+                        for key in ("tank_volume", "pump_type"):
+                            self.state.settings.pop(key, None)
                 return False
         return False
 
@@ -316,12 +421,20 @@ class CBFFProtocol(Protocol):
         s.power_on = run_state in ON_STATES and step not in (4, 5)
         s.phase_raw = step
         s.mode = MODES.get(run_mode, s.mode)
-        if step == 4:
+        resting = run_state == 5 and s.mode != "ventilation"
+        if resting:                        # "Standby" in the maker's app, which counts the heater as on
+            s.power_on, s.phase = True, "waiting"
+        elif step == 4:
             s.phase = "cooldown"           # run_step 4 'Cooling down' (Booyood app)
         elif step == 5:
             s.phase = "shutting_down"
+        elif run_state == 6 and (s.mode != "ventilation" or f[15]):
+            s.phase = "fault"
         elif s.power_on:
-            s.phase = "ventilation" if (s.mode == "ventilation" or step in (6, 7)) else "running"
+            vent = s.mode == "ventilation" or step in (6, 7)
+            s.phase = "ventilation" if vent else {1: "self_test", 2: "ignition"}.get(step, "running")
+        elif run_state in (3, 4):
+            s.phase = "cooldown" if run_state == 3 else "priming"
         else:
             s.phase = "standby"
         s.temp_unit = "F" if (f[17] & 0x0F) == 1 else "C"
@@ -330,14 +443,16 @@ class CBFFProtocol(Protocol):
         elif s.mode in ("level", "ventilation") and run_param:
             s.set_level = run_param
         s.gear = f[13] or None
-        s.cabin_temp = struct.unpack_from("<h", f, 18)[0]
+        s.cabin_temp = struct.unpack_from("<h", f, 18)[0]  # in the unit the heater shows
         s.altitude_unit = "ft" if _unit_slot(f[20], True) & 0x0F == 1 else "m"
         alt = struct.unpack_from("<H", f, 21)[0]
         s.altitude = alt if version == 1 else int(round(alt / 10))
         s.voltage = round(struct.unpack_from("<H", f, 23)[0] / 10, 1)
         s.case_temp = round(struct.unpack_from("<h", f, 25)[0] / 10, 1)
+        if s.temp_unit == "F":
+            s.cabin_temp, s.case_temp = f_to_c(s.cabin_temp), f_to_c(s.case_temp)
         co = struct.unpack_from("<H", f, 27)[0]
-        s.co_ppm = None if co >= 6553 else round(co / 10, 1)
+        s.co_ppm = None if co >= CO_NONE else round(co / 10, 1)
         remain = struct.unpack_from("<H", f, 44)[0] if len(f) >= 46 else 65535
         s.remaining_min = remain if remain <= 1440 else None
 
@@ -350,6 +465,8 @@ class CBFFProtocol(Protocol):
             if key in ("temp_unit", "altitude_unit"):
                 v = _unit_slot(v, key == "altitude_unit")
             if v == 255 or (key == "pump_type" and v in (20, 21)):  # 20/21: remote control off/on, not a pump
+                continue
+            if key in ("tank_volume", "pump_type") and self._part == NO_TANK_OR_PUMP:
                 continue
             if key in ("temp_unit", "altitude_unit"):
                 v &= 0x0F
@@ -375,7 +492,7 @@ class CBFFProtocol(Protocol):
         elif b15 & 0x3F:
             table, code = DISPLAY_FAMILIES[b15 >> 6], b15 & 0x3F
         else:
-            table, code = "TY", b16
+            table, code = "TY", 0              # a low number here is no fault in the maker's app
         s.error_code = code
         s.error_text = errors.describe(table, code)
         s.info["Fault family"] = table

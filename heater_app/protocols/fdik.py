@@ -94,12 +94,12 @@ class FDIKProtocol(ToggleProtocol):
             if self._since_fault > FAULT_CLEARS_AFTER or not s.error_code:
                 s.error_code, s.error_text = 0, ""
         elif kind == SETTING:
-            if a not in (0, 1) or not 1 <= c <= 6:
+            if a not in (0, 1) or (a == 0 and not 1 <= b <= 6):
                 return False
             if a:
                 s.mode, s.set_temp, s.gear = "temperature", b, c
             else:
-                s.mode, s.set_level, s.gear = "level", c, None
+                s.mode, s.set_level, s.gear = "level", b, None      # c only picks a picture in the maker's app
         else:
             self._since_fault = 0
             s.error_code, s.error_text = a, errors.describe("FDIK", a)

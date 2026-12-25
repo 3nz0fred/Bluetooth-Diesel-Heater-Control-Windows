@@ -176,3 +176,20 @@ def test_exported_log_hides_the_pin_in_received_frames(tmp_path):
     res = Api(Ctrl(), {}, save=lambda c: None, export_dir=tmp_path).export_log()
     text = open(res["path"], encoding="utf-8").read()
     assert "01 02 03 04" not in text and "0b 0c" in text
+
+
+def test_exported_log_hides_an_address_inside_the_heater_name(tmp_path):
+    class Ctrl:
+        def snapshot(self, _since):
+            return {"device": {"address": "AA:BB:CC:DD:EE:FF", "name": "BYD-AABBCCDDEEFF"},
+                    "family_label": "AirHeaterBLE (AA66)", "state": None}
+
+        def log_entries(self):
+            return [{"t": 0.0, "dir": "info", "hex": "", "note": "Connecting to BYD-aabbccddeeff (AA:BB:CC:DD:EE:FF)"},
+                    {"t": 0.0, "dir": "info", "hex": "", "note": "Service 0000ffe0-0000-1000-8000-00805f9b34fb"}]
+
+    res = Api(Ctrl(), {}, save=lambda c: None, export_dir=tmp_path).export_log()
+    text = open(res["path"], encoding="utf-8").read()
+    assert "aabbcc" not in text.lower()
+    assert "'name': 'BYD-******DDEEFF'" in text and "BYD-******ddeeff (**:**:**:DD:EE:FF)" in text
+    assert "0000ffe0-0000-1000-8000-00805f9b34fb" in text        # a service id isn't an address

@@ -144,6 +144,22 @@ def test_persists_per_device(tmp_path):
     assert set(data) == {"A", "B"}
 
 
+def test_remembers_when_the_heater_clock_was_set(tmp_path):
+    path = tmp_path / "usage.json"
+    t = UsageTracker(path, "A")
+    t.save()
+    assert t.clock_set is None and "clock_set" not in json.loads(path.read_text())["A"]
+    t.set_clock((1346, 1.7e9))
+    assert UsageTracker(path, "A").clock_set == (1346, 1.7e9) and UsageTracker(path, "B").clock_set is None
+    for bad in ("x", [1346], [1440, 1.0], [-1, 1.0], [True, 1.0], [5, "x"], [5, None], [1.5, 1.0], {"a": 1}):
+        data = json.loads(path.read_text())
+        data["A"]["clock_set"] = bad
+        path.write_text(json.dumps(data))
+        assert UsageTracker(path, "A").clock_set is None
+    t.set_clock(None)
+    assert "clock_set" not in json.loads(path.read_text())["A"]
+
+
 def test_low_flag_and_hours_left():
     t = UsageTracker(None, "a")
     t.update(run(5), now=0)

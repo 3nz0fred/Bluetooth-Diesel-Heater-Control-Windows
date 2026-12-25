@@ -85,3 +85,8 @@ def test_look_settings_are_validated():
         cur = config.DEFAULTS[key]
         assert config.coerce(key, good, cur) == good and config.coerce(key, bad, cur) == cur
     assert config.coerce("track_fuel_soot", False, True) is False
+
+
+def test_the_clock_sync_is_on_until_switched_off():
+    from heater_app.config import DEFAULTS
+    assert DEFAULTS["auto_sync_clock"] is True

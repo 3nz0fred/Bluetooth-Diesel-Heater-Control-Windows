@@ -5,7 +5,7 @@ import time
 from typing import Callable, List, Optional
 
 MIN_HEAD = 6
-MAX_FRAME = 64
+MAX_FRAME = 160       # a V2.1 heater's list of 15 timers is 130
 
 
 class Reassembler:

@@ -93,7 +93,8 @@ def test_real_captures(cls):
     s = p.state
     assert (s.phase, s.power_on, s.mode, s.temp_unit) == ("running", True, "temperature", "F")
     assert (s.set_temp, s.voltage, s.case_temp, s.cabin_temp) == (21.1, 12.0, 212.2, 13.3)
-    assert s.settings == {"auto_start_stop": 0, "temp_unit": 1}
+    assert s.settings == {"auto_start_stop": 0, "temp_unit": 1, "high_altitude": 0, "altitude_unit": 0,
+                          "altitude_correction": 0}
     assert p.parse(OFF)
     assert (s.phase, s.power_on, s.voltage, s.set_temp) == ("off", False, 13.0, 21.1)     # off: no target reported
     assert not p.parse(HEATING[:-1] + b"\x00")                                            # wrong checksum
@@ -105,8 +106,8 @@ def test_real_captures(cls):
 def test_auto_start_stop_and_unit():
     p = HcaloryProtocol()
     p.parse(_status(auto=2))
-    assert p.state.settings == {"auto_start_stop": 0, "temp_unit": 0}
-    assert {x.key for x in p.capabilities().settings} == {"auto_start_stop", "temp_unit"}
+    assert p.state.settings == {"auto_start_stop": 0, "temp_unit": 0, "high_altitude": 0}
+    assert {x.key for x in p.capabilities().settings} == {"auto_start_stop", "temp_unit", "high_altitude"}
     assert p.cmd_setting("auto_start_stop", 1) == [build_hcalory(0x05)]
     assert p.cmd_setting("auto_start_stop", 0) == []                    # it is a toggle: already off
     assert p.cmd_setting("temp_unit", 1) == [build_hcalory(0x0B)]
@@ -114,9 +115,7 @@ def test_auto_start_stop_and_unit():
     p.parse(_status(auto=1))
     assert p.cmd_setting("auto_start_stop", 0) == [build_hcalory(0x05)]
     p.parse(_status(auto=9))
-    assert "auto_start_stop" not in p.state.settings
-    with pytest.raises(ValueError):
-        p.cmd_setting("auto_start_stop", 1)
+    assert p.state.settings["auto_start_stop"] == 0                     # only 1 is on in the maker's app
 
 
 def test_mvp2_commands():
@@ -146,6 +145,6 @@ def test_mvp2_pin():
     assert p.problem is None
     q = Hcalory2Protocol(pin=1234)                      # the answer to the probe was missed: sign in again, once
     q.parse(HEATING)
-    assert len(q.take_pending()) == 1
+    assert [f[8] == 0x0C for f in q.take_pending()] == [True, False, False, False]     # before any question
     q.parse(HEATING)
     assert q.take_pending() == []

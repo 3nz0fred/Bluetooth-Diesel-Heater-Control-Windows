@@ -1,0 +1,40 @@
+"""Where the dashboard puts each extra reading (web/readings.js). Needs Node; skipped without it."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+
+
+def node(code):
+    out = subprocess.run(["node", "-e", "const R=require('./heater_app/web/readings.js');console.log(JSON.stringify(" + code + "))"],
+                         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+INFO = {"Firmware": "2.1", "Fan speed": "2450 rpm", "Fuel pump": "2.1 Hz", "Outlet temp": "80 °C",
+        "Something new": "7", "Run state (raw)": "3", "Tank": "", "Clock last set": "10:19"}
+
+
+def test_each_reading_goes_beside_its_part_or_in_a_tile_or_in_the_facts():
+    got = node(f"R.split({json.dumps(INFO)}, true)")
+    assert got["parts"] == {"fan": "2450 rpm", "pump": "2.1 Hz"}
+    assert got["live"] == [["Outlet temp", "80 °C"]]
+    # the clock leads, unknown readings are kept, raw codes stay on the Diagnostics page
+    assert got["facts"] == [["Clock last set", "10:19"], ["Firmware", "2.1"], ["Something new", "7"]]
+
+
+def test_part_readings_become_tiles_when_the_drawing_has_no_labels():
+    got = node(f"R.split({json.dumps(INFO)}, false)")
+    assert got["live"] == [["Fan speed", "2450 rpm"], ["Fuel pump", "2.1 Hz"], ["Outlet temp", "80 °C"]]
+
+
+def test_a_part_that_is_off_says_so_instead_of_zero():
+    assert node("[R.word('0 rpm','Off'), R.word('0 rpm','Running'), R.word('2.1 Hz','Off'), R.word(undefined,'Running')]") \
+        == ["Off", "0 rpm", "2.1 Hz", "Running"]
+    assert node("R.split(null, true)") == {"parts": {}, "live": [], "facts": []}

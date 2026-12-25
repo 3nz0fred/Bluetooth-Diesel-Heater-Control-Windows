@@ -42,6 +42,7 @@ DEFAULTS = {
     "neo_password": 100000000,
     "mac_override": "",
     "auto_connect": True,
+    "auto_sync_clock": True,     # set the heater's clock from this PC on connecting and hourly
     "last_device": "",
     "last_device_name": "",
     "poll_interval_s": 1.0,
@@ -68,7 +69,7 @@ DEFAULTS = {
 
 INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
-    "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
+    "auto_connect", "auto_sync_clock", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "track_fuel_soot", "diagnostics_log", "update_check",
     "notify_alerts", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )

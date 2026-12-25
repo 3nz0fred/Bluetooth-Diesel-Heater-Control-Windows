@@ -1,3 +1,5 @@
+import pytest
+
 from heater_app.programs import ProgramEngine
 from heater_app.protocols.base import HeaterState
 
@@ -284,3 +286,22 @@ def test_no_turbo_during_a_shutdown():
     e.request_stop(st(), T0)
     with pytest.raises(ValueError):
         e.start_turbo(st(level=10), T0 + 5, minutes=15)
+
+@pytest.mark.parametrize("phase,mode,message", [
+    ("cleaning", "cleaning", "clean-out"), ("waiting", "start_stop", "automatic start"),
+    ("running", "start_stop", "automatic start"),
+])
+def test_full_power_programmes_keep_out_of_modes_with_their_own_plan(phase, mode, message):
+    e = engine()
+    s = st(phase=phase, mode=mode, power=True)
+    for begin in (e.start_turbo, e.start_burn_off):
+        with pytest.raises(ValueError, match=message):
+            begin(s, T0, 10)
+
+
+def test_automatic_start_stop_gets_no_automatic_burn_off():
+    e = engine(burn_off_on_start=True, burn_off_on_stop=True)
+    e.tick(st(phase="waiting", mode="start_stop", power=True), T0)
+    assert e.tick(st(mode="start_stop"), T0 + 60) == []
+    assert e.request_stop(st(mode="start_stop"), T0 + 90) == [("power", False)]
+    assert e.tick(st(phase="waiting", mode="start_stop", power=True), T0 + 100) == [("power", False)]   # still armed

@@ -1,0 +1,168 @@
+'use strict';
+/* The heater's own weekly timers (Settings). They run on the heater even with this app closed, so nothing
+   is filled in by guesswork: the card shows what the heater reports, and only Save sends anything. */
+(function (root) {
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const NAMES = { level: 'Fixed level', temperature: 'Thermostat', ventilation: 'Fan only', boost: 'Boost' };
+  const blank = (spec) => ({ enabled: false, days: spec.choose_days ? 0 : 127, on: 0, off: 0,
+    minutes: spec.run_time ? 0 : null, repeat: true, mode: null, value: null });
+  /* What the card starts from: the heater's list, or a week of "off" when it never reports one. */
+  function starting(spec, reported) {
+    if (reported) return reported.map((t) => Object.assign({}, t));
+    return spec.reported ? null : Array.from({ length: spec.count }, () => blank(spec));
+  }
+  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const minutes = (text) => { const [h, m] = String(text).split(':').map(Number); return h * 60 + m; };
+  /* Why the list can't be sent yet, or ''. The app checks again before sending. */
+  function problem(spec, items) {
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i], name = spec.per_day ? DAYS[i] : `Timer ${i + 1}`;
+      if (!t.enabled) continue;
+      if (!spec.run_time && t.on === t.off) return `${name}: the start and stop times must differ.`;
+      if (spec.modes.length && !t.mode) return `${name}: choose what the heater should do.`;
+      if (spec.modes.length && t.mode && t.value == null) return `${name}: enter a level or target.`;
+    }
+    return '';
+  }
+  const api = { DAYS, NAMES, blank, starting, clock, minutes, problem };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
+
+  const T = { draft: null, dirty: false, sentAt: 0, sig: '' };
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const field = (label, control) => {
+    const f = el('label', 'tm-field');
+    f.append(el('span', 'row-help', label), control);
+    return f;
+  };
+  function changed() { T.dirty = true; T.sentAt = 0; draw(); }
+
+  function row(spec, t, i) {
+    const box = el('div', 'tm-row');
+    const name = spec.per_day ? DAYS[i] : spec.count === 1 ? 'Every day' : `Timer ${i + 1}`;
+    const head = el('div', 'tm-head');
+    head.append(el('span', 'row-label', name));
+    const sw = el('label', 'switch');
+    sw.innerHTML = '<input type="checkbox"><span></span>';
+    const on = sw.querySelector('input');
+    on.checked = !!t.enabled;
+    on.setAttribute('aria-label', `${name} on`);
+    on.addEventListener('change', () => { t.enabled = on.checked; changed(); });
+    head.append(sw);
+    box.append(head);
+
+    const line = el('div', 'tm-line');
+    const time = (key, label) => {
+      const inp = el('input', 'input');
+      inp.type = 'time';
+      inp.step = 60 * spec.minute_step;
+      inp.value = clock(t[key]);
+      inp.addEventListener('change', () => { if (inp.value) { t[key] = minutes(inp.value); changed(); } });
+      line.append(field(label, inp));
+    };
+    time('on', 'Start');
+    if (spec.run_time) {
+      const inp = el('input', 'input input-sm');
+      Object.assign(inp, { type: 'number', min: 0, max: 600, step: spec.run_step, value: t.minutes || 0 });
+      inp.addEventListener('change', () => { t.minutes = Math.max(0, Math.min(600, Math.round(+inp.value || 0))); changed(); });
+      line.append(field('Minutes (0: until stopped)', inp));
+    } else time('off', 'Stop');
+    if (spec.once) {
+      const sel = el('select', 'input');
+      sel.innerHTML = '<option value="1">Every week</option><option value="0">Once</option>';
+      sel.value = t.repeat ? '1' : '0';
+      sel.addEventListener('change', () => { t.repeat = sel.value === '1'; changed(); });
+      line.append(field('Repeat', sel));
+    }
+    if (spec.modes.length) {
+      const sel = el('select', 'input');
+      sel.append(new Option('Choose', ''));
+      for (const m of spec.modes) sel.append(new Option(NAMES[m] || m, m));
+      sel.value = t.mode || '';
+      sel.addEventListener('change', () => { t.mode = sel.value || null; t.value = t.mode === 'boost' ? 11 : null; changed(); });
+      line.append(field('Mode', sel));
+      if (t.mode && t.mode !== 'boost') {       // boost has no level of its own
+        const inp = el('input', 'input input-sm');
+        Object.assign(inp, { type: 'number', step: 1, value: t.value == null ? '' : t.value });
+        inp.addEventListener('change', () => { t.value = inp.value === '' ? null : Math.round(+inp.value); changed(); });
+        line.append(field(t.mode === 'temperature' ? `Target (°${(root.st() || {}).temp_unit === 'F' ? 'F' : 'C'})` : 'Level', inp));
+      }
+    }
+    box.append(line);
+
+    if (spec.choose_days) {
+      const days = el('div', 'choice-chips');
+      days.setAttribute('role', 'group');
+      days.setAttribute('aria-label', `${name} days`);
+      DAYS.forEach((d, bit) => {
+        const b = el('button', `choice-chip${t.days >> bit & 1 ? ' is-active' : ''}`, d.slice(0, 3));
+        b.setAttribute('aria-pressed', String(!!(t.days >> bit & 1)));
+        b.setAttribute('aria-label', d);
+        b.addEventListener('click', () => { t.days ^= 1 << bit; changed(); });
+        days.append(b);
+      });
+      box.append(days);
+      if (!t.days) box.append(el('span', 'row-help', 'No days chosen: runs once, at the next start time.'));
+    }
+    if (!spec.per_day && !spec.fixed) {
+      const rm = el('button', 'btn btn-quiet btn-small', 'Remove');
+      rm.setAttribute('aria-label', `Remove ${name}`);
+      rm.addEventListener('click', () => { T.draft.splice(i, 1); changed(); });
+      box.append(rm);
+    }
+    return box;
+  }
+
+  function draw() {
+    const spec = root.caps() && root.caps().timers, body = root.$('timerRows');
+    if (!spec || !T.draft) return;
+    body.innerHTML = '';
+    if (!T.draft.length) body.append(el('p', 'muted small', 'No timers are set on the heater.'));
+    T.draft.forEach((t, i) => body.append(row(spec, t, i)));
+    root.$('timerAdd').hidden = spec.per_day || spec.fixed || T.draft.length >= spec.count;
+    const why = problem(spec, T.draft);
+    root.$('timerState').textContent = why || (T.dirty ? 'Not saved to the heater yet.' : '');
+    root.$('timerSave').disabled = !T.dirty || !!why || !root.controllable();
+    root.$('timerUndo').hidden = !T.dirty;
+  }
+
+  function render() {
+    const c = root.caps(), s = root.st(), spec = c && root.live() ? c.timers : null;
+    root.$('timerCard').hidden = !spec;
+    if (!spec) { Object.assign(T, { draft: null, dirty: false, sentAt: 0, sig: '' }); return; }
+    if (T.sentAt && Date.now() - T.sentAt > 4000) { T.sentAt = 0; T.dirty = false; T.sig = ''; }
+    const sig = JSON.stringify([root.S.deviceKey, spec, s.timers, root.controllable()]);
+    if (sig === T.sig || T.dirty) return;       // never overwrite what is being edited
+    T.sig = sig;
+    if (s.timers || !T.draft) T.draft = starting(spec, s.timers);
+    root.$('timerNote').hidden = spec.reported;
+    draw();
+  }
+
+  async function save() {
+    const items = T.draft.map((t) => Object.assign({}, t));
+    root.$('timerSave').disabled = true;
+    let res;
+    try { res = await root.bridge.call('set_timers', items); } catch (e) { res = { ok: false, error: String(e) }; }
+    if (res && res.ok) {
+      T.sentAt = Date.now();                    // keep showing them until the heater has read them back
+      root.$('timerState').textContent = 'Sent to the heater.';
+      root.$('timerUndo').hidden = true;
+      root.toast('Timers sent to the heater.');
+    } else {
+      root.toast(`Couldn't save the timers: ${(res && res.error) || 'no response'}`, 'error');
+      draw();
+    }
+  }
+  function init(app) {
+    Object.assign(root = Object.create(null), app);
+    root.$('timerAdd').addEventListener('click', () => { T.draft.push(blank(root.caps().timers)); changed(); });
+    root.$('timerUndo').addEventListener('click', () => { Object.assign(T, { draft: null, dirty: false, sig: '' }); render(); });
+    root.$('timerSave').addEventListener('click', save);
+  }
+  window.Timers = { init, render };
+})(this);

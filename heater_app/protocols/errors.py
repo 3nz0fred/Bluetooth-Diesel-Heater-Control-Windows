@@ -51,6 +51,18 @@ TABLES = {
         5: "Overheating", 6: "Fan motor fault", 7: "Wiring fault", 8: "Flame-out",
         9: "Case temperature sensor fault", 10: "Ignition failure",
     },
+    "HCALORY": {  # older models send 1-11; newer ones the same number times 16, plus a detail
+        2: "Supply voltage fault", 3: "Glow plug fault", 4: "Fuel pump fault", 5: "Overheating",
+        6: "Fan fault", 7: "Main board and controller can't communicate", 8: "Flame-out",
+        9: "Temperature sensor fault", 10: "Startup failed", 11: "CO too high, stopped automatically",
+        0x11: "CO too high, stopped automatically", 0x21: "Supply voltage low", 0x22: "Supply voltage high",
+        0x23: "Supply voltage abnormal", 0x31: "Glow plug open circuit", 0x32: "Glow plug short circuit",
+        0x41: "Fuel pump open circuit", 0x42: "Fuel pump short circuit", 0x50: "Overheating",
+        0x61: "Fan motor open circuit", 0x62: "Fan motor short circuit", 0x63: "Abnormal fan speed",
+        0x70: "Main board and controller can't communicate", 0x80: "Flame-out",
+        0x91: "Temperature sensor open circuit", 0x92: "Temperature sensor short circuit",
+        0xA0: "Startup failed", 0xB0: "CO too high, stopped automatically",
+    },
     "HEATGENIE": {
         1: "E01 - Undervoltage fault", 2: "E02 - Overvoltage fault",
         4: "E03 - Ignition plug fault", 8: "E04 - Oil pump failure",

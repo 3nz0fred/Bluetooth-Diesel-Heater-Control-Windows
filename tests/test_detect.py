@@ -32,7 +32,7 @@ def test_classify_each_sample():
 
 def test_gatt_layouts():
     ffe1 = {uuid16(0xFFE1): {"read", "write", "notify"}}
-    assert [c[0] for c in detect.families_for_gatt(ffe1)] == ["AA", "CBFF"]
+    assert [c[0] for c in detect.families_for_gatt(ffe1)] == ["AA", "CBFF", "ABBA"]
 
     neo = {uuid16(0xFFF1): {"write", "write-without-response"}, uuid16(0xFFF2): {"notify"}}
     assert detect.families_for_gatt(neo) == [("NEO", uuid16(0xFFF1), uuid16(0xFFF2))]
@@ -42,6 +42,8 @@ def test_gatt_layouts():
         ("ABBA", uuid16(0xFFF2), uuid16(0xFFF1)),
         ("HCALORY", uuid16(0xFFF2), uuid16(0xFFF1)),
         ("FDIK", uuid16(0xFFF2), uuid16(0xFFF1)),
+        ("NEO", uuid16(0xFFF2), uuid16(0xFFF1)),
+        ("HCALORY12", uuid16(0xFFF2), uuid16(0xFFF1)),
     ]
 
     assert detect.families_for_gatt({uuid16(0x2A00): {"read"}}) == []

@@ -89,6 +89,10 @@ class ProgramEngine:
             raise ValueError("Stop priming the fuel pump first.")
         if s.phase == "ventilation":
             raise ValueError("Switch fan-only off first.")
+        if s.phase == "cleaning":
+            raise ValueError("Wait for the clean-out to finish, or stop it first.")
+        if s.mode == "start_stop" and is_heating(s):
+            raise ValueError("Stop automatic start / stop first.")
         if s.phase in ("cooldown", "shutting_down"):
             raise ValueError("The heater is cooling down. Start it again once it has finished.")
         if self.active is not None and self.active.kind == "shutdown":
@@ -128,7 +132,8 @@ class ProgramEngine:
             self.active = None
             return self._finish(prev, now)
         restore = (prev.restore if (prev and prev.restore) else None) or self._pending_restore()
-        if self._settings().get("burn_off_on_stop") and not skip_burn_off and s.phase == "running":
+        if self._settings().get("burn_off_on_stop") and not skip_burn_off and s.phase == "running" \
+                and s.mode != "start_stop":
             self.active = None
             return self._start("shutdown", s, now, self._minutes(), "stop", "stop",
                                restore=restore or _restore_of(s))
@@ -282,7 +287,7 @@ class ProgramEngine:
 
         started = self._note_running(s)
         if (started and not self._burned_this_cycle and self._settings().get("burn_off_on_start")
-                and self.active is None and not actions and not self._finishing):
+                and s.mode != "start_stop" and self.active is None and not actions and not self._finishing):
             self._burned_this_cycle = True
             actions += self.start_burn_off(s, now, reason="start")
         elif started:

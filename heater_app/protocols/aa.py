@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import struct
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from . import errors
 from .base import (ALT_UNITS, LANGUAGES, PUMPS, TANKS, TEMP_UNITS, Capabilities,
@@ -19,12 +19,19 @@ CMD_CLOCK, CMD_TIMER_START, CMD_TIMER_RUN, CMD_TIMER_EN = 10, 11, 12, 13
 SETTING_CMDS = {
     "language": 14, "temp_unit": 15, "tank_volume": 16, "pump_type": 17,
     "auto_start_stop": 18, "altitude_unit": 19, "temp_offset": 20, "backlight": 21,
+    "gear_comp": 22,
     "timer_start": CMD_TIMER_START, "timer_duration": CMD_TIMER_RUN,
     "timer_enabled": CMD_TIMER_EN,
 }
 STEPS = {0: "standby", 1: "self_test", 2: "ignition", 3: "running", 4: "cooldown",
          6: "ventilation"}
 MODES = {0: "manual", 1: "level", 2: "temperature", 3: "ventilation"}
+# The backlight comes in two scales; the heater's own value tells which. 0 means it has none.
+BACKLIGHT_PERCENT = [(255, "Off")] + [(n, str(n)) for n in (*range(1, 11), *range(20, 101, 10))]
+BACKLIGHT_STEPS = [(200, "Off")] + [(200 + n, str(n)) for n in range(1, 9)]
+BACKLIGHTS = {v for v, _ in BACKLIGHT_PERCENT + BACKLIGHT_STEPS}
+GEAR_COMP = [(240, "0.5")] + [(240 + n, str(n)) for n in range(1, 6)]
+TIMER_SETTLE_S = 10.0   # how long a timer value just sent counts over what the status shows
 MODE_CODES = {"level": 1, "temperature": 2, "ventilation": 3, "boost": 4}
 
 
@@ -39,6 +46,9 @@ def xor_password(data: bytes) -> bytes:
     return bytes(b ^ KEY[i % 8] for i, b in enumerate(data))
 
 
+CLOCK_NAMES = ("Heater clock", "Heater clock (est.)", "Clock last set")
+
+
 class AAProtocol(Protocol):
     family = "AA"
     service_uuid = uuid16(0xFFE0)
@@ -48,10 +58,13 @@ class AAProtocol(Protocol):
     VENT_BOARDS = (3, 4, 5)  # mainboard versions the reference implementation enables fan-only on
 
     MAX_HEAT_BOARD = 5
+    CLOCK_STUCK_S = 90  # a running clock moves every minute; some boards only repeat the time it was last set to
 
     def __init__(self, pin: int = 1234,
                  clock: Optional[Callable[[], Tuple[int, int]]] = None,
-                 allow_ventilation: bool = False) -> None:
+                 allow_ventilation: bool = False,
+                 now: Optional[Callable[[], float]] = None,
+                 wall: Optional[Callable[[], float]] = None) -> None:
         super().__init__()
         self.pin = pin
         self._clock = clock or (lambda: (time.localtime().tm_hour, time.localtime().tm_min))
@@ -59,6 +72,12 @@ class AAProtocol(Protocol):
         self.allow_ventilation = allow_ventilation  # user opt-in (experimental)
         self._mainboard: Optional[int] = None
         self._max_level = 10
+        self._mono = now or (lambda: time.monotonic())
+        self._clock_seen: Optional[Tuple[int, float]] = None  # (minutes, when they last changed)
+        self._clock_stuck = False
+        self._wall = wall or (lambda: time.time())
+        self._clock_sent: Optional[Tuple[int, float]] = None  # the last sync sent: (minutes, when)
+        self._timer_sent: Dict[str, Tuple[int, float]] = {}   # timer values sent: key -> (minutes, when)
 
     def _vent_supported(self) -> bool:
         return (self.allow_ventilation or self._mainboard in self.VENT_BOARDS
@@ -103,14 +122,34 @@ class AAProtocol(Protocol):
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         if key == "sync_clock":
             h, m = self._clock()
+            self._clock_sent = (60 * h + m, self._wall())
             return [self._b(CMD_CLOCK, 60 * h + m)]
         if key == "rf433":
             return [self._b(17, 21 if value else 20)]
         if key == "temp_offset":
             value = int(clamp(value, -9, 9))
+        if key in ("timer_start", "timer_duration"):
+            return self._cmd_timer(key, int(value))
+        if key == "timer_enabled" and value:
+            return self.cmd_setting("sync_clock", 0) + [self._b(CMD_TIMER_EN, 1)]
         if key not in SETTING_CMDS:
             return super().cmd_setting(key, value)
         return [self._b(SETTING_CMDS[key], int(value))]
+
+    def _cmd_timer(self, key: str, value: int) -> List[bytes]:
+        """The maker's app sets the clock on opening its timer page and never sends a start time without the run
+        time after it. A value the heater hasn't reported (plain frames) is left out rather than made up."""
+        now = self._mono()
+        self._timer_sent[key] = (value, now)
+        frames = self.cmd_setting("sync_clock", 0)
+        for k in ("timer_start", "timer_duration"):
+            sent = self._timer_sent.get(k)
+            v = self.state.settings.get(k)
+            if sent and (v is None or now - sent[1] < TIMER_SETTLE_S):   # a status may still show the old one
+                v = sent[0]
+            if v is not None:
+                frames.append(self._b(SETTING_CMDS[k], v))
+        return frames
 
     def capabilities(self) -> Capabilities:
         s = [
@@ -123,19 +162,28 @@ class AAProtocol(Protocol):
                         help="Calibrates the room-temperature reading (°C)."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                         help="Heater stops when the room is warm and restarts when it cools."),
-            SettingSpec("backlight", "Display backlight (%)", "int", min=0, max=100, step=10,
-                        experimental=True),
+            SettingSpec("backlight", "Display backlight", "choice",
+                        BACKLIGHT_STEPS if 200 <= self.state.settings.get("backlight", 0) <= 208
+                        else BACKLIGHT_PERCENT, experimental=True),
+            SettingSpec("gear_comp", "Gear compensation", "choice", GEAR_COMP, experimental=True,
+                        help="Changes how the heater runs at each level. Note the current value first."),
             SettingSpec("rf433", "433 MHz remote", "bool", experimental=True),
             SettingSpec("timer_start", "Timer start time", "time", min=0, max=1439,
-                        experimental=True, help="Uses the heater's own clock. Sync it first."),
+                        experimental=True, help="Every day at this time. Changing it also sets the heater's clock."),
             SettingSpec("timer_duration", "Timer run time (minutes)", "int",
-                        min=0, max=1440, step=15, experimental=True),
+                        min=0, max=600, step=30, experimental=True,
+                        help="Set one: with 0 some heaters never start, and others run until you stop them."),
             SettingSpec("timer_enabled", "Timer enabled", "bool", experimental=True,
-                        help="When on, the heater starts by itself at the timer time, "
-                             "even if nobody is around."),
-            SettingSpec("sync_clock", "Sync heater clock to PC", "action"),
+                        help=("When on, the heater starts by itself at the timer time, even if nobody is around."
+                              if self.state.settings.get("timer_duration", 1) else
+                              "No run time is set, so this heater may never start. Set one first.")),
+            SettingSpec("sync_clock", "Sync heater clock to PC", "action",
+                        help="This heater only reports when its clock was last set, not its running time."
+                        if self._clock_stuck else ""),
         ]
-        if self.encrypted:  # these heaters report their settings: hide what they don't support
+        if not self.encrypted:
+            s = [sp for sp in s if sp.key != "gear_comp"]
+        else:  # these heaters report their settings: hide what they don't support
             s = [sp for sp in s if sp.kind == "action" or sp.key in self.state.settings]
         modes = ["level", "temperature"] + (["ventilation"] if self._vent_supported() else [])
         if self._mainboard == self.MAX_HEAT_BOARD:
@@ -205,6 +253,37 @@ class AAProtocol(Protocol):
             self._set_error("AA55", f[4])
         return True
 
+    def _read_clock(self, minutes: int) -> Tuple[str, int]:
+        """What to call the time the heater sent, and what to show. A board that only repeats the time it
+        was last set to does keep time: if this app set it, count on from there."""
+        synced = self._clock_sent is not None and self._clock_sent[0] == minutes
+        if synced:
+            self.clock_set, self._clock_sent = self._clock_sent, None
+        self._track_clock(minutes, synced)
+        since = self._wall() - self.clock_set[1] if self.clock_set and self.clock_set[0] == minutes else -1.0
+        if since >= self.CLOCK_STUCK_S:
+            self._clock_stuck = True
+        if not self._clock_stuck:
+            return "Heater clock", minutes
+        if since >= 0:
+            return "Heater clock (est.)", (minutes + int(since // 60)) % 1440
+        return "Clock last set", minutes
+
+    def _track_clock(self, minutes: int, synced: bool) -> None:
+        """Notice a clock that never moves. Once stuck, only a one-minute tick counts as
+        running again: a sync also changes the value, once."""
+        now = self._mono()
+        if self._clock_seen is None:
+            self._clock_seen = (minutes, now)
+            return
+        last, since = self._clock_seen
+        if minutes != last:
+            self._clock_seen = (minutes, now)
+            if (minutes - last) % 1440 == 1 and not synced:
+                self._clock_stuck, self.clock_set = False, None
+        elif now - since >= self.CLOCK_STUCK_S:
+            self._clock_stuck = True
+
     def _parse_encrypted(self, f: bytes) -> bool:
         # A set temperature, level and supply voltage of zero can't all be true: a blank
         # frame would otherwise read as "switched off" and end a running programme.
@@ -217,16 +296,22 @@ class AAProtocol(Protocol):
         self._common(f[3], f[5], f[8])
         if f[8] == 4:
             s.mode = "boost"
+        if f[3] == 3:       # "Standby" in the maker's app, which counts the heater as on
+            s.phase = "waiting"
+        if f[3] == 2 and f[5] not in (0, 4):  # a heater that is already off or cooling stays that way
+            s.phase = "fault"
         self._max_level = 5 if f[44] == 6 else 4 if f[17] == 0xF0 else 10
         s.altitude = int(round(struct.unpack_from(">H", f, 6)[0] / 10))
-        unit_f = f[27] == 1
+        unit_f = f[27] & 0x0F == 1  # a high nibble of F: the heater has this unit only
         s.temp_unit = "F" if unit_f else "C"
-        s.set_temp = f_to_c(f[9]) if unit_f else clamp(f[9], 8, 36)
+        s.set_temp = f_to_c(clamp(f[9], 40, 99)) if unit_f else clamp(f[9], 8, 36)
         s.set_level = clamp(f[10], 1, 10)
         s.voltage = round(struct.unpack_from(">H", f, 11)[0] / 10, 1)
         s.case_temp = struct.unpack_from(">h", f, 13)[0]
+        if not s.case_temp and not s.voltage:
+            s.case_temp = None  # some boards measure neither in standby and send 0 for both
         s.cabin_temp = round(struct.unpack_from(">h", f, 32)[0] / 10, 1)
-        s.altitude_unit = {0: "m", 1: "ft"}.get(f[30])
+        s.altitude_unit = {0: "m", 1: "ft"}.get(f[30] & 0x0F)
         pump = f[29]
         st = {}
         st.update({
@@ -241,15 +326,29 @@ class AAProtocol(Protocol):
             st["pump_type"] = pump
         # 0xFF marks a setting this heater doesn't have
         s.settings = {k: v for k, v in st.items() if v != 255}
+        for key in ("temp_unit", "altitude_unit", "language"):
+            if s.settings.get(key, 0) >> 4 == 0x0F:  # fixed: reported, but not a choice
+                del s.settings[key]
+        if s.settings.get("tank_volume", 0) > 10:  # 20/21: Bluetooth off/on, not a tank
+            del s.settings["tank_volume"]
+        if f[36] in BACKLIGHTS:
+            s.settings["backlight"] = f[36]
+        else:
+            s.settings.pop("backlight", None)
+        if 240 <= f[15] <= 245:
+            s.settings["gear_comp"] = f[15]
         clock, start, duration = struct.unpack_from(">3H", f, 19)
         if "timer_enabled" in s.settings:  # two-byte minutes: 255 is a real value (04:15)
             if start < 1440:
                 s.settings["timer_start"] = start
             s.settings["timer_duration"] = duration  # 65535: no time limit
+        name = None
         if clock < 1440:
-            s.info["Heater clock"] = f"{clock // 60:02d}:{clock % 60:02d}"
-        else:
-            s.info.pop("Heater clock", None)
+            name, shown = self._read_clock(clock)
+            s.info[name] = f"{shown // 60:02d}:{shown % 60:02d}"
+        for other in CLOCK_NAMES:
+            if other != name:
+                s.info.pop(other, None)
         s.co_ppm = struct.unpack_from(">H", f, 38)[0] if f[37] == 1 else None
         part = struct.unpack_from("<I", f, 40)[0]
         if part:

@@ -5,6 +5,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.1.2] - 2026-12-25
+
+### Added
+- **Heater timers:** see, set and switch off the start times stored in the heater itself, on Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory heaters. They run even with this app closed, so nothing is sent until you press Save.
+- **Fan only** on HeatGenie, Sunster Neo and Hcalory heaters, and **Clean-out** on Sunster Neo and Hcalory.
+- **HeatGenie:** automatic start/stop on boards that have it, fan speed, fuel pump and glow plug readings, firmware and rated power.
+- **Sunster Neo:** units, voice, max heat, auto start/stop, tank and pump size can now be changed. New readings include exchanger temperature, fan and pump speed, fuel level, run time and serial number.
+- **Hcalory:** names for its faults, altitude with unit and correction, and high-altitude mode. MVP2 heaters also show CO, its limit and automatic stop, fuel used and firmware.
+- **HeaterCC:** how far the room may cool or warm before automatic start/stop acts.
+- **All readings on the main screen:** everything the heater sends is now in the panel left of the start button in standard mode, and under the main three in Calm mode, with no "More readings" to open. Fan speed, fuel pump and glow plug readings sit beside their parts on the picture.
+- **Demo heater:** now has the features of every supported make: all modes, priming, timers, settings and readings. Its timers really start and stop it.
+- **One scroll, one stage** in the standard view: a single turn of the wheel glides to the next part (heater, fuel, soot, last 15 minutes) in under half a second.
+- **Sync heater clock automatically** (Settings, on by default): sets the heater's clock from this PC on connecting and every hour.
+- **AirHeaterBLE:** gear compensation on heaters that report it, and Turkish and Korean voices.
+- **Sunster V2.1:** self-test, ignition and fault stages, the part number, and the modes the heater itself lists.
+
+### Fixed
+- **AirHeaterBLE timer:** a new start time could be ignored until something else was sent. The clock, start time and run time now go out together, as in the maker's app. The run time goes up to 600 minutes in steps of 30, and the app says so when none is set, because some heaters then never start. The timer repeats every day.
+- **A heater that is on but resting** (automatic start/stop) was shown as off or as heating on AirHeaterBLE, HeaterCC, Sunster V2.1 and Neo heaters. It now says "Waiting" and can be stopped.
+- **Sunster V2.1:** starting no longer sets level 5 on a heater that hasn't named its mode. Settings and clock syncs now send units the way the maker's app does. Changing the unit converts the offset and the restart and stop limits.
+- **HeaterCC:** Stop during fan only uses the fan's own button. Targets go from 5 to 40 °C.
+- **HeatGenie:** 5 kW and 8 kW heaters showed the wrong power, and heaters without an altitude sensor showed 800 m. Fuel pump priming is now possible after a flame-out or failed ignition, for 20 to 120 seconds. Faults say whether it is a short or an open circuit.
+- **Sunster Neo:** the altitude setting is no longer overwritten with the measured altitude, the target stays when you change mode, units show as set on the heater, and the timers you saved are remembered.
+- **FDIK:** the level is read from the right byte.
+- **Later Hcalory heaters** and **older Neo units** that never answered are now asked in their own way.
+- **Exported logs** could show the password of a Sunster Neo heater. It is now hidden. If you exported a log from an earlier version with one of these heaters, don't share it.
+- **Demo heater:** changing the level in fan only changed the target temperature instead.
+- **HeatGenie** targets now cover 10 to 40 °C, and an altitude sensor fault is no longer shown as a height.
+- **HeaterCC** heaters set to °F: the exchanger temperature was read as °C.
+- **Hcalory** ignition, cool-down, fan and fault stages now follow the maker's own app.
+- **CO on Sunster V2.1 heaters:** readings above 655 ppm were hidden as if there were no sensor. They are now shown and trigger the warning.
+- **Sunster V2.1 heaters set to °F:** room and heat exchanger temperatures were read as °C. Sensor offset and restart limits now use the heater's own unit and range.
+- **AirHeaterBLE heaters with a fixed °F display** were read as °C.
+- **Backlight:** now uses the levels each AirHeaterBLE heater really has, including off.
+- **Heater clock:** some AirHeaterBLE heaters only report the time their clock was last set, not the running time. After about 1½ minutes the app now shows it as **Clock last set** instead of the current time. Once you sync the clock from this app, it counts on from there and shows **Heater clock (est.)**.
+- **Heat exchanger:** shows "--" instead of a false 0 °C on AirHeaterBLE heaters that only measure it while running.
+- Tank size is hidden on AirHeaterBLE heaters that use that value for something else.
+- Exported logs also hide half of the Bluetooth address when it is part of the heater's name, such as BYD-AABBCCDDEEFF.
+
 ## [3.1.1] - 2026-12-24
 
 ### Fixed

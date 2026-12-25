@@ -39,6 +39,7 @@ def _status_frame(
     f[reg + 16:reg + 18] = int(intake).to_bytes(2, "little", signed=True)
     f[reg + 18:reg + 20] = int(outlet).to_bytes(2, "little", signed=True)
     f[reg + 20:reg + 22] = int(err_mask).to_bytes(2, "little")
+    f[reg + 23] = 0x80            # an altitude sensor is fitted
     f[reg + 32] = set_level
     f[reg + 33] = set_temp
     crc = heatgenie_crc16(f, size - 2)
@@ -235,7 +236,7 @@ def test_two_stage_priming_waits_for_state7_before_pump_on():
             pass
 
     t = _FakeHGTransport()
-    c = HeaterController(dict(DEFAULTS), transport_factory=lambda _a: t)
+    c = HeaterController(dict(DEFAULTS, auto_sync_clock=False), transport_factory=lambda _a: t)
     try:
         c.connect("C1:00:A9:67:FE:67", "HeatGenie")
         deadline = time.time() + 5.0
@@ -247,14 +248,14 @@ def test_two_stage_priming_waits_for_state7_before_pump_on():
 
         res = c.prime_pump(True)
         assert res == {"ok": True}
-        non_polls = [(w[2], w[3]) for w in t.writes if w[2] != 0x65]
+        non_polls = [(w[2], w[3]) for w in t.writes if w[2] not in (0x64, 0x65)]
         assert non_polls == [(0x62, 20), (0x61, 11)]
         assert c.snapshot(0)["state"]["phase"] == "priming"
         assert c.snapshot(0)["state"]["priming_remaining_s"] == 20
 
         res_stop = c.prime_pump(False)
         assert res_stop == {"ok": True}
-        non_polls_after = [(w[2], w[3]) for w in t.writes if w[2] != 0x65]
+        non_polls_after = [(w[2], w[3]) for w in t.writes if w[2] not in (0x64, 0x65)]
         assert non_polls_after == [(0x62, 20), (0x61, 11), (0x61, 12), (0x61, 2)]
         assert c.snapshot(0)["state"]["phase"] == "standby"
     finally:

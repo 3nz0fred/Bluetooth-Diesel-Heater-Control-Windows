@@ -43,6 +43,7 @@ body {
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
+.btn:disabled { opacity: .45; }
 h1, h2 { margin: 0; font-weight: 600; }
 h1 { font: 600 24px/1.2 var(--font-num); letter-spacing: .01em; }
 h2 { font-size: 15px; }
@@ -369,16 +370,11 @@ p { margin: 0; }
 .reading-unit { font-size: 14px; color: var(--muted); margin-left: 3px; }
 .reading.is-warn .reading-value { color: var(--hot); }
 
-.more-readings-wrap { border-top: 1px solid var(--line-soft); }
-.more-readings-toggle {
-  width: 100%; display: flex; align-items: center; justify-content: space-between;
-  padding: 11px 22px; border: 0; background: transparent; color: var(--frost);
-  font-size: 13px; font-weight: 600; text-align: left;
-}
-.more-readings-toggle:hover { background: color-mix(in srgb, var(--frost) 8%, transparent); }
-.more-chev { width: 16px; height: 16px; transition: transform .18s ease; }
-.more-readings-toggle[aria-expanded="true"] .more-chev { transform: rotate(180deg); }
-.more-readings-grid { border-top: 1px solid var(--line-soft); }
+/* any number of columns: each tile's lines fall under its neighbour's, and the outer ones are clipped */
+.more-readings-grid { overflow: hidden; }
+.more-readings-grid .reading, .more-readings-grid .reading:first-child { border: 1px solid var(--line-soft); border-width: 1px 0 0 1px; margin: -1px 0 0 -1px; }
+.reading-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 11px 22px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.reading-facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .fuel-soot-grid {
   border-top: 1px solid var(--line-soft); padding: 14px 22px 16px;
@@ -456,7 +452,7 @@ p { margin: 0; }
 .row-label { font-weight: 600; }
 .row-help { color: var(--muted); font-size: 12px; max-width: 46ch; }
 .row-ctl { display: flex; align-items: center; gap: 10px; flex: none; }
-.tag-exp { font-size: 11px; font-weight: 600; color: var(--amber); margin-left: 8px; }
+.tag-exp { display: inline-block; font-size: 11px; font-weight: 600; color: var(--amber); margin: 0; }
 .advanced summary { cursor: pointer; padding: 12px 0; color: var(--muted); font-weight: 600; border-top: 1px solid var(--line-soft); }
 .about { padding: 14px 0 6px; }
 
@@ -659,7 +655,7 @@ p { margin: 0; }
 .say .status-line { margin: 0; color: var(--text); font: 600 19px/1.3 var(--font-num); text-shadow: 0 0 3px var(--bg), 0 0 12px var(--bg); }
 .slot-prog:has(> .program[hidden]) { display: none; }
 .cut .program { border: 0; background: none; padding: 10px 20px; }
-.dock { display: grid; grid-template-columns: minmax(0, 1fr) 236px minmax(0, 1.3fr); gap: 14px; align-items: end; }
+.dock { display: grid; grid-template-columns: minmax(0, 1.15fr) 236px minmax(0, 1.2fr); gap: 14px; align-items: end; }
 #slotCore { padding: 6px 16px 16px; }
 #slotCore .dial-wrap { padding: 0; }
 #slotCore .dial { width: 100%; }
@@ -670,9 +666,16 @@ p { margin: 0; }
 #slotCore .dial-scale { font-size: 22px; fill: var(--muted); }
 #slotCore .power { margin-top: -8px; padding: 15px 12px; font-size: 16px; }
 .cut .power:not([aria-pressed="true"]) { background: var(--text); color: var(--bg); border-color: var(--text); }
-#slotRead .readings { border: 0; grid-template-columns: 1fr 1fr; gap: 12px 16px; padding: 18px 20px; }
+#slotRead .readings { border: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 22px; padding: 18px 22px 16px; }
+#slotRead .reading-label, #slotRead .reading-value { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.2; }   /* a long one wraps, never into its neighbour */
 .cut .reading { border: 0; padding: 0; }
+.cut .reading-facts { border: 0; padding: 0 20px 14px; margin-top: -4px; gap: 1px 12px; font-size: 12px; }
 .cut .reading-value { font-size: 23px; margin-top: 1px; }
+.cut .reading.is-small .reading-value { font-size: 16px; margin: 0; }
+.cut .reading.is-small .reading-unit { font-size: 12px; }
+.cut .reading.is-small .reading-label { font-size: 11px; }
+.cut .reading.is-small .ico { display: none; }
+#slotRead { max-height: clamp(290px, 44vh, 480px); overflow: hidden auto; scrollbar-width: thin; }
 .cut .reading.is-stale { box-shadow: none; }
 .cut .r-ico { color: var(--muted); }
 #slotCtl .controls { padding: 16px 18px; gap: 12px; }
@@ -698,9 +701,7 @@ p { margin: 0; }
 .pan .fuel-card-sub { font-size: 14px; }
 .pan .fs-full { width: auto; justify-self: start; }
 .pan-more { width: 100%; }
-.pan-more .more-readings-wrap { border: 0; }
-.pan-more .more-readings-grid { border: 0; gap: 14px; padding: 4px 22px 14px; }
-.pan-more .mini { border-top: 1px solid color-mix(in srgb, var(--text) 14%, transparent); }
+.pan-more .mini { border: 0; }
 .bars { display: none; }
 .pan .bars { display: flex; gap: 6px; align-items: flex-end; margin: 4px 0; }
 .bars div { flex: 1; text-align: center; font-size: 12px; line-height: 1.3; color: var(--muted); }
@@ -713,9 +714,25 @@ p { margin: 0; }
 .still text { fill: var(--muted); font: 600 13px var(--font-ui); }
 .still .v { fill: var(--text); }
 
+@media (min-width: 1360px) {      /* room for three to a row */
+  #slotRead .readings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1250px) {
+  /* a heater that can also prime its pump: three small buttons in one row, so the picture keeps its room */
+  #slotCtl .quick:has(#primeBtn:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #slotCtl .quick:has(#primeBtn:not([hidden])) .qbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; text-align: center; }
+  #slotCtl .quick:has(#primeBtn:not([hidden])) .q-title { font-size: 12px; line-height: 1.2; }
+  #slotCtl .quick:has(#primeBtn:not([hidden])) .qbtn:not(.is-active) .q-sub { display: none; }
+}
+@media (max-width: 1150px) {
+  .dock { grid-template-columns: minmax(0, 1.1fr) 212px minmax(0, 1.35fr); gap: 12px; }
+  .cut .reading-value { font-size: 20px; }
+  .cut .reading-label { font-size: 11px; }
+  .cut .reading-label .ico { display: none; }
+}
 @media (max-width: 1000px) {
-  .dock { grid-template-columns: minmax(0, 1fr) 200px minmax(0, 1.2fr); gap: 10px; }
-  #slotRead .readings { padding: 14px; gap: 9px 10px; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); }
+  .dock { grid-template-columns: minmax(0, 1.1fr) 200px minmax(0, 1.2fr); gap: 10px; }
+  #slotRead .readings { padding: 14px; gap: 11px 14px; }
   .cut .reading-value { font-size: 18px; }
   .cut .reading-label { font-size: 11px; gap: 0; }
   .cut .reading-label .ico { display: none; }
@@ -765,3 +782,16 @@ p { margin: 0; }
   .program { grid-template-columns: 52px 1fr; }
   .program-actions { grid-column: 1 / -1; }
 }
+
+/* heater timers */
+.tm-row { padding: 14px 0; border-top: 1px solid var(--line-soft); display: grid; gap: 10px; justify-items: start; }
+.tm-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.tm-line { display: flex; flex-wrap: wrap; gap: 12px; }
+.tm-field { display: grid; gap: 4px; }
+.tm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 0 8px; border-top: 1px solid var(--line-soft); }
+.tm-foot [role="status"] { flex: 1 1 160px; }
+.tm-field .input { width: 138px; }
+.tm-field .input-sm { width: 92px; }
+.tm-row:first-child { margin-top: 10px; }
+#modeSeg { flex-wrap: wrap; }
+#modeSeg button { white-space: nowrap; }

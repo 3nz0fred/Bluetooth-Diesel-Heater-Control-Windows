@@ -12,18 +12,21 @@ from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
 
 CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
-          "set_level", "set_temp", "set_setting", "prime_pump", "clear_error", "get_config", "set_config",
+          "set_level", "set_temp", "set_setting", "set_timers", "prime_pump", "clear_error", "get_config", "set_config",
           "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
           "set_fuel_type", "reset_soot",
           "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
+# Some heaters carry their address in their name, such as BYD-AABBCCDDEEFF (but leave UUIDs alone).
+_BARE_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{4}-)[0-9A-Fa-f]{6,}([0-9A-Fa-f]{6})(?![0-9A-Fa-f])")
 _REPO_URL = "https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"
 
 
 def _redact_mac(text: str) -> str:
-    return _MAC_RE.sub(lambda m: f"**:**:**:{m.group(2)}", text)
+    text = _MAC_RE.sub(lambda m: f"**:**:**:{m.group(2)}", text)
+    return _BARE_MAC_RE.sub(lambda m: f"******{m.group(1)}", text)
 
 
 def _redact_hcalory_pin(hex_str: str) -> str:
@@ -34,6 +37,15 @@ def _redact_hcalory_pin(hex_str: str) -> str:
             parts[i] = "**"
         return " ".join(parts)
     return hex_str
+
+
+def _redact_rx_hex(hex_str: str) -> str:
+    """Replies that repeat a PIN or password: Hcalory's sign-in and Sunster Neo's settings."""
+    parts = _redact_hcalory_pin(hex_str).split()
+    if len(parts) >= 23 and parts[0].lower() == "5c" and int(parts[1], 16) == len(parts) - 2:
+        for i in (17, 18, 19, 20, -2, -1):       # the check bytes would give it away
+            parts[i] = "**"
+    return " ".join(parts)
 
 
 def _redact_tx_hex(hex_str: str) -> str:
@@ -94,6 +106,9 @@ class Api:
 
     def set_setting(self, key, value=0):
         return self._c.set_setting(key, value)
+
+    def set_timers(self, items):
+        return self._c.set_timers(items)
 
     def prime_pump(self, start):
         return self._c.prime_pump(bool(start))
@@ -193,7 +208,7 @@ class Api:
                      f"State: {snap.get('state')}", ""]
             for e in self._c.log_entries():
                 stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
-                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else _redact_hcalory_pin(e["hex"])
+                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else _redact_rx_hex(e["hex"])
                 lines.append(f"{stamp}  {e['dir'].upper():5}  {hx:<150}  {_redact_mac(e['note'])}".rstrip())
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             return {"ok": True, "path": str(path)}

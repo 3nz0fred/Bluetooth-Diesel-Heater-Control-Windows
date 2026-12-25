@@ -6,26 +6,29 @@ adapted from Sebastian Majchrzak's MIT-licensed `diesel-heater-ble` /
 """
 from __future__ import annotations
 
+import random
 import struct
 from datetime import datetime
 from typing import Callable, List, Optional
 
 from . import errors
 from .base import (
-    TEMP_UNITS, Capabilities, Protocol, SettingSpec,
+    TEMP_UNITS, Capabilities, Protocol, SettingSpec, Timer, TimerSpec,
     c_to_f, clamp, f_to_c, uuid16,
 )
 
 FRAME_PREFIX = 0xAA
-STATUS_TYPE = 0xF2
+VERSION_TYPE, STATUS_TYPE, PARAM_TYPE, TIMER_TYPE = 0xF1, 0xF2, 0xF3, 0xF5   # report kinds, also their addresses
 CMD_BUTTON = 0x61
 CMD_MANUAL_PUMP = 0x62
+CMD_READ = 0x64
 CMD_AUTO_UPDATE = 0x65
 CMD_SHORT_PARAM = 0x66
 
 BTN_ON = 1
 BTN_OFF = 2
 BTN_UNIT_C = 8
+BTN_FAN_ON = 9
 BTN_UNIT_F = 10
 BTN_PUMP_ON = 11
 BTN_PUMP_OFF = 12
@@ -35,7 +38,17 @@ SHORT_RUN_MODE = 0
 SHORT_TARGET_TEMP = 1
 SHORT_TARGET_GEAR = 2
 SHORT_TIMER_ADJUST = 3
+SHORT_TEMP_DIFF = 4
 
+RUN_MODES = {0: "temperature", 1: "level", 2: "start_stop"}
+START_STOP_FITTED = 165
+ALTITUDE_FAULT = 8000         # from here up the reading is a fault, not metres
+POWERS, PUMPS = ("2 kW", "5 kW", "8 kW"), ("16 ml", "22 ml", "28 ml")      # the maker's app never reads "3 kW"
+BATTERIES = ("12 V", "24 V", "Automatic", "Automatic")
+ALTITUDE_FITTED = 0x80        # in the configuration byte
+PRIME_FAULTS = (128, 512)     # flame-out and failed ignition: what running dry leaves behind
+_SHORT_OPEN = {1: "short circuit", 2: "open circuit"}
+FAULT_DETAILS = {4: _SHORT_OPEN, 8: _SHORT_OPEN, 32: {**_SHORT_OPEN, 3: "speed not sensed"}, 256: _SHORT_OPEN}
 UNSUPPORTED_TEMP = 32760
 
 
@@ -61,8 +74,12 @@ def build_heatgenie(cmd: int, first: int, second: int, third: int) -> bytes:
     return bytes(p)
 
 
+def _read(kind: int, count: int) -> bytes:
+    return build_heatgenie(CMD_READ, kind, 0, count)
+
+
 def _default_nonce() -> Callable[[], int]:
-    state = [0]
+    state = [random.randrange(255)]      # as the maker's app: the heater ignores a number it has just seen
 
     def nxt() -> int:
         state[0] = (state[0] + 1) % 255
@@ -87,6 +104,9 @@ class HeatGenieProtocol(Protocol):
         self.pump_active: bool = False
         self.fan_active: bool = False
         self.glow_plug_active: bool = False
+        self._start_stop = False                # automatic start / stop is fitted
+        self._timer_report: Optional[bytes] = None
+        self._prime_s = PRIMING_SECONDS
 
     def status_request(self) -> bytes:
         return build_heatgenie(CMD_AUTO_UPDATE, 2, 20, 30)
@@ -95,13 +115,28 @@ class HeatGenieProtocol(Protocol):
         return [build_heatgenie(CMD_BUTTON, BTN_ON if on else BTN_OFF, self._next_nonce() % 255, 0)]
 
     def cmd_mode(self, mode: str) -> List[bytes]:
-        codes = {"temperature": 0, "level": 1}
-        if mode not in codes:
+        codes = {name: code for code, name in RUN_MODES.items()}
+        if mode == "ventilation":
+            if self.state.phase != "ventilation":
+                self._need_standby("Fan only")
+            return [self._button(BTN_FAN_ON)]
+        if mode not in codes or (mode == "start_stop" and not self._start_stop):
             raise ValueError(f"Unsupported mode {mode}")
+        if mode == "start_stop" and self.state.mode != mode:
+            self._need_standby("Automatic start / stop")
+        elif mode != "start_stop":
+            self._need_stop()
+            if self.state.mode == "start_stop" and self.state.power_on:
+                raise ValueError("Press Stop first, then choose another mode.")
         return [build_heatgenie(CMD_SHORT_PARAM, SHORT_RUN_MODE, 0, codes[mode])]
+
+    def _button(self, button: int) -> bytes:
+        return build_heatgenie(CMD_BUTTON, button, self._next_nonce() % 255, 0)
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self.capabilities().level_range
+        if self.state.phase == "ventilation":          # the fan has five steps, numbered in twos
+            return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TARGET_GEAR, 0, clamp((int(n) + 1) // 2 * 2, lo, hi))]
         return self.cmd_mode("level") + [
             build_heatgenie(CMD_SHORT_PARAM, SHORT_TARGET_GEAR, 0, clamp(int(n), lo, hi))
         ]
@@ -111,7 +146,7 @@ class HeatGenieProtocol(Protocol):
         cc = clamp(float(c), lo, hi)
         unit_f = self.state.temp_unit == "F"
         value = c_to_f(cc) if unit_f else int(round(cc))
-        return self.cmd_mode("temperature") + [
+        return ([] if self.state.mode == "start_stop" else self.cmd_mode("temperature")) + [
             build_heatgenie(CMD_SHORT_PARAM, SHORT_TARGET_TEMP, 1 if unit_f else 0, value)
         ]
 
@@ -119,13 +154,30 @@ class HeatGenieProtocol(Protocol):
         if key == "temp_unit":
             btn = BTN_UNIT_F if value else BTN_UNIT_C
             return [build_heatgenie(CMD_BUTTON, btn, self._next_nonce() % 255, 0)]
+        if key == "prime_seconds":               # sent with the next priming
+            self._prime_s = self.state.settings[key] = int(clamp(value, PRIMING_SECONDS, 120))
+            return []
+        if key == "startup_temp_diff":
+            unit_f = self.state.temp_unit == "F"
+            return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TEMP_DIFF, int(unit_f), int(value))]
         if key == "sync_clock":
             now = self._clock()  # the hour's top three bits are the weekday, Monday 0
             return [build_heatgenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, now.weekday() << 5 | now.hour, now.minute)]
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
 
+    def cmd_timers(self, items: list) -> List[bytes]:
+        wanted = self._check_timers(items)
+        data = bytearray((self._timer_report or b"")[8:-4])
+        for i, t in enumerate(wanted):
+            data[5 * i:5 * i + 5] = bytes(((4 if t.repeat else 3) if t.enabled else 0,
+                                           t.on // 60, t.on % 60, t.off // 60, t.off % 60))
+        head = bytes((FRAME_PREFIX, len(data) // 4 - 1, 0xFF, self._next_nonce() % 255))
+        f = head + (self._timer_report or b"")[4:8] + bytes(data)
+        f += struct.pack(">H", heatgenie_crc16(bytes(data)))
+        return self.cmd_setting("sync_clock", 0) + [f + struct.pack(">H", heatgenie_crc16(f)), self._read_timers()]
+
     def cmd_prime_setup(self) -> bytes:
-        return build_heatgenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, self._next_nonce() % 255, 0)
+        return build_heatgenie(CMD_MANUAL_PUMP, self._prime_s, self._next_nonce() % 255, 0)
 
     def cmd_prime_start(self) -> bytes:
         return build_heatgenie(CMD_BUTTON, BTN_PUMP_ON, self._next_nonce() % 255, 0)
@@ -142,13 +194,27 @@ class HeatGenieProtocol(Protocol):
         return [self.cmd_prime_stop(), self.cmd_prime_exit()]
 
     def capabilities(self) -> Capabilities:
+        s = self.state
+        difference = []
+        if "startup_temp_diff" in s.settings:
+            f = s.temp_unit == "F"
+            lo, top = (5, 27) if f else (3, 15)
+            difference = [SettingSpec("startup_temp_diff", f"Restart below target by ({'°F' if f else '°C'})", "int",
+                                      min=lo, max=top,
+                                      help="Used by automatic start / stop.")]
         return Capabilities(
-            modes=["level", "temperature"],
-            level_range=(1, 10),
-            temp_range=(8, 36),
+            modes=["level", "temperature"] + (["start_stop"] if self._start_stop else []) + ["ventilation"],
+            level_range=(2 if s.phase == "ventilation" else 1, 10),
+            level_step=2 if s.phase == "ventilation" else 1,
+            temp_range=(15 if s.mode == "start_stop" else 10, 40),
             supports_priming=True,
+            prime_faults=PRIME_FAULTS,
+            timers=TimerSpec(7, per_day=True, once=True) if s.timers is not None else None,
             settings=[
                 SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
+                *difference,
+                SettingSpec("prime_seconds", "Priming time (seconds)", "int", min=PRIMING_SECONDS, max=120, step=10,
+                            help="How long Prime pump runs. Goes back to 20 when you reconnect."),
                 SettingSpec("sync_clock", "Sync heater clock to PC", "action"),
             ],
         )
@@ -159,7 +225,7 @@ class HeatGenieProtocol(Protocol):
         return (
             1 <= len(head) < self.min_head_length
             and head[0] == FRAME_PREFIX
-            and (len(head) < 2 or head[1] in (0, 9))
+            and (len(head) < 2 or head[1] <= 15)
         )
 
     def frame_length(self, head: bytes) -> Optional[int]:
@@ -167,20 +233,54 @@ class HeatGenieProtocol(Protocol):
             return None
         if head[1] == 0 and 0x40 <= head[2] <= 0x4F and heatgenie_crc16(head, 8) == 0:
             return 8
+        if head[1] <= 15 and head[7] in (VERSION_TYPE, PARAM_TYPE, TIMER_TYPE):
+            return 16 + 4 * head[1]
         if head[1] != 9 or head[7] != STATUS_TYPE:
             return None
         if len(head) >= 50 and heatgenie_crc16(head, 50) == 0:
             return 50
         return 52
 
+    def _decode_extra(self, f: bytes) -> None:
+        if len(f) != 16 + 4 * f[1] or heatgenie_crc16(f) != 0:
+            return
+        regs, info = f[8:-4], self.state.info
+        if f[7] == VERSION_TYPE:
+            text = "".join(chr(b) for b in regs.split(b"\0")[0] if 32 <= b < 127).strip()
+            if text:
+                info["Firmware"] = text
+        elif f[7] == PARAM_TYPE and len(regs) > 4:
+            v = regs[4]
+            for name, table, at in (("Rated power", POWERS, 2), ("Pump type", PUMPS, 4), ("Battery", BATTERIES, 6)):
+                if v >> at & 3 < len(table):
+                    info[name] = table[v >> at & 3]
+        elif f[7] == TIMER_TYPE and len(regs) >= 35:
+            self._timer_report = f
+            slots = [regs[i:i + 5] for i in range(0, 35, 5)]
+            self.state.timers = [Timer(t[0] != 0, 1 << i, (t[1] * 60 + t[2]) % 1440, (t[3] * 60 + t[4]) % 1440,
+                                       repeat=t[0] not in (1, 2, 3)) for i, t in enumerate(slots)]
+
     def parse(self, frame: bytes) -> bool:
+        if (len(frame) >= 16 and frame[0] == FRAME_PREFIX and frame[1] <= 15
+                and frame[7] in (VERSION_TYPE, PARAM_TYPE, TIMER_TYPE)):
+            self._decode_extra(frame)
+            return False
         if len(frame) not in (50, 52) or frame[0] != FRAME_PREFIX or frame[1] != 9:
             return False
         base_len = 8 + 4 * (frame[1] + 1) + 2
         if base_len != 50 or frame[7] != STATUS_TYPE or not self._intact(frame):
             return False
         self._decode(frame)
+        self._ask()
         return True
+
+    def _read_timers(self) -> bytes:
+        return _read(TIMER_TYPE, 10)
+
+    def _unanswered(self) -> List[bytes]:
+        info = self.state.info
+        return (([_read(VERSION_TYPE, 15)] if "Firmware" not in info else [])
+                + ([_read(PARAM_TYPE, 5)] if "Rated power" not in info else []) + super()._unanswered())
 
     @staticmethod
     def _intact(frame: bytes) -> bool:
@@ -194,10 +294,11 @@ class HeatGenieProtocol(Protocol):
         raw_state = f[reg + 0] & 0x0F
         s.phase_raw = raw_state
         s.phase = {
-            0: "standby", 5: "standby", 9: "standby",
+            0: "standby", 5: "standby",
             1: "ignition",
             2: "running", 3: "running",
             4: "cooldown",
+            6: "fault",
             7: "priming",
             8: "ventilation",
         }.get(raw_state, "unknown")
@@ -210,11 +311,25 @@ class HeatGenieProtocol(Protocol):
         self.glow_plug_active = bool(flags & 0x08)
         unit_f = bool(flags & 0x10)
         s.temp_unit = "F" if unit_f else "C"
-        s.mode = {0: "temperature", 1: "level"}.get((flags >> 5) & 0x03, "manual")
+        s.mode = "ventilation" if raw_state == 8 else RUN_MODES.get((flags >> 5) & 0x03, "manual")
+        if raw_state in (9, 10):      # start / stop mode: chosen, or on and waiting for the room to cool
+            s.power_on = bool(flags & 0x80)
+            s.phase = "waiting" if s.power_on else "standby"
 
         s.voltage = round(struct.unpack_from("<H", f, reg + 2)[0] / 10.0, 1)
-        s.altitude = struct.unpack_from("<H", f, reg + 4)[0]
+        altitude = struct.unpack_from("<H", f, reg + 4)[0]
+        fitted = bool(f[reg + 23] & ALTITUDE_FITTED)      # without the sensor these bytes hold a fixed 800
+        s.altitude = altitude if fitted and altitude < ALTITUDE_FAULT else None
+        s.info.pop("Altitude sensor", None)
+        if fitted and s.altitude is None:
+            s.info["Altitude sensor"] = "Fault"
         s.altitude_unit = "m"
+        pump, plug, rpm = struct.unpack_from("<HHH", f, reg + 10)
+        s.info["Fuel pump"] = f"{pump / 10} Hz"
+        s.info["Fan speed"] = f"{rpm} rpm"
+        s.info.pop("Glow plug", None)
+        if raw_state != 7:                      # while priming these bytes hold the countdown
+            s.info["Glow plug"] = f"{plug / 10} W"
         s.cabin_temp = round(struct.unpack_from("<h", f, reg + 6)[0] / 10.0, 1)
         s.case_temp = round(struct.unpack_from("<h", f, reg + 8)[0] / 10.0, 1)
 
@@ -234,8 +349,14 @@ class HeatGenieProtocol(Protocol):
         err_bit = (raw_err & -raw_err) if raw_err else 0
         s.error_code = err_bit
         s.error_text = errors.describe("HEATGENIE", err_bit) if err_bit else ""
+        detail = FAULT_DETAILS.get(err_bit, {}).get(f[reg + 28] & 3)
+        if detail:
+            s.error_text += ": " + detail
 
         s.set_level = f[reg + 32]
         raw_target = f[reg + 33]
         s.set_temp = f_to_c(raw_target) if unit_f else float(raw_target)
-        s.settings = {"temp_unit": 1 if unit_f else 0}
+        s.settings = {"temp_unit": 1 if unit_f else 0, "prime_seconds": self._prime_s}
+        self._start_stop = f[reg + 30] == START_STOP_FITTED
+        if self._start_stop:
+            s.settings["startup_temp_diff"] = f[reg + 31]

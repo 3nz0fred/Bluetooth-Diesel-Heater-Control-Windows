@@ -24,7 +24,7 @@ def test_captured_replies():
     assert (s.phase, s.power_on, s.cabin_temp, s.voltage) == ("standby", False, 20, 12)
     assert (s.mode, s.set_level) == ("level", 3)
     assert not p.parse(H("aa55bd00320cfb"))                # wrong checksum
-    assert not p.parse(report(0xDD, 0, 3, 9))              # no such level
+    assert not p.parse(report(0xDD, 0, 9, 3))              # no such level
 
 
 def test_modes_steps_and_target():
@@ -74,7 +74,7 @@ def test_faults_clear_when_the_heater_stops_reporting_them():
 
 def test_detection():
     chars = {uuid16(0xFFF1): {"notify"}, uuid16(0xFFF2): {"write"}}
-    assert [c[0] for c in detect.families_for_gatt(chars)] == ["ABBA", "HCALORY", "FDIK"]
+    assert [c[0] for c in detect.families_for_gatt(chars)] == ["ABBA", "HCALORY", "FDIK", "NEO", "HCALORY12"]
     assert detect.classify(STANDBY, None) == "FDIK"
     assert detect.classify(ECHO, None) is None             # an echo alone doesn't name the family
     assert isinstance(detect.make("FDIK", {}, None), FDIKProtocol)
