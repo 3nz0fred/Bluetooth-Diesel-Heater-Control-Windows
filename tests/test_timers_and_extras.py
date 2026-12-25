@@ -388,7 +388,6 @@ def test_hcalory_extra_readings():
     s = p.state
     assert s.co_ppm == 12 and s.settings["co_limit"] == 500 and s.settings["co_shutoff"] == 1
     assert s.altitude == 1000 and s.altitude_unit == "m" and s.settings["high_altitude"] == 1
-    assert s.info["High-altitude step"] == "2"
     p.parse(_hc())                                       # FF FF: no CO sensor
     assert s.co_ppm is None and "co_limit" not in s.settings and "co_shutoff" not in keys(p)
 
@@ -403,7 +402,7 @@ def test_hcalory_co_shutoff():
 
 
 def test_hcalory_altitude_unit_and_correction():
-    p = HcaloryProtocol()
+    p = Hcalory2Protocol(clock=lambda: NOON)
     p.parse(_hc(b38=0, b39=1, b41=200))
     assert p.state.settings["altitude_unit"] == 0 and p.state.settings["altitude_correction"] == -200
     assert p.cmd_setting("altitude_unit", 1) == [build_hcalory(0x0D)]

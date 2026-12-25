@@ -19,7 +19,6 @@ CMD_CLOCK, CMD_TIMER_START, CMD_TIMER_RUN, CMD_TIMER_EN = 10, 11, 12, 13
 SETTING_CMDS = {
     "language": 14, "temp_unit": 15, "tank_volume": 16, "pump_type": 17,
     "auto_start_stop": 18, "altitude_unit": 19, "temp_offset": 20, "backlight": 21,
-    "gear_comp": 22,
     "timer_start": CMD_TIMER_START, "timer_duration": CMD_TIMER_RUN,
     "timer_enabled": CMD_TIMER_EN,
 }
@@ -30,7 +29,6 @@ MODES = {0: "manual", 1: "level", 2: "temperature", 3: "ventilation"}
 BACKLIGHT_PERCENT = [(255, "Off")] + [(n, str(n)) for n in (*range(1, 11), *range(20, 101, 10))]
 BACKLIGHT_STEPS = [(200, "Off")] + [(200 + n, str(n)) for n in range(1, 9)]
 BACKLIGHTS = {v for v, _ in BACKLIGHT_PERCENT + BACKLIGHT_STEPS}
-GEAR_COMP = [(240, "0.5")] + [(240 + n, str(n)) for n in range(1, 6)]
 TIMER_SETTLE_S = 10.0   # how long a timer value just sent counts over what the status shows
 MODE_CODES = {"level": 1, "temperature": 2, "ventilation": 3, "boost": 4}
 
@@ -47,6 +45,9 @@ def xor_password(data: bytes) -> bytes:
 
 
 CLOCK_NAMES = ("Heater clock", "Heater clock (est.)", "Clock last set")
+
+
+PAIRING = "First put the heater's own controller in Bluetooth pairing mode (see its manual)."
 
 
 class AAProtocol(Protocol):
@@ -89,6 +90,11 @@ class AAProtocol(Protocol):
 
     def status_request(self) -> bytes:
         return self._b(CMD_STATUS)
+
+    def try_pin(self, pin: int) -> List[bytes]:
+        """In pairing mode the heater takes the PIN of the next request as its own; it answers only its own PIN."""
+        self.pin_answer = None
+        return [build(CMD_STATUS, 0, pin)]
 
     def cmd_power(self, on: bool) -> List[bytes]:
         return [self._b(CMD_POWER, 1 if on else 0)]
@@ -158,15 +164,13 @@ class AAProtocol(Protocol):
             SettingSpec("language", "Voice / display language", "choice", LANGUAGES),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9,
-                        help="Calibrates the room-temperature reading (°C)."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-9, max=9, unit="C",
+                        help="Calibrates the room-temperature reading."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                         help="Heater stops when the room is warm and restarts when it cools."),
             SettingSpec("backlight", "Display backlight", "choice",
                         BACKLIGHT_STEPS if 200 <= self.state.settings.get("backlight", 0) <= 208
                         else BACKLIGHT_PERCENT, experimental=True),
-            SettingSpec("gear_comp", "Gear compensation", "choice", GEAR_COMP, experimental=True,
-                        help="Changes how the heater runs at each level. Note the current value first."),
             SettingSpec("rf433", "433 MHz remote", "bool", experimental=True),
             SettingSpec("timer_start", "Timer start time", "time", min=0, max=1439,
                         experimental=True, help="Every day at this time. Changing it also sets the heater's clock."),
@@ -181,14 +185,16 @@ class AAProtocol(Protocol):
                         help="This heater only reports when its clock was last set, not its running time."
                         if self._clock_stuck else ""),
         ]
-        if not self.encrypted:
-            s = [sp for sp in s if sp.key != "gear_comp"]
-        else:  # these heaters report their settings: hide what they don't support
-            s = [sp for sp in s if sp.kind == "action" or sp.key in self.state.settings]
+        if not self.encrypted:      # the older heaters report no settings, and the maker's app offers none
+            s = []
+        else:  # these report theirs: hide what they don't support. Auto start / stop goes with the thermostat.
+            s = [sp for sp in s if (sp.kind == "action" or sp.key in self.state.settings)
+                 and (sp.key != "auto_start_stop" or self.state.mode == "temperature")]
         modes = ["level", "temperature"] + (["ventilation"] if self._vent_supported() else [])
         if self._mainboard == self.MAX_HEAT_BOARD:
             modes.append("boost")
-        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=s)
+        return Capabilities(modes=modes, level_range=(1, self._max_level), settings=s, credential="pin",
+                            pin_change=PAIRING, fan_opt_in=self.encrypted and self._mainboard not in self.VENT_BOARDS)
 
     # -- parsing ----------------------------------------------------------
     def frame_length(self, head: bytes) -> Optional[int]:
@@ -211,6 +217,7 @@ class AAProtocol(Protocol):
 
     def _common(self, run_state: int, step: int, mode: int) -> None:
         s = self.state
+        self.pin_answer = True
         s.power_on = bool(run_state)
         s.phase_raw = step
         s.phase = STEPS.get(step, "unknown")
@@ -335,8 +342,6 @@ class AAProtocol(Protocol):
             s.settings["backlight"] = f[36]
         else:
             s.settings.pop("backlight", None)
-        if 240 <= f[15] <= 245:
-            s.settings["gear_comp"] = f[15]
         clock, start, duration = struct.unpack_from(">3H", f, 19)
         if "timer_enabled" in s.settings:  # two-byte minutes: 255 is a real value (04:15)
             if start < 1440:

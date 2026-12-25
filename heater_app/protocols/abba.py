@@ -161,9 +161,9 @@ class ABBAProtocol(ToggleProtocol):
     def _differences(self) -> List[SettingSpec]:
         if self._thresholds is None:
             return []
-        unit, lo, hi = ("°F", 5, 18) if self._thresholds[2] == 1 else ("°C", 3, 10)
-        return [SettingSpec("startup_temp_diff", f"Restart below target by ({unit})", "int", min=lo, max=hi),
-                SettingSpec("shutdown_temp_diff", f"Stop above target by ({unit})", "int", min=lo, max=hi)]
+        unit, lo, hi = ("F", 5, 18) if self._thresholds[2] == 1 else ("C", 3, 10)
+        return [SettingSpec("startup_temp_diff", "Restart below target by", "int", min=lo, max=hi, unit=unit),
+                SettingSpec("shutdown_temp_diff", "Stop above target by", "int", min=lo, max=hi, unit=unit)]
 
     def capabilities(self) -> Capabilities:
         return Capabilities(

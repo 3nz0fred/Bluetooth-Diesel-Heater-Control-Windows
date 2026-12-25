@@ -53,3 +53,13 @@ def test_new_defaults_preserve_existing_user_settings(tmp_path):
     assert existing["look_colour"] == "ember"
     assert existing["look_surface"] == "glass"
     assert existing["calm_visuals"] is False
+
+
+def test_display_settings_are_checked():
+    d = config.DEFAULTS
+    assert (d["units"], d["clock_12h"], d["label_fuel"], d["label_soot"]) == ("", False, True, True)
+    for good in ("", "metric", "imperial", "us"):
+        assert config.coerce("units", good, "metric") == good
+    assert config.coerce("units", "furlongs", "us") == "us"
+    for key in ("clock_12h", "label_fuel", "label_soot"):
+        assert config.coerce(key, True, False) is True and config.coerce(key, "yes", False) is False

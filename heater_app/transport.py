@@ -18,6 +18,11 @@ FIND_TIMEOUT_S = 20.0
 CONNECT_TIMEOUT_S = 20.0
 
 
+def advert_hex(maker_data: Dict[int, bytes]) -> str:
+    """Company number and data of each entry, as they go over the air."""
+    return "".join((cid.to_bytes(2, "little") + bytes(d)).hex() for cid, d in sorted((maker_data or {}).items())).upper()
+
+
 class BleTransport:
     def __init__(self) -> None:
         self._client: Optional[BleakClient] = None
@@ -27,6 +32,7 @@ class BleTransport:
         self.service_chars: Dict[str, Set[str]] = {}
         self._on_frame: Optional[Callable[[bytes], None]] = None
         self.mac: Optional[str] = None
+        self.advert = ""               # the maker data it advertises, as hex: some heaters name their model there
         self._device = None            # found by the last scan; saves a scan when reconnecting
         self._closing: Optional[asyncio.Task] = None
 
@@ -48,7 +54,13 @@ class BleTransport:
         await self.disconnect()
         device, self._device = self._device, None      # used once: a failure means scanning again
         if device is None or device.address != address:
-            device = await BleakScanner.find_device_by_address(address, timeout=FIND_TIMEOUT_S)
+            def ours(dev, adv) -> bool:
+                if dev.address.upper() != address.upper():
+                    return False
+                self.advert = advert_hex(adv.manufacturer_data)
+                return True
+            self.advert = ""
+            device = await BleakScanner.find_device_by_filter(ours, timeout=FIND_TIMEOUT_S)
             if device is None:
                 raise BleakDeviceNotFoundError(address, f"Device with address {address} was not found.")
 

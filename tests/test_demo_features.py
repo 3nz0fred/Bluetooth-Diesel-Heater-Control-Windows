@@ -57,8 +57,8 @@ def test_every_setting_reports_and_takes_a_value():
         assert d.send(d.p.cmd_setting(spec.key, new)).settings[spec.key] == new, spec.key
         d.send(d.p.cmd_setting(spec.key, old))
     keys = {s.key for s in d.p.capabilities().settings}
-    assert {"gear_comp", "rf433", "startup_temp_diff", "shutdown_temp_diff", "high_altitude", "altitude_correction",
-            "co_shutoff", "co_limit", "wifi", "sound", "max_heat", "reset_fuel", "sync_clock"} <= keys
+    assert {"rf433", "startup_temp_diff", "shutdown_temp_diff", "high_altitude", "altitude_correction",
+            "co_shutoff", "co_limit", "sound", "max_heat", "reset_fuel", "sync_clock"} <= keys
     assert not {"timer_start", "timer_duration", "timer_enabled"} & keys      # the timer card replaces them
 
 

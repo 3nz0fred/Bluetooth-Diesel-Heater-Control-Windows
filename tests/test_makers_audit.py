@@ -113,7 +113,7 @@ def test_a_fault_says_which_kind_it_is(fault, detail, text):
 
 def test_the_restart_difference_has_the_makers_range():
     p = HeatGenieProtocol()
-    p.parse(_hg(r30=165, r31=5, r33=15))
+    p.parse(_hg(r1=0x40, r30=165, r31=5, r33=15))
     spec = next(s for s in p.capabilities().settings if s.key == "startup_temp_diff")
     assert (spec.min, spec.max) == (3, 15)
 
@@ -303,7 +303,7 @@ def test_neo_resting_can_be_stopped():
     p = NeoProtocol()
     p.parse(_neo_config(auto=0))
     p.parse(_neo_status(state=160))
-    assert p.state.power_on is False and p.state.phase == "standby"
+    assert p.cmd_power(False)                                    # its own app offers only Off in this state
 
 
 def test_neo_shows_the_units_the_heater_is_set_to():

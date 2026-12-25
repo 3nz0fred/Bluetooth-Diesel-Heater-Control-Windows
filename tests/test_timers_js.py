@@ -33,4 +33,3 @@ def test_an_unfinished_timer_cannot_be_saved():
     assert "choose" in node(f"T.problem({modes}, [{json.dumps(on)}])")
     assert "level" in node(f"T.problem({modes}, [{json.dumps(dict(on, mode='level'))}])")
     assert node(f"T.problem({modes}, [{json.dumps(dict(on, mode='level', value=5))}])") == ""
-    assert node("[T.clock(390), T.minutes('06:30')]") == ["06:30", 390]

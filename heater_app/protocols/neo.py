@@ -15,6 +15,7 @@ from .base import (ALT_UNITS, REFRESH_EVERY, TEMP_UNITS, Capabilities, Protocol,
                    uuid16)
 
 FACTORY_PASSWORD = 100000000
+OTHER_KIND = "This isn't an air heater (type {}). Only its readings and Stop can be used here."
 PASSWORD_PROBLEM = "This heater has its own password. Enter it in Settings, then reconnect."
 
 OP_POLL, OP_SET, OP_ON, OP_OFF = 0x00, 0x51, 0x5A, 0x5C
@@ -30,6 +31,9 @@ LEVEL_TARGETS = (8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
 NEO_TANKS = (5, 7, 9, 10, 15, 20)   # litres, by the number the heater reports
 NEO_PUMPS = (16, 22, 28, 32)        # ml
 NEO_FUELS = {1: "Diesel", 2: "Petrol", 3: "Methanol"}
+INSTALLER = {"neo_fuel": (3, 1), "neo_pump_min": (6, 1), "neo_pump_max": (7, 1), "neo_fan_min": (8, 2),
+             "neo_fan_max": (10, 2), "neo_glow": (12, 1)}      # where in the 5C reply, and how many bytes
+FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
 CONFIG_SLOTS = {"max_heat": 13, "auto_start_stop": 14, "neo_tank": 15, "pump_flow": 16}  # bytes of the 5C reply
 BOARD_SLOTS = {"temp_unit": 17, "altitude_unit": 18, "sound": 20}                        # bytes of the 5D reply
 
@@ -86,6 +90,7 @@ class NeoProtocol(Protocol):
         self._air = False
         self._run = 1                       # the run type last reported
         self._asked = 0
+        self._only_stop: Optional[str] = None
         self._measured: Optional[int] = None   # metres
         self._config: Optional[bytes] = None
         self._board: Optional[bytes] = None
@@ -112,7 +117,12 @@ class NeoProtocol(Protocol):
             return int(round(s.set_temp)) if s.set_temp is not None else self._range[0]
         if self._manual is not None and neo_level(self._manual) == s.set_level:
             return self._manual
-        return clamp(neo_level_target(s.set_level or 1), *self._range)
+        return self._level_target(s.set_level or 1)
+
+    def _level_target(self, level: int) -> int:
+        lo, hi = self._range              # the highest level of a heater that stops early is its maximum
+        return hi if hi < LEVEL_TARGETS[-1] and neo_level(hi) is not None and level >= neo_level(hi) else clamp(
+            neo_level_target(level), lo, hi)
 
     def _note_level(self, target: int) -> None:
         self._manual = target
@@ -120,6 +130,14 @@ class NeoProtocol(Protocol):
 
     def _alt(self) -> int:
         return self._set_alt if self._set_alt is not None else self._measured or 0
+
+    @property
+    def stop_only(self) -> Optional[str]:
+        return self._only_stop
+
+    @property
+    def counts_in(self) -> str:
+        return "C"                          # °F is only what its screen shows
 
     def restore_timers(self, saved) -> None:
         """The timers this app last sent, kept between connections."""
@@ -151,7 +169,7 @@ class NeoProtocol(Protocol):
             opcode, name = EXTRA_MODES[mode]
             if self.state.mode == mode:
                 return []
-            self._need_standby(name)
+            self._need_standby(name)          # its own app starts them in state 0 only, never in 160
             return [self._ctl(opcode)]
         if mode not in RUN_CODES:
             raise ValueError(f"Unsupported mode {mode}")
@@ -161,7 +179,7 @@ class NeoProtocol(Protocol):
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
-        return [self._ctl(OP_SET, 1, clamp(neo_level_target(clamp(int(n), lo, hi)), *self._range))]
+        return [self._ctl(OP_SET, 1, self._level_target(clamp(int(n), lo, hi)))]
 
     def cmd_temp(self, c: float) -> List[bytes]:
         lo, hi = self._range
@@ -176,6 +194,16 @@ class NeoProtocol(Protocol):
                 raise ValueError("Waiting for the heater to report its settings first.")
             c = bytearray(self._config[2:17])
             c[CONFIG_SLOTS[key] - 2] = v + 1 if key == "max_heat" else v
+            return [_with_crc(bytes((0x26, 0x12)) + bytes(c) + b"\x01"), self._startup(0x5C, True)]
+        if key in INSTALLER:
+            if self._config is None:
+                raise ValueError("Waiting for the heater to report its settings first.")
+            now = {**self.state.settings, key: v}
+            if key.startswith("neo_pump") and now["neo_pump_max"] < now["neo_pump_min"] + 10:
+                raise ValueError("The highest pump speed must be at least 1 Hz above the lowest.")
+            at, size = INSTALLER[key]
+            c = bytearray(self._config[2:17])
+            c[at - 2:at - 2 + size] = v.to_bytes(size, "big")
             return [_with_crc(bytes((0x26, 0x12)) + bytes(c) + b"\x01"), self._startup(0x5C, True)]
         if key in BOARD_SLOTS:
             if self._board is None:
@@ -205,13 +233,23 @@ class NeoProtocol(Protocol):
             SettingSpec("max_heat", "Maximum heat", "bool", help="Lets the heater run at its highest output."),
             SettingSpec("neo_tank", "Fuel tank volume", "choice", [(i, f"{n} L") for i, n in enumerate(NEO_TANKS)]),
             SettingSpec("pump_flow", "Fuel pump size", "choice", [(i, f"{n} ml") for i, n in enumerate(NEO_PUMPS)],
-                        help="Must match the pump that is fitted."),
+                        help="Must match the pump that is fitted.", group="installer", confirm=FITTED),
+            SettingSpec("neo_fuel", "Fuel", "choice", [(n, NEO_FUELS[n]) for n in (1, 2)], group="installer", confirm=FITTED),
+            SettingSpec("neo_glow", "Glow plug power", "choice", [(n, f"{65 + 5 * n} W") for n in range(1, 7)],
+                        group="installer", confirm=FITTED),
+            SettingSpec("neo_pump_min", "Lowest pump speed (Hz)", "int", min=8, max=35, scale=10, group="installer", confirm=FITTED),
+            SettingSpec("neo_pump_max", "Highest pump speed (Hz)", "int", min=20, max=90, scale=10, group="installer", confirm=FITTED),
+            SettingSpec("neo_fan_min", "Lowest fan speed (rpm)", "int", min=1300, max=3200, step=50, group="installer", confirm=FITTED),
+            SettingSpec("neo_fan_max", "Highest fan speed (rpm)", "int", min=3200, max=5000, step=50, group="installer", confirm=FITTED),
         ]
         specs = [sp for sp in specs if sp.key in self.state.settings]
         if self.state.altitude is not None:
             specs.append(SettingSpec("reset_fuel", "Heater's fuel level", "action", button="Set to full",
                                      help="Tells the heater its tank has just been filled."))
+        lo, hi = self._range
+        levels = [n for n in range(1, 11) if lo <= neo_level_target(n) <= hi] or [1]
         return Capabilities(modes=["level", "temperature", "ventilation", "cleaning"], temp_range=self._range,
+                            level_range=(levels[0], levels[-1]), credential="password",
                             settings=specs, timers=TimerSpec(7, per_day=True, once=True, reported=False))
 
     # -- parsing ------------------------------------------------------------
@@ -241,7 +279,10 @@ class NeoProtocol(Protocol):
                     self._parse_config(frame)
                 if len(frame) >= 23:
                     own = struct.unpack_from(">I", frame, 17)[0]      # a warning only: a stop must always go out
-                    self.problem = None if own in (0, FACTORY_PASSWORD, self.password) else PASSWORD_PROBLEM
+                    self._only_stop = None if own in (0, FACTORY_PASSWORD, self.password) else PASSWORD_PROBLEM
+                    if not self._air:
+                        self._only_stop = OTHER_KIND.format(frame[2])
+                    self.problem = self._only_stop
             elif head == 0xA5 and len(frame) >= 8:
                 if frame[4] in RUN_TYPES:
                     self.state.mode = RUN_TYPES[frame[4]]
@@ -273,6 +314,8 @@ class NeoProtocol(Protocol):
         self._config = f
         st = self.state.settings
         st.update(max_heat=int(f[13] == 2), auto_start_stop=int(f[14] == 1))
+        for key, (at, size) in INSTALLER.items():
+            st[key] = int.from_bytes(f[at:at + size], "big")
         for key, options in (("neo_tank", NEO_TANKS), ("pump_flow", NEO_PUMPS)):
             st.pop(key, None)
             if f[CONFIG_SLOTS[key]] < len(options):
@@ -307,7 +350,7 @@ class NeoProtocol(Protocol):
             s.power_on = True
         elif raw in OFF_STATES:
             s.power_on = False
-        if raw == 160 and s.settings.get("auto_start_stop"):    # resting: it lights by itself when the room cools
+        if raw == 160:                 # "standby": on but resting. Its own app offers only Off here.
             s.power_on, s.phase = True, "waiting"
         volts = (f[5] << 8) | f[6]        # 24 V systems need both bytes; on older units byte 5 is something else
         s.voltage = round((volts if volts <= 320 else f[6]) / 10, 1)
@@ -337,6 +380,7 @@ class NeoProtocol(Protocol):
         s.case_temp = struct.unpack_from(">h", f, 18)[0]
         s.info["Fan speed"] = f"{struct.unpack_from('>H', f, 7)[0]} rpm"
         s.info["Fuel pump"] = f"{f[16] / 10} Hz"
+        s.pump_on = f[16] > 0
         s.info["Fuel level"] = f"{f[17]} %"
         s.info["Glow plug (raw)"] = "{} / {}".format(*struct.unpack_from(">HH", f, 11))   # scale not known
         s.info["Run state (raw)"] = str(raw)

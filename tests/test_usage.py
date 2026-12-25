@@ -252,3 +252,35 @@ def test_fuel_profiles_weight_and_soot(tmp_path):
 
     t.reset_soot()
     assert t.snapshot()["soot_pct"] == 0.0
+
+
+def an_hour(level, top=10, burn=False):
+    """(change in soot in points, litres burned) over a minute, both as per hour."""
+    t = UsageTracker(None, "s")
+    t.set_tank(50)
+    for sec in range(0, 3601, 15):                             # an hour at a low level: some soot to clear
+        t.update(run(2), now=sec)
+    soot, fuel = t.soot_pct, t.fuel_left_l
+    for sec in range(3615, 3661, 15):
+        t.update(run(level), now=sec, burn_off_active=burn, top=top)
+    return round((t.soot_pct - soot) * 60, 2), round((fuel - t.fuel_left_l) * 60, 3)
+
+
+def test_full_power_clears_soot_the_same_however_it_was_started():
+    assert an_hour(10) == an_hour(10, burn=True) == (-180.0, 0.52)
+    assert an_hour(9)[0] == an_hour(8)[0] == -2.5
+    assert an_hour(5)[0] == 1.4 and an_hour(2)[0] == 4.0
+
+
+def test_the_top_level_is_full_power_on_heaters_with_fewer_levels():
+    assert an_hour(6, top=6) == an_hour(10)
+    assert an_hour(1, top=6) == an_hour(1)
+    assert an_hour(3, top=5)[1] == pytest.approx(0.34, abs=0.001)          # the middle
+
+
+def test_fan_only_burns_nothing():
+    t = UsageTracker(None, "v")
+    for sec in range(0, 601, 10):
+        t.update(run(8, mode="ventilation"), now=sec)
+    s = t.snapshot()
+    assert (s["fuel_left_l"], s["total_run_s"], s["soot_pct"]) == (s["tank_l"], 0, 0)

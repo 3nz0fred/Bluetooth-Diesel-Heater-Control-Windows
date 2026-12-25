@@ -18,6 +18,7 @@ from .protocols.base import c_to_f, clamp, f_to_c, uuid16
 
 OUTSIDE_C = 4.0
 SELF_TEST_S, IGNITION_S, COOLDOWN_S = 4.0, 15.0, 35.0
+PREHEAT_S = 7.0                       # of the ignition: the glow plug alone, before the pump starts
 CLEANING_S, PRIMING_S = 60, 60
 STEP_CODES = {"standby": 0, "self_test": 1, "ignition": 2, "running": 3, "cooldown": 4, "ventilation": 6,
               "cleaning": 3, "waiting": 0, "priming": 0}
@@ -261,6 +262,8 @@ class SimHeater:
         gear, phase = self.gear(), self.phase
         rpm = 1800 + 280 * gear if phase in ("running", "ventilation") else FAN_RPM.get(phase, 0)
         pump = 0.8 + 0.42 * gear if phase == "running" else PUMP_HZ.get(phase, 0.0)
+        if phase == "ignition" and self.phase_t < PREHEAT_S:
+            pump = 0.0
         minutes = int(self.run_s // 60)
         return {
             "phase": phase if phase in ("cleaning", "waiting", "priming") else None,

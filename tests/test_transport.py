@@ -34,9 +34,11 @@ class Scanner:
     found = Dev()
 
     @staticmethod
-    async def find_device_by_address(address, timeout):
+    async def find_device_by_filter(wanted, timeout):
         Scanner.scans += 1
-        return Scanner.found
+        dev = Scanner.found
+        adv = type("Adv", (), {"manufacturer_data": {0x02EC: b"\x01\x02"}})
+        return dev if dev is not None and wanted(dev, adv) else None
 
 
 @pytest.fixture(autouse=True)
@@ -107,3 +109,7 @@ def test_missing_heater_is_reported_as_not_found():
             await tr.BleTransport().connect(ADDR, None, lambda: None)
         assert connect_error_text(e.value, "Heater") == NOT_FOUND.format(name="Heater")
     asyncio.run(go())
+
+
+def test_the_advertised_maker_data_is_kept():
+    assert tr.advert_hex({0x02EC: b"\x01\x02", 0x01: b"\xff"}) == "0100FF" + "EC020102" and tr.advert_hex({}) == ""

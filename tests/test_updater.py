@@ -189,6 +189,9 @@ def test_update_blocked_reason():
     assert update_blocked_reason({"program": {"program": "turbo"}}) is not None
     assert update_blocked_reason({"program": {"program": None, "emergency": "sending"}}) is not None
     assert update_blocked_reason({"emergency": {"state": "sending"}}) is not None
+    for ending in ("restore", "stop"):                       # not confirmed by the heater yet
+        assert update_blocked_reason({"program": {"program": None, "finishing": ending}}) is not None
+    assert update_blocked_reason({"program": {"program": None, "finishing": "failed"}}) is None
     assert update_blocked_reason({"emergency": {"state": "confirmed"}}) is None
 
 

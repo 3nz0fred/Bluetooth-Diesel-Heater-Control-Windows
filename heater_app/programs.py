@@ -185,12 +185,12 @@ class ProgramEngine:
                 or bool(self.active and self.active.then == "stop"))
 
     def retry_owed(self, now: float) -> None:
-        """Resumed in a new session: an unconfirmed ending gets its full number of tries again."""
+        """Resumed in a new session: an unconfirmed or failed ending gets its full number of tries again."""
         if self.emergency_active():
             self._emergency.update(attempts=1, last=now - EMERGENCY_RETRY_S, at=now)
         f = self._finishing
-        if f and f["state"] == "running":
-            f.update(attempts=1, last=now - FINISH_RETRY_S)
+        if f:
+            f.update(state="running", attempts=1, last=now - FINISH_RETRY_S)
 
     def _pending_restore(self) -> Optional[Action]:
         f = self._finishing
@@ -325,6 +325,10 @@ class ProgramEngine:
         return (self.active is not None
                 or bool(self._emergency and self._emergency["state"] == "sending")
                 or bool(f and f["state"] == "running"))
+
+    def worth_saving(self) -> bool:
+        """Unfinished business for the next session; an ending that failed is tried once more there."""
+        return self.busy() or self._finishing is not None
 
     def status(self, s: HeaterState, now: float) -> dict:
         p = self.active

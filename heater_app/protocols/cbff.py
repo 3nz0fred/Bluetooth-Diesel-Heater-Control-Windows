@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from . import errors
+from .aa import PAIRING
+from .aa import build as build_aa
 from .base import (ALT_UNITS, PUMPS, TANKS, TEMP_UNITS, V21_LANGUAGES, Capabilities,
                    Protocol, SettingSpec, Timer, TimerSpec, c_to_f, clamp, f_to_c, uuid16)
 
@@ -24,6 +26,8 @@ FAULT_FAMILIES = {128: "XMZ", 129: "TY", 130: "JW"}
 DISPLAY_FAMILIES = ("XMZ", "TY", "DD1", "DD2")  # the top two bits of the display byte
 MODES = {1: "level", 2: "temperature", 3: "ventilation", 4: "boost"}
 MODE_CODES = {v: k for k, v in MODES.items()}
+TIMER_MODES = {**MODES, 6: "smart"}              # only ever seen in timers
+TIMER_CODES = {v: k for k, v in TIMER_MODES.items()}
 ON_STATES = {2, 5, 6}
 FAN_BOARDS, BOOST_BOARDS = (1, 11, 21), (1, 10)       # as the Sunster app offers them
 NO_TANK_OR_PUMP = 0x11240905                            # a model whose tank and pump values mean nothing
@@ -195,6 +199,8 @@ class CBFFProtocol(Protocol):
             raise ValueError("Waiting for the heater to report its settings first.")
         if key == "sync_clock":
             return [self._out(build_feaa(0x03, 0x01, self._clock_payload()))]
+        if key == "rf433":         # the maker's app uses the older heaters' command for this one, unencrypted
+            return [build_aa(17, 21 if value else 20, self.pin)]
         if key not in SETTING_SLOTS:
             return super().cmd_setting(key, value)
         if key not in self.state.settings:
@@ -257,8 +263,8 @@ class CBFFProtocol(Protocol):
             out.off = (t[4] * 60 + t[5]) % 1440
         else:
             out.minutes = t[4] | (t[5] << 8)
-        if len(t) == 8 and t[6] in MODES:
-            out.mode, out.value = MODES[t[6]], t[7]
+        if len(t) == 8 and t[6] in TIMER_MODES:
+            out.mode, out.value = TIMER_MODES[t[6]], t[7]
         return out
 
     def _timer_spec(self) -> Optional[TimerSpec]:
@@ -267,7 +273,7 @@ class CBFFProtocol(Protocol):
         modes = [] if self._timer_kind == 1 else ["level", "temperature"]
         if modes and len(self._timer_slots) > 1:
             modes += (["ventilation"] if self._vent_supported() else []) + (["boost"] if self._boost_supported() else [])
-        modes += [t.mode for t in self.state.timers or [] if t.mode and t.mode not in modes]
+        modes = list(dict.fromkeys(modes + [t.mode for t in self.state.timers or [] if t.mode]))
         return TimerSpec(len(self._timer_slots), fixed=True, choose_days=len(self._timer_slots) > 1,
                          run_time=not any(t[0] & BY_TIMES for t in self._timer_slots), modes=modes,
                          minute_step=5 if self._fine_timers else 1, run_step=10 if self._fine_timers else 30)
@@ -282,7 +288,7 @@ class CBFFProtocol(Protocol):
                 continue
             if t.mode == "boost":
                 t.value = BOOST_PARAM
-            top = {"temperature": (lo, hi), "level": (1, self._max_level), "ventilation": (1, self._max_level)}.get(t.mode or "")
+            top = {"temperature": (lo, hi), "smart": (lo, hi), "level": (1, self._max_level), "ventilation": (1, self._max_level)}.get(t.mode or "")
             if top and not top[0] <= (t.value or 0) <= top[1]:
                 raise ValueError(f"The timer's {'target' if t.mode == 'temperature' else 'level'} "
                                  f"must be between {top[0]:g} and {top[1]:g}.")
@@ -293,14 +299,14 @@ class CBFFProtocol(Protocol):
             body = bytes((self._timer_kind << 4 | len(wanted),)) + (bytes((i,)) if len(wanted) > 1 else b"")
             body += bytes((t.enabled, week, *divmod(t.on, 60), *end))
             if self._timer_kind != 1:
-                body += bytes((MODE_CODES[t.mode], t.value or 0) if t.mode else (255, 255))
+                body += bytes((TIMER_CODES[t.mode], t.value or 0) if t.mode else (255, 255))
             frames.append(self._out(build_feaa(0x02, 0x02, body)))
         return self.cmd_setting("sync_clock", 0) + frames + [self._read_timers()]
 
     def capabilities(self) -> Capabilities:
         st = self.state.settings
         f = self.state.temp_unit == "F"            # offsets and differences are in the heater's own unit
-        unit, offset, start_min, top = ("°F", 27, 2, 18) if f else ("°C", 15, 1, 10)
+        unit, offset, start_min, top = ("F", 27, 2, 18) if f else ("C", 15, 1, 10)
         languages = [o for o in V21_LANGUAGES if not self._languages or o[0] in (0, st.get("language"))
                      or self._languages >> (o[0] - 1) & 1]
         specs = [
@@ -309,24 +315,34 @@ class CBFFProtocol(Protocol):
             SettingSpec("language", "Voice / display language", "choice", languages),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-offset, max=offset,
-                        help=f"Calibrates the room-temperature reading ({unit})."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-offset, max=offset, unit=unit,
+                        help="Calibrates the room-temperature reading."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                         help="Heater stops when the room is warm and restarts when it cools."),
-            SettingSpec("startup_temp_diff", f"Restart below target by ({unit})", "int",
-                        min=start_min, max=top),
-            SettingSpec("shutdown_temp_diff", f"Stop above target by ({unit})", "int",
-                        min=0, max=top),
+            SettingSpec("startup_temp_diff", "Restart below target by", "int",
+                        min=start_min, max=top, unit=unit),
+            SettingSpec("shutdown_temp_diff", "Stop above target by", "int",
+                        min=0, max=top, unit=unit),
             SettingSpec("backlight", "Display backlight", "int", min=0, max=10),
-            SettingSpec("wifi", "Wi-Fi module", "bool"),
+            SettingSpec("rf433", "433 MHz remote", "bool"),
         ]
-        visible = [sp for sp in specs if sp.key in st]
+        visible = [sp for sp in specs if sp.key in st and (sp.key != "auto_start_stop" or self.state.mode == "temperature")]
         visible.append(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
-        modes = ["level", "temperature", "ventilation"] if self._vent_supported() else ["level", "temperature"]
+        listed = 3 if self._modes is None else self._modes & 3
+        modes = [m for bit, m in ((1, "level"), (2, "temperature")) if listed & bit or self.state.mode == m]
+        modes += ["ventilation"] if self._vent_supported() else []
         if self._boost_supported() or self.state.mode == "boost":
             modes.append("boost")
         return Capabilities(modes=modes, level_range=(1, self._max_level), settings=visible,
-                            timers=self._timer_spec())
+                            timers=self._timer_spec(), credential="pin", pin_change=PAIRING, factory_reset=True,
+                            fan_opt_in=self._modes is None and self._board not in FAN_BOARDS)
+
+    def try_pin(self, pin: int) -> List[bytes]:
+        self.pin_answer = None
+        return [self._out(build_feaa(0x06, 0x00, bytes([pin % 100, pin // 100])))]
+
+    def cmd_factory_reset(self) -> List[bytes]:
+        return [self._out(build_feaa(0x03, 0x03))]
 
     # -- parsing ------------------------------------------------------------
     def is_partial_head(self, head: bytes) -> bool:
@@ -380,8 +396,8 @@ class CBFFProtocol(Protocol):
             if _valid_feaa(f):
                 self.encrypt = was_enc
                 if f[6] == 0x86 and len(f) > 9:
-                    self.authenticated = f[8] == 0x01
-                    if not self.authenticated:
+                    self.authenticated = self.pin_answer = f[8] == 0x01
+                    if not self.authenticated and not self.trying_pin:
                         self.problem = PIN_PROBLEM
                 elif f[6] == 0x82 and f[7] <= 4 and len(f) >= 10:
                     self._parse_timers(f)
@@ -464,7 +480,10 @@ class CBFFProtocol(Protocol):
             v = f[off]
             if key in ("temp_unit", "altitude_unit"):
                 v = _unit_slot(v, key == "altitude_unit")
-            if v == 255 or (key == "pump_type" and v in (20, 21)):  # 20/21: remote control off/on, not a pump
+            if key == "pump_type" and v in (20, 21):  # remote control off/on, not a pump
+                st["rf433"] = v - 20
+                continue
+            if v == 255:
                 continue
             if key in ("tank_volume", "pump_type") and self._part == NO_TANK_OR_PUMP:
                 continue

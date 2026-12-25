@@ -9,9 +9,10 @@ from typing import List, Optional
 
 from . import errors
 from .abba import ToggleProtocol
-from .base import Capabilities, clamp, uuid16
+from .base import Capabilities, SettingSpec, clamp, uuid16
 
 POWER, UP, DOWN, MODE_LEVEL, MODE_TEMP = 1, 2, 3, 5, 6
+PUMP = 4
 STATUS, SETTING, FAULT = 0xBD, 0xDD, 0xED
 PHASES = {0: "standby", 1: "running", 2: "cooldown", 4: "ventilation"}
 FAULT_CLEARS_AFTER = 5      # status replies in a row without the fault
@@ -75,7 +76,23 @@ class FDIKProtocol(ToggleProtocol):
         return self._steps("temperature", self.step_target("temperature", c))
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(modes=["level", "temperature"], level_range=(1, 6), absolute_level=False)
+        pump = SettingSpec("fuel_pump", "Fuel pump", "action", button="Press",
+                           help="Fills the fuel line, like the pump button in the heater's own app. The heater doesn't "
+                                "report whether its pump is running, so stay beside it.",
+                           confirm="The app can't see or stop the pump once it runs. Are you beside the heater, "
+                                   "able to switch it off?")
+        return Capabilities(modes=["level", "temperature"], level_range=(1, 6), absolute_level=False,
+                            settings=[pump] if self._idle() else [])
+
+    def _idle(self) -> bool:
+        return self.state.power_on is False and self.state.phase == "standby"
+
+    def cmd_setting(self, key: str, value: int) -> List[bytes]:
+        if key != "fuel_pump":
+            return super().cmd_setting(key, value)
+        if not self._idle():
+            raise ValueError("The fuel pump button only works while the heater is off and has cooled down.")
+        return [_build(0xBB, PUMP)]
 
     def frame_length(self, head: bytes) -> Optional[int]:
         return 7 if valid_fdik(head[:7]) else None

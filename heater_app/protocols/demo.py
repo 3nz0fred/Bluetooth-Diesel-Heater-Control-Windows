@@ -15,16 +15,15 @@ from .base import Capabilities, SettingSpec, Timer, TimerSpec, c_to_f
 
 HEAD = b"DM"
 SETTINGS = [
-    SettingSpec("startup_temp_diff", "Restart below target by (°C)", "int", min=2, max=10),
-    SettingSpec("shutdown_temp_diff", "Stop above target by (°C)", "int", min=2, max=10),
+    SettingSpec("startup_temp_diff", "Restart below target by", "int", min=2, max=10, unit="C"),
+    SettingSpec("shutdown_temp_diff", "Stop above target by", "int", min=2, max=10, unit="C"),
     SettingSpec("max_heat", "Maximum heat", "bool", help="Lets the heater run at its highest output."),
     SettingSpec("high_altitude", "High-altitude mode", "bool", help="Adjusts fuel/air mix for thin air."),
-    SettingSpec("altitude_correction", "Altitude correction (m)", "int", min=-3000, max=3000, step=100),
+    SettingSpec("altitude_correction", "Altitude correction", "int", min=-3000, max=3000, step=100, unit="m"),
     SettingSpec("co_shutoff", "Stop when CO is too high", "bool", help="Not a substitute for a separate CO alarm."),
     SettingSpec("co_limit", "CO limit (ppm)", "int", min=50, max=900, step=10),
     SettingSpec("rf433", "433 MHz remote", "bool"),
     SettingSpec("sound", "Voice prompts", "bool"),
-    SettingSpec("wifi", "Wi-Fi module", "bool"),
 ]
 KEYS = {s.key for s in SETTINGS}
 
@@ -98,7 +97,7 @@ class DemoProtocol(AAProtocol):
         specs += [s for s in c.settings if s.key == "sync_clock"]
         return dataclasses.replace(
             c, modes=["level", "temperature", "ventilation", "boost", "start_stop", "cleaning"], settings=specs,
-            supports_priming=True,
+            supports_priming=True, credential="", pin_change="", fan_opt_in=False,
             timers=TimerSpec(10, choose_days=True, modes=["level", "temperature"]) if self.state.timers is not None else None)
 
     # -- parsing ----------------------------------------------------------
@@ -124,4 +123,5 @@ class DemoProtocol(AAProtocol):
         s.priming_remaining_s, s.remaining_min = m.get("priming"), m.get("remaining")
         s.settings.update(m["settings"])
         s.info.update(m["info"])
+        s.pump_on, s.glow_on = m["info"]["Fuel pump"] != "0.0 Hz", m["info"]["Glow plug"] != "0.0 W"
         s.timers = [Timer(**t) for t in m["timers"]]

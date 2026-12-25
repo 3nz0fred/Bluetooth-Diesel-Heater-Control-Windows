@@ -1,4 +1,4 @@
-# Diesel heater BLE protocols — reference (updated v2.5.0)
+# Diesel heater BLE protocols — reference (updated v3.2.0)
 
 Sources (abbrev.):
 - [SP-lib] https://github.com/Spettacolo83/diesel-heater-ble (protocol.py, const.py, tests/test_protocol.py)
@@ -64,6 +64,11 @@ Command codes (DECIMAL):
 | 21 | backlight | 255 off, 1–10, 20–100 by tens; or 200 off, 201–208 (same scale as status byte 36) |
 | 22 | gear compensation | 240–245 = 0.5, 1, 2, 3, 4, 5 |
 | 23 | firmware update mode | not used by us |
+
+Unencrypted heaters (18/20 B replies) take commands 1-4 only: the maker's app shows them no settings, timer or clock.
+
+New PIN: with the controller in Bluetooth pairing mode, the heater adopts the PIN of the next status request. It answers only
+its own PIN, so ask again with the new one to be sure.
 
 Test vectors (PIN 1234): status `aa550c220100002f` · on `aa550c2203010032` · off
 `aa550c2203000031` · mode level `aa550c2202010031` · mode temp `aa550c2202020032` ·
@@ -159,6 +164,9 @@ LEN = total frame length; CHK = sum(all preceding) & 0xFF
 | set level | 01 01 | 01, level, FF, FF |
 | set temp | 01 01 | 02, temp, FF, FF |
 | settings write | 03 01 | 13-byte snapshot (below) |
+| factory reset | 03 03 | — ; the PIN is 1234 afterwards |
+| new PIN | 06 00 | as the handshake, with the controller in pairing mode |
+| 433 MHz remote | — | the AA55 command 17 with 20 off, 21 on, sent unencrypted; status b37 is then 20/21 |
 Replies have CMD1 + 0x80. Run modes: 1 level, 2 temperature, 3 ventilation, 4 boost (UNCONFIRMED).
 Vectors (decrypted): handshake `feaa00000b000600220ce7`; off temp 26 `feaa00000d000100021affffd0`;
 on temp 26 `feaa00000d000101021affffd1`.
@@ -340,8 +348,14 @@ Same status and `0E04` commands, plus (prefix, dpID, `00 00`, length, payload, C
 - CO: status b12–13 ppm (`FFFF` no sensor), b14–15 limit, b16 0 = stops at the limit. Set: `09 0D`: `01`, limit (3 B), 0 = off.
 - Level `06 07`: `N` (1-10). Target `07 06`: `value unit` (0 °C, 1 °F).
 
+- New PIN `0A 0C`: `02 D1 D2 D3 D4`, after signing in with the old one. Plain MVP2 has no PIN.
+- Scenes `0B`: `op unit A1|A2 [target difference difference]`, op 0 delete, 1 save, 2 list, 10 run (only while heating).
+
+Models, from the maker data in the advertisement (32 hex digits, `BD02` at 16): `06BD01` MVP2, `0102` MVP1.2, `0103` MVP1.3,
+`0202` MVP2.2, `0203` MVP2.3, `0301`-`0303` MVP3 to MVP3.3. `ECB…` (12 digits) is MVP1. Clean-out: MVP2.3 and MVP3.3. CO limit: MVP2.2 and MVP2.3.
+
 ### FDIK A5.0 — FFF0, WRITE = FFF2, NOTIFY = FFF1 (captures by [Menno000](https://github.com/Menno000/fdik_heater))
-Query `AA 55 02 CC 00 CD`. Buttons `AA 55 03 BB n CHK`: 1 power toggle, 2 up, 3 down, 5 level mode, 6 temperature mode.
+Query `AA 55 02 CC 00 CD`. Buttons `AA 55 03 BB n CHK`: 1 power toggle, 2 up, 3 down, 4 fuel pump (off only; its state is not reported), 5 level mode, 6 temperature mode.
 Replies, 7 B with an additive CHK: `BD state cabin+30 volts` (0 standby, 1 running, 2 cooldown, 4 ventilation) ·
 `DD mode target level` (level 1-6) · `ED fault`.
 
@@ -365,3 +379,9 @@ reg 12–13 glow plug W x10 (priming seconds in state 7) · reg 14–15 fan rpm 
 reg 8–9 case i16 LE / 10 ·
 reg 16–17 intake temp · reg 18–19 outlet temp (`32760` = absent) ·
 reg 20–21 error bitmask u16 LE (lowest set bit → `E01`–`E16`) · reg 32 set level · reg 33 set temp.
+
+---
+## 7. Webasto Cronus (ThermoConnect) — WRITE `2ed964d9-1371-45ee-a84b-1d134d5ce7b7`, NOTIFY `4229d528-33d0-4aa7-9af1-00b03fc128f9`
+Question `00 00 00 00 55 00 01 ID`, one at a time. Answer: byte 4 `56`, byte 7 ID, byte 8 0 when accepted, byte 9 size, then the data. No checksum.
+IDs: 17 kind (1 water heater), 32 temperature, 24 voltage; air heaters 26/36 state, 40 mode, 50 target, 53 run time, 48 interlock, 49 level.
+How to start and stop one is not known, so only these questions are sent.

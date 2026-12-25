@@ -79,6 +79,10 @@ class HeaterState:
     settings: Dict[str, int] = field(default_factory=dict)
     info: Dict[str, str] = field(default_factory=dict)
     timers: Optional[List[Timer]] = None  # None: not reported (yet)
+    scenes: Optional[List[dict]] = None   # saved targets: id, temp and diff in the heater's own unit
+    scene: Optional[int] = None           # the one that is running
+    pump_on: Optional[bool] = None        # as the heater reports it; None: it doesn't say
+    glow_on: Optional[bool] = None        # the same for the glow plug
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -96,6 +100,10 @@ class SettingSpec:
     help: str = ""
     step: int = 1
     button: str = ""                           # an action's button text
+    confirm: str = ""                          # what to ask before sending it
+    group: str = ""                            # "installer": values that must match the parts fitted
+    scale: int = 1                             # shown divided by this
+    unit: str = ""                             # C or F (a difference), m or ft: what the value counts in, shown after the label
 
 
 @dataclass
@@ -109,6 +117,11 @@ class Capabilities:
     settings: List[SettingSpec] = field(default_factory=list)
     timers: Optional[TimerSpec] = None
     prime_faults: Tuple[int, ...] = ()    # fault codes that do not stand in the way of priming
+    credential: str = ""                  # "pin" or "password": what this heater asks for
+    pin_change: str = ""                  # what to do before changing the PIN; "": it can't be changed from here
+    factory_reset: bool = False
+    scenes: Optional[dict] = None         # count, and the range of temp and diff
+    fan_opt_in: bool = False              # fan only isn't known to work, but can be tried
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -148,6 +161,42 @@ class Protocol(ABC):
     def controls_locked(self) -> Optional[str]:
         return None
 
+    @property
+    def counts_in(self) -> str:
+        """The unit whose whole degrees the heater's target moves in."""
+        return self.state.temp_unit or "C"
+
+    @property
+    def stop_only(self) -> Optional[str]:
+        """Why nothing but Stop can be used: a fault to clear first, a password to enter."""
+        return None
+
+    def open_modes(self) -> List[str]:
+        """The modes that can be chosen right now: the rest are shown, but can't be pressed."""
+        if self.stop_only:
+            return []
+        out = []
+        for mode in self.capabilities().modes:
+            try:
+                self.cmd_mode(mode)
+            except ValueError:
+                continue
+            out.append(mode)
+        return out
+
+    # -- changing the PIN ---------------------------------------------------
+    pin_answer: Optional[bool] = None        # the heater's answer to the PIN being tried
+    trying_pin = False
+
+    def try_pin(self, pin: int) -> List[bytes]:
+        raise ValueError("This heater's PIN can't be changed over Bluetooth.")
+
+    def end_pin_try(self) -> None:
+        self.pin_answer, self.trying_pin = None, False
+
+    def cmd_factory_reset(self) -> List[bytes]:
+        raise ValueError("This heater can't be reset over Bluetooth.")
+
     def handshake(self) -> List[bytes]:
         return []
 
@@ -177,6 +226,12 @@ class Protocol(ABC):
 
     def cmd_setting(self, key: str, value: int) -> List[bytes]:
         raise ValueError(f"Setting '{key}' is not supported by {self.family}")
+
+    # -- scenes -------------------------------------------------------------
+    advert: str = ""                         # the maker data the heater advertises, as hex
+
+    def cmd_scene(self, action: str, scene: int, temp: Optional[int] = None, diff: Optional[int] = None) -> List[bytes]:
+        raise ValueError(f"Scenes are not supported by {self.family}")
 
     # -- timers -------------------------------------------------------------
     MAX_RUN_MIN = 600

@@ -8,6 +8,7 @@ from heater_app.protocols.aa import build
 from heater_app.protocols.base import uuid16
 from heater_app.simulator import SimTransport
 
+ENC66_SAMPLE = bytes.fromhex("da077272776c726471787673f56faa6415617077f56e386470617073766e8d6470a97373136f726470617373776f7264")
 AA55_SAMPLE = bytes.fromhex("aa5500010303e8030108007e00c800190000")
 CFG = {"poll_interval_s": 0.05, "reconnect_min_s": 0.05, "pin": 1234}
 
@@ -343,10 +344,10 @@ def test_setting_values_are_range_checked():
     c2 = HeaterController(dict(CFG), transport_factory=lambda a: SimTransport(time_scale=30))
     try:
         c2.start_demo()
-        assert wait_for(lambda: c2.snapshot(0)["fresh"])
+        assert wait_for(lambda: "max_heat" in c2.snapshot(0)["state"]["settings"] if c2.snapshot(0)["fresh"] else False)
         assert "range" in c2.set_setting("tank_volume", 99)["error"]
         assert "range" in c2.set_setting("temp_offset", -20)["error"]
-        assert "range" in c2.set_setting("auto_start_stop", 3)["error"]
+        assert "range" in c2.set_setting("max_heat", 3)["error"]
         assert c2.set_setting("tank_volume", 6)["ok"] is True
     finally:
         c2.shutdown()
@@ -557,7 +558,7 @@ def test_failed_same_heater_reconnect_keeps_the_programme(make_ctrl):
 def test_abba_emergency_while_a_stop_toggle_is_in_flight(make_ctrl):
     c, t = make_ctrl(SplitGattTransport())
     c.connect("AA:BB:CC:DD:EE:FF")
-    assert wait_for(lambda: c.snapshot(0)["family"] == "ABBA" and c.snapshot(0)["fresh"], 10)
+    assert wait_for(lambda: (s := c.snapshot(0))["family"] == "ABBA" and s["fresh"] and s["link"] == "connected", 10)
     assert c.stop_heater()["ok"] is True
     assert c.emergency_stop()["ok"] is True                   # a stop is already on its way: no error
 
@@ -665,7 +666,7 @@ class SteppingAbba(FakeTransport):
 def _abba(make_ctrl, **kw):
     c, t = make_ctrl(SteppingAbba(**kw))
     c.connect("AA:BB:CC:DD:EE:FF")
-    assert wait_for(lambda: c.snapshot(0)["family"] == "ABBA" and c.snapshot(0)["fresh"], 10)
+    assert wait_for(lambda: (s := c.snapshot(0))["family"] == "ABBA" and s["fresh"] and s["link"] == "connected", 10)
     return c, t
 
 
@@ -713,6 +714,7 @@ def _clock_writes(t):
 
 def test_auto_sync_sets_the_clock_once_per_connection(make_ctrl):
     c, t = make_ctrl(cfg={"auto_sync_clock": True})
+    t.sample = ENC66_SAMPLE              # older heaters have no clock to set
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: len(_clock_writes(t)) == 1)
     lt = time.localtime()
@@ -728,6 +730,7 @@ def test_auto_sync_sets_the_clock_once_per_connection(make_ctrl):
 
 def test_auto_sync_can_be_off_and_starts_when_switched_on(make_ctrl):
     c, t = make_ctrl(cfg={"auto_sync_clock": False})
+    t.sample = ENC66_SAMPLE              # older heaters have no clock to set
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: c._status_seq > 5)
     assert _clock_writes(t) == []
@@ -737,6 +740,7 @@ def test_auto_sync_can_be_off_and_starts_when_switched_on(make_ctrl):
 
 def test_auto_sync_waits_for_an_emergency_stop(make_ctrl):
     c, t = make_ctrl()
+    t.sample = ENC66_SAMPLE              # older heaters have no clock to set
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: c.snapshot(0)["fresh"])
     assert c.emergency_stop()["ok"]                       # the sample keeps saying "running": still stopping
@@ -748,6 +752,7 @@ def test_auto_sync_waits_for_an_emergency_stop(make_ctrl):
 
 def test_a_failed_auto_sync_is_only_logged(make_ctrl):
     c, t = make_ctrl()
+    t.sample = ENC66_SAMPLE              # older heaters have no clock to set
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: c.snapshot(0)["fresh"])
     real = t.write
@@ -766,6 +771,7 @@ def test_a_failed_auto_sync_is_only_logged(make_ctrl):
 def test_auto_sync_repeats_every_hour(make_ctrl, monkeypatch):
     monkeypatch.setattr("heater_app.controller.CLOCK_SYNC_EVERY_S", 0.3)
     c, t = make_ctrl(cfg={"auto_sync_clock": True})
+    t.sample = ENC66_SAMPLE              # older heaters have no clock to set
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: len(_clock_writes(t)) >= 3)
 
@@ -785,8 +791,8 @@ def test_a_clock_sync_is_remembered_for_the_next_connection(tmp_path):
         c.connect("AA:BB:CC:DD:EE:FF")
         assert wait_for(lambda: c.snapshot(0)["fresh"])
         assert c.set_setting("sync_clock", 0)["ok"]
-        lt = time.localtime()
-        t.sample = _clock_frame(lt.tm_hour * 60 + lt.tm_min)
+        p = c._proto                                     # the time that was sent: the minute may have turned since
+        t.sample = _clock_frame((p.clock_set or p._clock_sent)[0])
         assert wait_for(lambda: "clock_set" in json.loads(path.read_text())["AA:BB:CC:DD:EE:FF"])
     finally:
         c.shutdown()
@@ -819,3 +825,11 @@ def test_timers_are_sent_through_the_controller(make_ctrl):
     assert len(sent) == 1
     c._proto.state.timers = [Timer(True, 3, 390, 465)]
     assert c.snapshot(0)["state"]["timers"][0]["days"] == 3
+
+
+def test_an_older_heater_is_never_sent_a_clock(make_ctrl):
+    c, t = make_ctrl(cfg={"auto_sync_clock": True})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c._status_seq > 3)
+    assert not [w for w in t.writes if w[4] == 10]
+    assert "not supported" in c.set_setting("sync_clock", 0)["error"]

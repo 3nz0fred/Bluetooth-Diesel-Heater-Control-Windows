@@ -5,6 +5,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.2.0] - 2026-12-25
+
+### Changed
+- **Only what your heater supports is shown.** Modes, buttons and settings the connected heater doesn't have are gone, including the app's own settings that belong to another make. A mode the heater has but can't take right now is dimmed.
+- **Older AirHeaterBLE heaters (unencrypted AA55 and AA66)** no longer show language, units, tank, offset, timer or clock settings. These heaters don't report any of them, and changes had no effect.
+- **Automatic start/stop** is a setting only in thermostat mode on AirHeaterBLE and Sunster V2.1, and only while an Hcalory heater is on or already using it.
+- **Sunster V2.1:** only the modes the heater lists, and no Wi-Fi switch. **Gear compensation** on AirHeaterBLE is gone: no heater offers it over Bluetooth.
+- **Hcalory:** the app now reads which model it is and leaves out what that model lacks, such as clean-out, the CO limit or a PIN.
+- **HeatGenie and Sunster Neo:** a fault, or a Neo heater with another password, now says what to do and leaves only Stop.
+
+### Added
+- **Units:** show everything in metric, imperial (°F, feet, UK gallons) or US (°F, feet, US gallons), or leave it as the heater has it. This covers temperatures, altitude, fuel, fuel weight and the heater's own settings. Only this app changes; nothing is sent to the heater.
+- **12-hour or 24-hour clock** for timers, charts, the heater's clock and the log on screen. Timers still start at the same moment, and exported logs keep 24-hour times.
+- **Estimated fuel and soot on the heater picture**, in the standard view and in Calm mode. Each has its own switch under **Fuel and run time**.
+- **Change the heater's PIN** on AirHeaterBLE, Sunster V2.1 and Hcalory. The new PIN is saved only once the heater has answered to it; otherwise the old one stays in use. The heater must be off. AirHeaterBLE and Sunster V2.1 need their own controller in Bluetooth pairing mode first.
+- **Factory reset** on Sunster V2.1, while the heater is off. The PIN goes back to 1234.
+- **433 MHz remote** switch on Sunster V2.1 heaters that report it, and its "Smart" timer mode is kept as it is.
+- **Hcalory scenes:** save, use and delete the two targets stored in the heater, and choose the fan speed in Fan only.
+- **FDIK fuel pump button**, only while the heater is off. The heater doesn't report whether its pump is running, so the app asks first.
+- **Sunster Neo installer settings:** fuel, glow plug power, and pump and fan speed limits, each with a warning before it is sent.
+- **Webasto Cronus (ThermoConnect):** readings only. This app can't start or stop these heaters.
+- **Sharper picture in standard mode:** smooth outlines instead of stepped ones, and a redrawn fan with full and short blades, a turned hub and a ribbed motor.
+
+### Fixed
+- **HeatGenie:** fan only, priming and automatic start/stop are offered only when the heater can take them.
+- **Sunster Neo:** a heater that is on but resting is no longer sent a start.
+- **Fuel pump during ignition:** the picture showed it running from the start, when only the glow plug is on. It now follows the pump on HeatGenie, Sunster Neo and Hcalory heaters. Other makes don't report it, so the pump stays still until the heater says it is heating, and the label says "Not reported".
+- **Fan on the picture:** at higher levels it seemed to turn backwards or jerk. It now turns smoothly one way at every level.
+- **Fuel in the pipe** only lights up while the pump runs.
+- **Soot estimate:** full power now clears it as fast as **Burn off**, which is the same flame. It counted 72 times slower.
+- **Fuel and soot estimates on heaters with fewer than ten levels:** the highest level now counts as full power. Fuel use there was shown too low, and soot as building up.
+- **Fan only** on some AirHeaterBLE heaters was counted as heating and as using fuel.
+- **Faults** show one number. Some showed the heater's own number next to a different one from its maker.
+- **"Unknown" in the settings lists** looked like a choice you could never pick. It is gone; a value the heater hasn't sent yet says "Not reported yet".
+- **An unfinished Turbo or Burn off** picked up after a restart now says so, and a failed ending is tried again on the next connection.
+- **Emergency stop** now says whether the heater confirmed it.
+- **Long readings** such as "212 h 13 min" ran into the next one in Calm mode.
+
 ## [3.1.2] - 2026-12-25
 
 ### Added

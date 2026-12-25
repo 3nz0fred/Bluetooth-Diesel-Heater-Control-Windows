@@ -7,6 +7,7 @@ import asyncio
 import concurrent.futures
 import copy
 import math
+import re
 import threading
 import time
 from collections import deque
@@ -15,6 +16,7 @@ from typing import Callable, Optional
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
+from .units import shown
 from .protocols.base import Protocol, Timer
 from .protocols.reassembler import Reassembler
 from .usage import UsageTracker
@@ -23,7 +25,7 @@ FAMILY_LABELS = {
     "AA55": "AirHeaterBLE (AA55)", "AA55-enc": "AirHeaterBLE (AA55, encrypted)",
     "AA66": "AirHeaterBLE (AA66)", "AA66-enc": "AirHeaterBLE (AA66, encrypted)",
     "CBFF": "Sunster V2.1 (CBFF)", "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
-    "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "HCALORY12": "Hcalory (MVP1.2)", "FDIK": "FDIK A5.0",
+    "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "HCALORY12": "Hcalory (MVP1.2)", "FDIK": "FDIK A5.0", "CRONUS": "Webasto Cronus (readings only)",
     "HEATGENIE": "HeatGenie / Boygu",
 }
 CONNECT_HELP = ("Couldn't connect to {name}. Make sure the heater is powered and in range, and "
@@ -60,6 +62,7 @@ STEP_CONFIRM_S = 3.0            # how long one level/target step may take to sho
 STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
 LEAVE_CONFIRM_S = 2.5           # how long leaving waits for the heater to confirm a stop/restore
 STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-off afresh
+FACTORY_PIN = 1234
 CLOCK_SYNC_EVERY_S = 3600.0      # as AirHeaterBLE does; the other makers' apps do it at other times
 MAX_RECONNECT_DELAY_S = 15.0
 QUIET_EMERGENCY_S = 4.0         # no answer for this long during an emergency stop: reconnect
@@ -70,8 +73,10 @@ STOP_UNCONFIRMED = ("The stop for {name} was not confirmed, so the heater may st
 def _check_setting_range(p: Protocol, key: str, value: int) -> None:
     """Reject values the setting's own spec doesn't allow (the UI also limits them)."""
     spec = next((s for s in p.capabilities().settings if s.key == key), None)
-    if spec is None or spec.kind == "action":
-        return  # unknown keys are rejected by the codec itself
+    if spec is None:
+        raise ValueError(f"'{key}' is not supported by this heater, or not in its present state.")
+    if spec.kind == "action":
+        return
     if spec.kind == "choice":
         ok = value in [o[0] for o in (spec.options or [])]
     elif spec.kind == "bool":
@@ -147,6 +152,8 @@ class HeaterController:
         self._bg: set = set()
         self._wlock: Optional[asyncio.Lock] = None
         self._cmd_lock: Optional[asyncio.Lock] = None
+        self._notice: Optional[str] = None     # about a programme saved by an earlier session
+        self._quiet = False            # no questions while the heater's PIN is being changed
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="heater-ble")
         self._thread.start()
@@ -167,6 +174,8 @@ class HeaterController:
                 "controls_locked": p.controls_locked if p else None,
                 "state": p.state.to_dict() if p else None,
                 "caps": p.capabilities().to_dict() if p else None,
+                "shown": shown(p, self.config),
+                "open_modes": p.open_modes() if p else [], "stop_only": p.stop_only if p else None,
                 "status_age": round(time.monotonic() - self._status_at, 1) if self._status_at else None,
                 "fresh": self._fresh,
                 "program": self.programs.status(p.state, time.monotonic()) if p else None,
@@ -174,6 +183,7 @@ class HeaterController:
                 "history": [h for h in self._history if h["seq"] > since],
                 "log": [e for e in self._log if e["seq"] > since],
                 "devices": list(self._devices), "scanning": self._scanning, "error": self._error,
+                "notice": self._notice,
                 "last_device": self.config.get("last_device", ""),
                 "last_device_name": self.config.get("last_device_name", ""),
             }
@@ -187,6 +197,7 @@ class HeaterController:
                repr(self._device), self._proto and self._proto.family, self._status_seq,
                self._proto and self._proto.controls_locked,
                int(age) if age is not None and age >= 3 else None,
+               self.config.get("units"),
                repr(self.usage.snapshot()) if self.usage else None)
         if sig != self._seen_sig:
             self._seen_sig = sig
@@ -224,6 +235,9 @@ class HeaterController:
             return False
         saved = self._program_store.load()
         if saved is None:
+            if self._program_store.refused:
+                self._notice = self._program_store.refused
+                self._info(self._notice)
             return False
         try:
             eng = deserialize_engine(saved["engine"])
@@ -244,6 +258,7 @@ class HeaterController:
                 return False
         kind = self.programs.active.kind if self.programs.active else "programme"
         self._info(f"Resumed {kind.replace('_', '-')} from previous session; reconnecting to {saved['name']}…")
+        self._notice = f"Picked up the {kind.replace('_', '-')} from last time. Reconnecting to the heater to finish it."
         self.connect(saved["address"], saved["name"], resume=True)
         return True
 
@@ -251,7 +266,7 @@ class HeaterController:
         if self._program_store is None:
             return
         with self._lock:
-            if self._demo or not self._device or not self.programs.busy():
+            if self._demo or not self._device or not self.programs.worth_saving():
                 if getattr(self, "_last_prog_sig", None) is not None:
                     self._last_prog_sig = None
                 self._program_store.clear()
@@ -321,7 +336,7 @@ class HeaterController:
                 return {"ok": False, "error": "Wait for the active programme to finish before priming."}
             if (p.state.error_code or 0) not in (0, *p.capabilities().prime_faults) or p.state.phase == "fault":
                 return {"ok": False, "error": "Clear the heater fault before priming the fuel pump."}
-            if p.state.power_on or p.state.phase not in ("off", "standby"):
+            if p.state.power_on or p.state.phase not in ("off", "standby") or (p.family == "HEATGENIE" and p.state.phase_raw != 5):
                 return {"ok": False, "error": "Fuel pump priming is only allowed when the heater is in standby."}
             if getattr(p, "pump_active", False) or getattr(p, "fan_active", False) or getattr(p, "glow_plug_active", False):
                 return {"ok": False, "error": "Wait until the heater fan, glow plug, and pump are off before priming."}
@@ -552,6 +567,107 @@ class HeaterController:
                     if self.usage is not None:
                         self._sync_tank(self.usage, 5.0 * v)
         return res
+
+    def change_pin(self, new) -> dict:
+        """Give the heater a new PIN. {"ok", "pin"} once it has taken it; until then the old one stays in use."""
+        if not (isinstance(new, str) and re.fullmatch(r"[0-9]{4}", new)):
+            return {"ok": False, "error": "The PIN must be four digits."}
+        return self._credential_command("pin_change", lambda p: self._change_pin(p, int(new)), "PIN change")
+
+    def factory_reset(self) -> dict:
+        """Everything back to the factory settings, the PIN included."""
+        return self._credential_command("factory_reset", self._factory_reset, "factory reset")
+
+    def _credential_command(self, cap: str, make, label: str) -> dict:
+        if self._emergency_busy():
+            return {"ok": False, "error": EMERGENCY_BUSY}
+        with self._lock:
+            p, link, fresh = self._proto, self._link, self._fresh
+            busy = self.programs.busy()
+        if link != "connected" or p is None:
+            return {"ok": False, "error": "Not connected to a heater."}
+        if not fresh:
+            return {"ok": False, "error": NOT_FRESH}
+        if not getattr(p.capabilities(), cap):
+            return {"ok": False, "error": "This heater doesn't support that over Bluetooth."}
+        if busy:
+            return {"ok": False, "error": "Wait for the active programme to finish first."}
+        if p.state.power_on:           # a running heater must never be left with a PIN the stop button doesn't know
+            return {"ok": False, "error": "Stop the heater first."}
+        before = p.pin
+        fut = self._submit(self._quietly(p, make))
+        try:
+            return {"ok": True, "pin": fut.result(30.0)}
+        except concurrent.futures.CancelledError:
+            error = "Cancelled by the emergency stop."
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            error = "The heater didn't respond in time."
+        except Exception as e:
+            error = _desc(e)
+        self._add_log("error", b"", f"{label} failed: {error}")
+        # the PIN it answered to last is the one to keep, even if something went wrong after that
+        return {"ok": False, "error": error, **({"pin": p.pin} if p.pin != before else {})}
+
+    async def _quietly(self, p: Protocol, make) -> int:
+        """Run with the regular questions held back: an answer to one of them must not be taken for this one's."""
+        if self._cmd_lock is None:
+            self._cmd_lock = asyncio.Lock()
+        task = asyncio.current_task()
+        self._cmd_tasks.add(task)
+        try:
+            async with self._cmd_lock:
+                self._quiet = p.trying_pin = True
+                await asyncio.sleep(1.0)
+                return await make(p)
+        finally:
+            self._quiet = False
+            p.end_pin_try()
+            self._cmd_tasks.discard(task)
+
+    async def _ask_pin(self, p: Protocol, pin: int) -> Optional[bool]:
+        """True: the heater takes this PIN; False: it refused; None: no answer."""
+        with self._lock:
+            frames = p.try_pin(pin)
+        for f in frames:
+            await self._write(p.write_uuid, f, "PIN check")
+        for _ in range(30):
+            await asyncio.sleep(0.1)
+            if p.pin_answer is not None:
+                return p.pin_answer
+        return None
+
+    async def _change_pin(self, p: Protocol, pin: int) -> int:
+        old = p.pin
+        if await self._ask_pin(p, pin):
+            p.pin = pin
+        if await self._ask_pin(p, pin):                 # and once more, to be sure
+            p.pin = pin
+            return pin
+        if p.pin == old or await self._ask_pin(p, old):
+            p.pin = old
+            raise RuntimeError("The heater didn't take the new PIN, so the old one still applies. "
+                               "Is its controller in Bluetooth pairing mode?")
+        raise RuntimeError("The heater took the new PIN, then stopped answering. The app keeps the new PIN; "
+                           "if it doesn't connect with it, enter the old one in Settings.")
+
+    async def _factory_reset(self, p: Protocol) -> int:
+        for f in p.cmd_factory_reset():
+            await self._write(p.write_uuid, f, "factory reset")
+        await asyncio.sleep(self.RESET_WAIT_S)
+        if await self._ask_pin(p, FACTORY_PIN):
+            p.pin = FACTORY_PIN
+        elif not await self._ask_pin(p, p.pin):
+            raise RuntimeError("The heater stopped answering after the reset. Reconnect with the factory PIN, 1234.")
+        return p.pin
+
+    RESET_WAIT_S = 3.0
+
+    def scene(self, action: str, scene, temp=None, diff=None) -> dict:
+        """Save, run or delete one of the heater's saved targets."""
+        if self._emergency_busy():
+            return {"ok": False, "error": EMERGENCY_BUSY}
+        return self._command(lambda p: p.cmd_scene(str(action), scene, temp, diff), f"scene {action}", override=action == "run")
 
     def set_timers(self, items) -> dict:
         """Replace the heater's own timers with these (dicts of Timer fields)."""
@@ -843,8 +959,9 @@ class HeaterController:
         if not candidates:
             return None
         mac = self._mac()
+        advert = getattr(t, "advert", "") or ""
         notifying = set()
-        for family, write_uuid, notify_uuid in detect.probe_order(candidates):
+        for family, write_uuid, notify_uuid in detect.probe_order(candidates, advert):
             if self._lost:
                 return None
             self._info(f"Trying {detect.LABELS.get(family, family)}…")
@@ -863,7 +980,7 @@ class HeaterController:
                 matched = None
                 for _attempt in range(attempts):
                     try:
-                        for frame in detect.probe_frames(family, self.config, mac):
+                        for frame in detect.probe_frames(family, self.config, mac, advert):
                             await self._write(write_uuid, frame, f"probe {family}")
                             await asyncio.sleep(FRAME_GAP_S)
                     except asyncio.CancelledError:
@@ -897,7 +1014,7 @@ class HeaterController:
                         break
                 if matched is None:
                     continue
-                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.config, mac, (write_uuid, notify_uuid))
+                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.config, mac, (write_uuid, notify_uuid), advert)
                 if self.usage is not None:
                     proto.clock_set = self.usage.clock_set
                     if hasattr(proto, "restore_timers"):
@@ -967,7 +1084,7 @@ class HeaterController:
                     if self.usage is not None:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
-                        self.usage.update(p.state, mono, burn_off_active=burn_off_active)
+                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=p.capabilities().level_range[1])
                         self.usage.set_clock(p.clock_set)
                         self.usage.set_timers(getattr(p, "saved_timers", None))
                         idx = p.state.settings.get("tank_volume") if p.state.settings else None
@@ -1048,6 +1165,9 @@ class HeaterController:
                 at = max(at or 0.0, self._rx_at)   # refusing the PIN is an answer, not a dead link
             now = time.monotonic()
             quiet = now - at if at is not None else 0.0
+            if self._quiet:
+                await asyncio.sleep(0.2)
+                continue
             e = self.programs._emergency
             if e and e["state"] == "sending":
                 quiet = min(quiet, now - e["at"])      # count from the press, not from the reading before it
@@ -1572,7 +1692,7 @@ class HeaterController:
         else:
             await self._finish_programs()
             await self._await_confirmation()
-            if self.programs.busy() and self._device and not self._demo:
+            if self.programs.worth_saving() and self._device and not self._demo:
                 self._persist_program()        # still owed: sent on the next connect
                 if self.programs.stop_owed():
                     unconfirmed = STOP_UNCONFIRMED.format(name=self._device["name"])

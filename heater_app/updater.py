@@ -131,6 +131,8 @@ def update_blocked_reason(snap: Optional[dict]) -> Optional[str]:
     if isinstance(prog, dict):
         if prog.get("program"):
             return "A heater programme is running. Wait until it finishes before updating."
+        if prog.get("finishing") in ("restore", "stop"):
+            return "The heater hasn't confirmed the end of the last programme or stop. Wait until it does before updating."
         prog_emerg = prog.get("emergency")
         if prog_emerg == "sending" or (isinstance(prog_emerg, dict) and prog_emerg.get("state") == "sending"):
             return "An emergency stop is in progress. Wait until the heater confirms it."

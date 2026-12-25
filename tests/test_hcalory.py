@@ -145,6 +145,6 @@ def test_mvp2_pin():
     assert p.problem is None
     q = Hcalory2Protocol(pin=1234)                      # the answer to the probe was missed: sign in again, once
     q.parse(HEATING)
-    assert [f[8] == 0x0C for f in q.take_pending()] == [True, False, False, False]     # before any question
+    assert [f[8] == 0x0C for f in q.take_pending()] == [True, False, False, False, False]     # before any question
     q.parse(HEATING)
     assert q.take_pending() == []

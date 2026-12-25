@@ -367,12 +367,13 @@ p { margin: 0; }
 .reading:first-child { border-left: 0; }
 .reading-label { color: var(--muted); font-size: 12px; }
 .reading-value { font: 400 28px/1.15 var(--font-num); font-variant-numeric: tabular-nums; margin-top: 4px; white-space: nowrap; }
-.reading-unit { font-size: 14px; color: var(--muted); margin-left: 3px; }
+.reading-unit { font-size: 14px; color: var(--muted); margin-left: 3px; display: inline-block; overflow-wrap: normal; white-space: nowrap; }
 .reading.is-warn .reading-value { color: var(--hot); }
 
 /* any number of columns: each tile's lines fall under its neighbour's, and the outer ones are clipped */
 .more-readings-grid { overflow: hidden; }
 .more-readings-grid .reading, .more-readings-grid .reading:first-child { border: 1px solid var(--line-soft); border-width: 1px 0 0 1px; margin: -1px 0 0 -1px; }
+.more-readings-grid .reading-value { font-size: 22px; white-space: normal; }        /* a long one gets smaller and wraps, never into its neighbour */
 .reading-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 11px 22px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .reading-facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -792,6 +793,8 @@ p { margin: 0; }
 .tm-foot [role="status"] { flex: 1 1 160px; }
 .tm-field .input { width: 138px; }
 .tm-field .input-sm { width: 92px; }
+.time-field { display: flex; gap: 6px; }
+.time-field .input { width: auto; min-width: 62px; }
 .tm-row:first-child { margin-top: 10px; }
 #modeSeg { flex-wrap: wrap; }
 #modeSeg button { white-space: nowrap; }

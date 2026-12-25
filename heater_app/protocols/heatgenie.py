@@ -33,6 +33,7 @@ BTN_UNIT_F = 10
 BTN_PUMP_ON = 11
 BTN_PUMP_OFF = 12
 PRIMING_SECONDS = 20
+IDLE = 5                      # the only state the maker's app starts priming or the fan, or switches start / stop, in
 
 SHORT_RUN_MODE = 0
 SHORT_TARGET_TEMP = 1
@@ -118,17 +119,26 @@ class HeatGenieProtocol(Protocol):
         codes = {name: code for code, name in RUN_MODES.items()}
         if mode == "ventilation":
             if self.state.phase != "ventilation":
-                self._need_standby("Fan only")
+                self._need_idle("Fan only")
             return [self._button(BTN_FAN_ON)]
         if mode not in codes or (mode == "start_stop" and not self._start_stop):
             raise ValueError(f"Unsupported mode {mode}")
-        if mode == "start_stop" and self.state.mode != mode:
-            self._need_standby("Automatic start / stop")
+        if self.state.phase == "priming":
+            raise ValueError("Stop priming first.")
+        if (mode == "start_stop") != (self.state.mode == "start_stop"):
+            self._need_idle("Automatic start / stop", "switched")
         elif mode != "start_stop":
             self._need_stop()
-            if self.state.mode == "start_stop" and self.state.power_on:
-                raise ValueError("Press Stop first, then choose another mode.")
         return [build_heatgenie(CMD_SHORT_PARAM, SHORT_RUN_MODE, 0, codes[mode])]
+
+    def _need_idle(self, what: str, verb: str = "started") -> None:
+        if self.state.phase_raw != IDLE:
+            raise ValueError(f"{what} can only be {verb} while the heater is off and has cooled down.")
+
+    @property
+    def stop_only(self) -> Optional[str]:
+        code = self.state.error_code or 0
+        return None if code in (0, *PRIME_FAULTS) else "Clear the heater's fault first."
 
     def _button(self, button: int) -> bytes:
         return build_heatgenie(CMD_BUTTON, button, self._next_nonce() % 255, 0)
@@ -196,18 +206,19 @@ class HeatGenieProtocol(Protocol):
     def capabilities(self) -> Capabilities:
         s = self.state
         difference = []
-        if "startup_temp_diff" in s.settings:
+        if "startup_temp_diff" in s.settings and s.mode == "start_stop":
             f = s.temp_unit == "F"
             lo, top = (5, 27) if f else (3, 15)
-            difference = [SettingSpec("startup_temp_diff", f"Restart below target by ({'°F' if f else '°C'})", "int",
-                                      min=lo, max=top,
+            difference = [SettingSpec("startup_temp_diff", "Restart below target by", "int",
+                                      min=lo, max=top, unit="F" if f else "C",
                                       help="Used by automatic start / stop.")]
         return Capabilities(
-            modes=["level", "temperature"] + (["start_stop"] if self._start_stop else []) + ["ventilation"],
+            modes=["level", "temperature"] + (["start_stop"] if self._start_stop else [])
+            + (["ventilation"] if s.mode != "start_stop" else []),
             level_range=(2 if s.phase == "ventilation" else 1, 10),
             level_step=2 if s.phase == "ventilation" else 1,
             temp_range=(15 if s.mode == "start_stop" else 10, 40),
-            supports_priming=True,
+            supports_priming=s.mode != "start_stop" or s.phase == "priming",
             prime_faults=PRIME_FAULTS,
             timers=TimerSpec(7, per_day=True, once=True) if s.timers is not None else None,
             settings=[
@@ -309,6 +320,7 @@ class HeatGenieProtocol(Protocol):
         self.pump_active = bool(flags & 0x03)
         self.fan_active = bool(flags & 0x04)
         self.glow_plug_active = bool(flags & 0x08)
+        s.pump_on, s.glow_on = self.pump_active, self.glow_plug_active
         unit_f = bool(flags & 0x10)
         s.temp_unit = "F" if unit_f else "C"
         s.mode = "ventilation" if raw_state == 8 else RUN_MODES.get((flags >> 5) & 0x03, "manual")
@@ -358,5 +370,7 @@ class HeatGenieProtocol(Protocol):
         s.set_temp = f_to_c(raw_target) if unit_f else float(raw_target)
         s.settings = {"temp_unit": 1 if unit_f else 0, "prime_seconds": self._prime_s}
         self._start_stop = f[reg + 30] == START_STOP_FITTED
+        if s.mode == "start_stop" and not self._start_stop:
+            s.mode = None                       # the maker's app calls this a false report
         if self._start_stop:
             s.settings["startup_temp_diff"] = f[reg + 31]

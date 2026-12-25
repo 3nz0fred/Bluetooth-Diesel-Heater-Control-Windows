@@ -7,9 +7,10 @@ from .aa import AAProtocol
 from .abba import ABBAProtocol
 from .base import Protocol, uuid16
 from .cbff import CBFFProtocol, _valid_feaa, crypt
+from .cronus import CronusProtocol, valid_cronus
 from .demo import DemoProtocol
 from .fdik import STATUS, FDIKProtocol, valid_fdik
-from .hcalory import Hcalory2Protocol, Hcalory12Protocol, HcaloryProtocol, has_hcalory_prefix
+from .hcalory import Hcalory2Protocol, Hcalory12Protocol, HcaloryProtocol, has_hcalory_prefix, hcalory_version
 from .heatgenie import HeatGenieProtocol
 from .neo import NeoProtocol
 
@@ -26,7 +27,7 @@ Candidate = Tuple[str, str, str]  # family, write uuid, notify uuid
 LABELS = {"AA": "AirHeaterBLE (AA55/AA66)", "CBFF": "Sunster V2.1 (CBFF)",
           "NEO": "Sunster Neo (DZ06)", "ABBA": "HeaterCC (ABBA)",
           "HCALORY": "Hcalory (MVP1)", "HCALORY2": "Hcalory (MVP2)", "HCALORY12": "Hcalory (MVP1.2)",
-          "FDIK": "FDIK A5.0", "HEATGENIE": "HeatGenie / Boygu"}
+          "FDIK": "FDIK A5.0", "HEATGENIE": "HeatGenie / Boygu", "CRONUS": "Webasto Cronus"}
 
 
 def recognised_only(
@@ -78,6 +79,8 @@ def families_for_gatt(
         out += [("CBFF", FFF1, FFF1), ("AA", FFF1, FFF1)]
     if chars.get(BDF7, set()) & WRITES and chars.get(BDF8, set()) & NOTIFIES:
         out.append(("HCALORY2", BDF7, BDF8))
+    if chars.get(CRONUS_WRITE, set()) & WRITES and chars.get(CRONUS_NOTIFY, set()) & NOTIFIES:
+        out.append(("CRONUS", CRONUS_WRITE, CRONUS_NOTIFY))
     sv = {s.lower() for s in services} if services else set()
     if ENV_SENSING in sv:
         scoped = {k.lower() for k in (service_chars or {}).get(ENV_SENSING, ())}
@@ -92,11 +95,13 @@ def families_for_gatt(
     return out
 
 
-def probe_order(candidates: List[Candidate]) -> List[Candidate]:
+def probe_order(candidates: List[Candidate], advert: str = "") -> List[Candidate]:
     """Twice round: a first reply that was slow or lost must not write off a working heater. The later Hcalory
     models come after that: an older one that was only slow would be taken for them."""
     last = [c for c in candidates if c[0] == "HCALORY12"]
-    return [c for c in candidates if c not in last] * 2 + last
+    order = [c for c in candidates if c not in last] * 2 + last
+    own = {"MVP1": "HCALORY", "MVP1_2": "HCALORY12", "MVP1_3": "HCALORY12"}.get(hcalory_version(advert))
+    return [c for c in candidates if c[0] == own] + order       # an Hcalory heater that says what it is
 
 
 def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
@@ -113,6 +118,8 @@ def classify(frame: bytes, mac: Optional[str]) -> Optional[str]:
         return "CBFF"
     if frame[:2] == b"\xAB\xBA":
         return "ABBA"
+    if valid_cronus(frame):
+        return "CRONUS"
     if valid_fdik(frame, (STATUS,)):
         return "FDIK"
     if has_hcalory_prefix(frame):
@@ -156,7 +163,7 @@ def is_complete_on_stale(head: bytes, mac: Optional[str]) -> bool:
 
 
 def make(family: str, cfg: dict, mac: Optional[str],
-         uuids: Optional[Tuple[str, str]] = None) -> Protocol:
+         uuids: Optional[Tuple[str, str]] = None, advert: str = "") -> Protocol:
     pin = int(cfg.get("pin", 1234))
     if family == "AA":
         p: Protocol = AAProtocol(pin=pin, allow_ventilation=bool(cfg.get("fan_only_opt_in")))
@@ -176,17 +183,22 @@ def make(family: str, cfg: dict, mac: Optional[str],
         p = Hcalory12Protocol(pin=pin)
     elif family == "FDIK":
         p = FDIKProtocol()
+    elif family == "CRONUS":
+        p = CronusProtocol()
     elif family == "HEATGENIE":
         p = HeatGenieProtocol()
     else:
         raise ValueError(f"Unknown heater family {family}")
+    p.advert = advert
+    if isinstance(p, HcaloryProtocol):
+        p.version = hcalory_version(advert)
     if uuids:
         p.write_uuid, p.notify_uuid = uuids
     return p
 
 
-def probe_frames(family: str, cfg: dict, mac: Optional[str]) -> List[bytes]:
-    p = make(family, cfg, mac)
+def probe_frames(family: str, cfg: dict, mac: Optional[str], advert: str = "") -> List[bytes]:
+    p = make(family, cfg, mac, advert=advert)
     if family == "CBFF":
         frames = p.handshake() + [p.status_request()]
         if mac:  # also try the unencrypted dialect

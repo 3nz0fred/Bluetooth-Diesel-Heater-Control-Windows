@@ -12,7 +12,7 @@ from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
 
 CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
-          "set_level", "set_temp", "set_setting", "set_timers", "prime_pump", "clear_error", "get_config", "set_config",
+          "set_level", "set_temp", "set_setting", "set_timers", "scene", "change_pin", "factory_reset", "prime_pump", "clear_error", "get_config", "set_config",
           "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
@@ -109,6 +109,25 @@ class Api:
 
     def set_timers(self, items):
         return self._c.set_timers(items)
+
+    def scene(self, action, scene, temp=None, diff=None):
+        return self._c.scene(action, scene, temp, diff)
+
+    def change_pin(self, new):
+        return self._keep_pin(self._c.change_pin(new))
+
+    def factory_reset(self):
+        return self._keep_pin(self._c.factory_reset())
+
+    def _keep_pin(self, res):
+        """The heater has it: save it here too, without a reconnect."""
+        if "pin" in res:
+            self._cfg["pin"] = res["pin"]
+            try:
+                self._save(self._cfg)
+            except OSError:
+                return {**res, "notice": "The PIN couldn't be saved here. Note it down."}
+        return res
 
     def prime_pump(self, start):
         return self._c.prime_pump(bool(start))

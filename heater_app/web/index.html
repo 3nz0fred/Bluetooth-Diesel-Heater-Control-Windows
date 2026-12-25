@@ -52,6 +52,8 @@
   <div class="tag" data-part="burner">Burner<b></b></div>
   <div class="tag" data-part="exchanger">Exchanger<b></b></div>
   <div class="tag" data-part="pump">Fuel pump<b></b></div>
+  <div class="tag" data-part="tank" hidden>Fuel (estimate)<b></b></div>
+  <div class="tag" data-part="soot" hidden>Soot (estimate)<b></b></div>
 </div>
 
 <div class="app">
@@ -311,7 +313,13 @@
           </div>
         </div>
 
-        <div class="sheet">
+        <div class="sheet" id="sceneCard" hidden>
+          <h2>Scenes</h2>
+          <p class="muted small">Targets kept in the heater: the temperature, and how far the room may drift from it. A scene can be used while the heater is heating.</p>
+          <div id="sceneRows"></div>
+        </div>
+
+        <div class="sheet" id="programSheet">
           <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
           <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
           <div class="row">
@@ -354,6 +362,16 @@
               <span class="row-help">Off: the tank stays full and the burner clean, nothing is estimated and there are no low fuel warnings. Your saved figures are kept for when you turn it back on.</span></div>
             <label class="switch"><input type="checkbox" id="cfgTrack"><span></span></label>
           </div>
+          <div class="row track-only">
+            <div class="row-text"><label class="row-label" for="cfgLabelFuel">Show fuel on the heater picture</label>
+              <span class="row-help">The estimated fuel left, beside the tank.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgLabelFuel"><span></span></label>
+          </div>
+          <div class="row track-only">
+            <div class="row-text"><label class="row-label" for="cfgLabelSoot">Show soot on the heater picture</label>
+              <span class="row-help">The estimated soot build-up, beside the burner.</span></div>
+            <label class="switch"><input type="checkbox" id="cfgLabelSoot"><span></span></label>
+          </div>
           <p class="muted small" id="usageNote">Connect to a heater to track its fuel and run time.</p>
           <div id="usageRows">
             <div class="row track-only">
@@ -363,7 +381,7 @@
             </div>
             <div class="row track-only">
               <div class="row-text"><label class="row-label" for="refillLitres">I've refilled the tank</label>
-                <span class="row-help">Enter the litres you added to calibrate the estimate (optional).</span></div>
+                <span class="row-help">Enter how much you added to calibrate the estimate (optional).</span></div>
               <div class="row-ctl">
                 <input class="input input-sm" id="refillLitres" inputmode="decimal" placeholder="Litres">
                 <button class="btn btn-quiet btn-small" id="refillBtn"><svg class="ico"><use href="#i-refill"/></svg>Refilled</button>
@@ -371,7 +389,7 @@
             </div>
             <div class="row track-only">
               <div class="row-text"><label class="row-label" for="setFuelInput">Set fuel left manually</label>
-                <span class="row-help">Override the estimated litres remaining without marking the tank full.</span></div>
+                <span class="row-help">Override the estimated fuel remaining without marking the tank full.</span></div>
               <div class="row-ctl">
                 <input class="input input-sm" id="setFuelInput" inputmode="decimal" placeholder="Litres">
                 <button class="btn btn-quiet btn-small" id="setFuelBtn">Set</button>
@@ -379,7 +397,7 @@
             </div>
             <div class="row row-stack">
               <div class="row-text"><label class="row-label" for="tankLitres">Tank size</label>
-                <span class="row-help">Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.</span></div>
+                <span class="row-help" id="tankHelp">Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.</span></div>
               <div class="choice-chips" id="tankChips" role="radiogroup" aria-label="Tank size presets">
                 <button class="choice-chip" type="button" data-tank="5">5 L</button>
                 <button class="choice-chip" type="button" data-tank="10">10 L</button>
@@ -396,7 +414,7 @@
             </div>
             <div class="row row-stack">
               <div class="row-text"><span class="row-label">Fuel type</span>
-                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight (kg), and soot profile.</span></div>
+                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight, and soot profile.</span></div>
               <div class="choice-chips" id="fuelTypeChips" role="radiogroup" aria-label="Fuel type">
                 <button class="choice-chip" type="button" data-fuel-type="diesel">Diesel</button>
                 <button class="choice-chip" type="button" data-fuel-type="red_diesel">Red Diesel</button>
@@ -411,8 +429,8 @@
               <button class="btn btn-quiet btn-small" id="resetSootBtn">Reset (Cleaned)</button>
             </div>
             <div class="row track-only">
-              <div class="row-text"><span class="row-label">Fuel use (litres per hour)</span>
-                <span class="row-help">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
+              <div class="row-text"><span class="row-label" id="rateLabel">Fuel use (litres per hour)</span>
+                <span class="row-help" id="rateHelp">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
               <div class="row-ctl">
                 <input class="input input-sm" id="lphMin" inputmode="decimal" aria-label="Litres per hour at level 1">
                 <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
@@ -444,8 +462,21 @@
             <label class="switch"><input type="checkbox" id="cfgCalm"><span></span></label>
           </div>
           <div class="row">
-            <div class="row-text"><label class="row-label" for="cfgFan">Try fan-only on this heater&nbsp; <span class="tag-exp">Experimental</span></label>
-              <span class="row-help" id="cfgFanHelp">Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.</span></div>
+            <div class="row-text"><label class="row-label" for="cfgUnits">Units</label>
+              <span class="row-help">For everything this app shows. The heater keeps its own.</span></div>
+            <select class="input" id="cfgUnits">
+              <option value="">Same as the heater</option><option value="metric">Metric (°C, m, litres)</option>
+              <option value="imperial">Imperial (°F, ft, UK gal)</option><option value="us">US (°F, ft, US gal)</option>
+            </select>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgClock12">Clock</label>
+              <span class="row-help">How this app shows times. Timers start at the same moment either way.</span></div>
+            <select class="input" id="cfgClock12"><option value="24">24-hour (13:05)</option><option value="12">12-hour (1:05 PM)</option></select>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="cfgFan">Try fan only&nbsp; <span class="tag-exp">Experimental</span></label>
+              <span class="row-help" id="cfgFanHelp">For heaters that don't say whether they have it. The app tells you if yours doesn't switch.</span></div>
             <label class="switch"><input type="checkbox" id="cfgFan"><span></span></label>
           </div>
           <div class="row">
@@ -470,7 +501,7 @@
           </div>
           <div class="row">
             <div class="row-text"><label class="row-label" for="cfgPin">Heater PIN</label>
-              <span class="row-help">Used by AirHeaterBLE and Sunster V2.1 heaters. Factory PIN is 1234.</span></div>
+              <span class="row-help">What this app signs in with. Factory PIN is 1234 (Hcalory: 0000).</span></div>
             <div class="row-ctl">
               <input type="password" class="input input-sm" id="cfgPin" inputmode="numeric" maxlength="4">
               <button class="btn btn-quiet btn-small" type="button" id="togglePin" aria-label="Show or hide PIN"><svg class="ico"><use href="#i-eye"/></svg></button>
@@ -625,7 +656,9 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="looks.js"></script>
 <script src="scene.js"></script>
+<script src="format.js"></script>
 <script src="timers.js"></script>
+<script src="scenes.js"></script>
 <script src="readings.js"></script>
 <script src="stages.js"></script>
 <script src="app.js"></script>

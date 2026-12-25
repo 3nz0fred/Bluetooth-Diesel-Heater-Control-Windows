@@ -205,7 +205,7 @@ def test_unset_timer_and_clock_fields():
 
 
 def test_timer_warns_it_starts_unattended():
-    spec = {s["key"]: s for s in AAProtocol().capabilities().to_dict()["settings"]}
+    spec = {s["key"]: s for s in _timer_heater()[0].capabilities().to_dict()["settings"]}
     assert "by itself" in spec["timer_enabled"]["help"]
 
 
@@ -235,7 +235,7 @@ def test_fan_only_status_is_decoded():
 
 
 def test_backlight_goes_up_to_100_until_the_heater_says_otherwise():
-    spec = {s["key"]: s for s in AAProtocol().capabilities().to_dict()["settings"]}
+    spec = {s["key"]: s for s in _capture_with({}).capabilities().to_dict()["settings"]}
     assert tuple(spec["backlight"]["options"][-1]) == (100, "100")
 
 
@@ -246,7 +246,7 @@ def test_parse_garbage_returns_false():
 
 
 def test_capabilities_lists_settings():
-    caps = AAProtocol().capabilities().to_dict()
+    caps = _capture_with({28: 1, 29: 1}).capabilities().to_dict()
     keys = {s["key"] for s in caps["settings"]}
     assert {"language", "temp_unit", "tank_volume", "pump_type", "temp_offset", "sync_clock"} <= keys
     assert caps["modes"] == ["level", "temperature"]
@@ -262,7 +262,7 @@ def test_cmd_level_preserves_ventilation_mode():
 
 def test_language_codes():
     """The maker's app lists English, Chinese, Russian, off (then German, in its later version)."""
-    spec = next(s for s in AAProtocol().capabilities().settings if s.key == "language")
+    spec = next(s for s in _capture_with({}).capabilities().settings if s.key == "language")
     assert dict(spec.options) == {0: "English", 1: "Chinese", 2: "Russian", 3: "Silent", 4: "German",
                                   5: "Turkish", 6: "Korean"}
 
@@ -486,14 +486,6 @@ def test_backlight_values_follow_the_heaters_own_scale():
 def test_bluetooth_switch_is_not_a_tank_size():
     for v in (20, 21):
         assert _spec(_aa(b28=v), "tank_volume") is None         # writing it could switch Bluetooth off
-
-
-def test_gear_compensation_only_where_reported():
-    assert _spec(_aa(), "gear_comp") is None and _spec(_aa(b15=255), "gear_comp") is None
-    p = _aa(b15=242)
-    assert p.state.settings["gear_comp"] == 242
-    assert _spec(p, "gear_comp").options == [(240, "0.5")] + [(240 + n, str(n)) for n in range(1, 6)]
-    assert p.cmd_setting("gear_comp", 240) == [build(22, 240)]
 
 
 def test_turkish_and_korean():

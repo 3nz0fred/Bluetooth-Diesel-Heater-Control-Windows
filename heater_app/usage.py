@@ -14,6 +14,7 @@ MAX_GAP_S = 15.0
 SAVE_EVERY_S = 30.0
 MIN_CALIBRATION_L = 1.0
 SOOT_DUE_PCT = 75.0
+CLEAR_PCT_H = 180.0          # soot cleared per hour at full power (an assumption, like all soot figures: no heater measures it)
 
 FUEL_PROFILES = {
     "diesel": {
@@ -153,12 +154,13 @@ class UsageTracker:
     def _profile(self) -> dict:
         return FUEL_PROFILES.get(self.fuel_type, FUEL_PROFILES["diesel"])
 
-    def _rate_for(self, level: int) -> float:
+    def _rate_for(self, level: float) -> float:
         base = self.lph_min + (self.lph_max - self.lph_min) * (level - 1) / 9
         return base * self.factor * self._profile()["rate_factor"]
 
     def update(self, state: HeaterState, now: Optional[float] = None,
-               burn_off_active: bool = False) -> None:
+               burn_off_active: bool = False, top: int = 10) -> None:
+        """top: the heater's highest level. Some have fewer than ten, and theirs is full power too."""
         if now is None:
             now = time.time()
         dt = 0.0 if self._last_now is None else now - self._last_now
@@ -174,29 +176,28 @@ class UsageTracker:
                 self.tank_l = 5.0
             self.fuel_left_l = self.tank_l
 
-        level = int(_clamp(state.gear or state.set_level or 5, 1, 10))
+        top = max(2, top)
+        level = 1 + (int(_clamp(state.gear or state.set_level or 5, 1, top)) - 1) * 9 / (top - 1)      # on a scale of 1 to 10
         self.rate_lph = self._rate_for(level)
 
-        if state.phase == "running" and dt > 0:
+        if state.phase == "running" and state.mode != "ventilation" and dt > 0:
             self.total_run_s += dt
             self.session_run_s += dt
             if self.tracking:
-                self._burn(state, level, dt, burn_off_active)
+                self._burn(level, dt, burn_off_active)
         elif state.phase == "cleaning" and dt > 0 and self.tracking:
-            self.soot_pct = _clamp(self.soot_pct - 180.0 * dt / 3600.0, 0.0, 100.0)
+            self.soot_pct = _clamp(self.soot_pct - CLEAR_PCT_H * dt / 3600.0, 0.0, 100.0)
 
         if self._last_save is None or now - self._last_save >= SAVE_EVERY_S:
             self._last_save = now
             self.save()
 
-    def _burn(self, state: HeaterState, level: int, dt: float, burn_off_active: bool) -> None:
+    def _burn(self, level: float, dt: float, burn_off_active: bool) -> None:
         burned = self.rate_lph * dt / 3600.0
         self.fuel_left_l = max(0.0, self.fuel_left_l - burned)
         self.used_since_refill += burned
-        if state.mode == "ventilation":
-            return
-        if burn_off_active:
-            delta_soot = -180.0 * dt / 3600.0
+        if burn_off_active or level >= 10:              # the same flame, whoever asked for it
+            delta_soot = -CLEAR_PCT_H * dt / 3600.0
         elif level <= 4:
             delta_soot = 4.0 * self._profile()["soot_factor"] * dt / 3600.0
         elif level <= 7:

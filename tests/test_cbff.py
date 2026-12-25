@@ -383,9 +383,9 @@ def test_offsets_and_differences_use_the_heaters_unit():
     c, f = _cb(b17=0), _cb(b17=1)
     for key, in_c, in_f in (("temp_offset", (-15, 15), (-27, 27)), ("startup_temp_diff", (1, 10), (2, 18)),
                             ("shutdown_temp_diff", (0, 10), (0, 18))):
-        for p, (lo, hi), unit in ((c, in_c, "\u00b0C"), (f, in_f, "\u00b0F")):
+        for p, (lo, hi), unit in ((c, in_c, "C"), (f, in_f, "F")):
             spec = _spec(p, key)
-            assert (spec.min, spec.max) == (lo, hi) and unit in spec.label + spec.help
+            assert (spec.min, spec.max) == (lo, hi) and spec.unit == unit
 
 
 def test_run_stages():

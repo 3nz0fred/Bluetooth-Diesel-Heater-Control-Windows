@@ -148,6 +148,54 @@ def test_confirmed_stop_leaves_nothing_saved(ctrl):
     assert ctrl(t).resume_saved() is False
 
 
+def _failed_ending(ctrl, t):
+    """A turbo whose ending the heater never took; the app was then closed."""
+    c = ctrl(t)
+    connected(c)
+    assert c.turbo(15)["ok"] and wait_for(lambda: t.level == 10)
+    t.deaf = True
+    c.cancel_program()
+    with c._lock:
+        c.programs._finishing["state"] = "failed"
+    assert wait_for(lambda: c._program_store._mem and c._program_store._mem["engine"]["_finishing"]["state"] == "failed")
+    c.shutdown()
+    t.deaf = False
+
+
+def test_a_failed_ending_is_tried_again_by_the_next_session(ctrl):
+    t = Heater()
+    _failed_ending(ctrl, t)
+    c = ctrl(t)
+    assert c.resume_saved()
+    assert wait_for(lambda: t.level == 5, 8)
+    assert "Picked up" in c.snapshot(0)["notice"]
+
+
+def test_a_failed_ending_from_long_ago_is_left_alone_and_the_user_is_told(ctrl):
+    t = Heater()
+    _failed_ending(ctrl, t)
+    c = ctrl(t)
+    c._program_store._mem = dict(c._program_store.load(), saved_at_wall=time.time() - 31 * 60)
+    assert c.resume_saved() is False
+    assert "30 minutes" in c.snapshot(0)["notice"] and t.level == 10
+
+
+def test_a_programme_too_old_to_resume_is_reported(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    assert c.turbo(15)["ok"]
+    assert wait_for(lambda: c._program_store._mem)
+    old = dict(c._program_store._mem, saved_at_wall=time.time() - 13 * 3600)
+    c2 = ctrl(t)
+    c2._program_store._mem = old
+    assert c2.resume_saved() is False and "12 hours" in c2.snapshot(0)["notice"]
+    c3 = ctrl(t)
+    c3._program_store._mem = dict(old, saved_at_wall=time.time(), version=99)
+    assert c3.resume_saved() is False and "different version" in c3.snapshot(0)["notice"]
+    assert ctrl(t).snapshot(0)["notice"] is None
+
+
 # -- emergency stop ---------------------------------------------------------------
 def test_emergency_stop_is_resent_when_the_heater_goes_quiet(ctrl):
     t = Heater()

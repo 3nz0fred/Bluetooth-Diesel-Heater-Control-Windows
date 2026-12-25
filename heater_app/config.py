@@ -29,6 +29,7 @@ OLD_THEMES = {
     "neon": ("black", "custom", "glass"), "neon_light": ("light", "custom", "glass"),
     "glass": ("dark", "ember", "glass"), "glass_light": ("light", "ember", "glass"),
 }
+UNITS = ("", "metric", "imperial", "us")
 FUEL_TYPES = ("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 
 DEFAULTS = {
@@ -41,6 +42,10 @@ DEFAULTS = {
     "pin": 1234,
     "neo_password": 100000000,
     "mac_override": "",
+    "units": "",                  # what this app shows: metric | imperial | us; "": temperatures as the heater, fuel in litres
+    "clock_12h": False,           # show times as 1:05 PM; the heater is always sent 24-hour time
+    "label_fuel": True,           # the fuel estimate on the heater picture
+    "label_soot": True,           # the soot estimate on the heater picture
     "auto_connect": True,
     "auto_sync_clock": True,     # set the heater's clock from this PC on connecting and hourly
     "last_device": "",
@@ -70,7 +75,7 @@ DEFAULTS = {
 INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "auto_sync_clock", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
-    "calm_visuals", "track_fuel_soot", "diagnostics_log", "update_check",
+    "calm_visuals", "track_fuel_soot", "label_fuel", "label_soot", "clock_12h", "diagnostics_log", "update_check",
     "notify_alerts", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
 
@@ -92,6 +97,8 @@ def coerce(key: str, value, current):
         return value if value in THEMES else current
     if key in LOOK:
         return value if value in LOOK[key] else current
+    if key == "units":
+        return value if value in UNITS else current
     if key == "fuel_type":
         return value if value in FUEL_TYPES else current
     if key in ("neon_glow", "neon_accent", "look_custom"):

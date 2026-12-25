@@ -3,7 +3,7 @@
    is filled in by guesswork: the card shows what the heater reports, and only Save sends anything. */
 (function (root) {
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const NAMES = { level: 'Fixed level', temperature: 'Thermostat', ventilation: 'Fan only', boost: 'Boost' };
+  const NAMES = { level: 'Fixed level', temperature: 'Thermostat', ventilation: 'Fan only', boost: 'Boost', smart: 'Smart' };
   const blank = (spec) => ({ enabled: false, days: spec.choose_days ? 0 : 127, on: 0, off: 0,
     minutes: spec.run_time ? 0 : null, repeat: true, mode: null, value: null });
   /* What the card starts from: the heater's list, or a week of "off" when it never reports one. */
@@ -11,8 +11,6 @@
     if (reported) return reported.map((t) => Object.assign({}, t));
     return spec.reported ? null : Array.from({ length: spec.count }, () => blank(spec));
   }
-  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  const minutes = (text) => { const [h, m] = String(text).split(':').map(Number); return h * 60 + m; };
   /* Why the list can't be sent yet, or ''. The app checks again before sending. */
   function problem(spec, items) {
     for (let i = 0; i < items.length; i++) {
@@ -24,7 +22,7 @@
     }
     return '';
   }
-  const api = { DAYS, NAMES, blank, starting, clock, minutes, problem };
+  const api = { DAYS, NAMES, blank, starting, problem };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const T = { draft: null, dirty: false, sentAt: 0, sig: '' };
@@ -39,6 +37,8 @@
     f.append(el('span', 'row-help', label), control);
     return f;
   };
+  /* Marked as changed without drawing the rows again, which would take the focus from the time being picked. */
+  function touched() { T.dirty = true; T.sentAt = 0; state(); }
   function changed() { T.dirty = true; T.sentAt = 0; draw(); }
 
   function row(spec, t, i) {
@@ -57,12 +57,9 @@
 
     const line = el('div', 'tm-line');
     const time = (key, label) => {
-      const inp = el('input', 'input');
-      inp.type = 'time';
-      inp.step = 60 * spec.minute_step;
-      inp.value = clock(t[key]);
-      inp.addEventListener('change', () => { if (inp.value) { t[key] = minutes(inp.value); changed(); } });
-      line.append(field(label, inp));
+      const f = el('div', 'tm-field');
+      f.append(el('span', 'row-help', label), Fmt.timeField(`${name} ${label.toLowerCase()}`, t[key], spec.minute_step, (v) => { t[key] = v; touched(); }));
+      line.append(f);
     };
     time('on', 'Start');
     if (spec.run_time) {
@@ -86,10 +83,15 @@
       sel.addEventListener('change', () => { t.mode = sel.value || null; t.value = t.mode === 'boost' ? 11 : null; changed(); });
       line.append(field('Mode', sel));
       if (t.mode && t.mode !== 'boost') {       // boost has no level of its own
-        const inp = el('input', 'input input-sm');
-        Object.assign(inp, { type: 'number', step: 1, value: t.value == null ? '' : t.value });
-        inp.addEventListener('change', () => { t.value = inp.value === '' ? null : Math.round(+inp.value); changed(); });
-        line.append(field(t.mode === 'temperature' ? `Target (°${(root.st() || {}).temp_unit === 'F' ? 'F' : 'C'})` : 'Level', inp));
+        const inp = el('input', 'input input-sm'), target = ['temperature', 'smart'].includes(t.mode);
+        const own = (root.st() || {}).temp_unit === 'F' ? 'F' : 'C';      // the heater holds whole degrees of its own unit
+        const c = root.caps(), [lo, hi] = target ? c.temp_range.map((v) => (own === 'F' ? Math.round(v * 9 / 5 + 32) : v)) : c.level_range;
+        Object.assign(inp, { type: 'number', step: 1, value: t.value == null ? '' : target ? Fmt.target(t.value, own) : t.value });
+        inp.addEventListener('change', () => {
+          t.value = inp.value === '' ? null : Math.max(lo, Math.min(hi, target ? Fmt.fromTarget(+inp.value, own) : Math.round(+inp.value)));
+          changed();
+        });
+        line.append(field(target ? `Target (${root.unit()})` : 'Level', inp));
       }
     }
     box.append(line);
@@ -123,6 +125,10 @@
     body.innerHTML = '';
     if (!T.draft.length) body.append(el('p', 'muted small', 'No timers are set on the heater.'));
     T.draft.forEach((t, i) => body.append(row(spec, t, i)));
+    state();
+  }
+  function state() {
+    const spec = root.caps().timers;
     root.$('timerAdd').hidden = spec.per_day || spec.fixed || T.draft.length >= spec.count;
     const why = problem(spec, T.draft);
     root.$('timerState').textContent = why || (T.dirty ? 'Not saved to the heater yet.' : '');
@@ -131,12 +137,14 @@
   }
 
   function render() {
-    const c = root.caps(), s = root.st(), spec = c && root.live() ? c.timers : null;
+    const c = root.caps(), s = root.st(), spec = c && root.live() && !root.S.snap.stop_only ? c.timers : null;
     root.$('timerCard').hidden = !spec;
     if (!spec) { Object.assign(T, { draft: null, dirty: false, sentAt: 0, sig: '' }); return; }
     if (T.sentAt && Date.now() - T.sentAt > 4000) { T.sentAt = 0; T.dirty = false; T.sig = ''; }
-    const sig = JSON.stringify([root.S.deviceKey, spec, s.timers, root.controllable()]);
+    const sig = JSON.stringify([root.S.deviceKey, spec, s.timers, root.controllable(), Fmt.key()]);
+    if (T.dirty && T.shownAs !== Fmt.key()) { T.shownAs = Fmt.key(); draw(); }      // the same timers in other words
     if (sig === T.sig || T.dirty) return;       // never overwrite what is being edited
+    T.shownAs = Fmt.key();
     T.sig = sig;
     if (s.timers || !T.draft) T.draft = starting(spec, s.timers);
     root.$('timerNote').hidden = spec.reported;

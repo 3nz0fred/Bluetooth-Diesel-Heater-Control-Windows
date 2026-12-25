@@ -31,7 +31,9 @@ OP_ALT_M = 0x0C
 OP_ALT_FT = 0x0D
 OP_CLEAN = 0x0E
 EXTRA_MODES = {"ventilation": (OP_FAN, "Fan only"), "cleaning": (OP_CLEAN, "Clean-out")}
+SCENES, SCENE_OPS = 0x0B, {"delete": 0, "save": 1, "run": 10}
 TIMERS, FUEL_USED, VERSION = 0x05, 0x14, 0x39      # message types
+HEATING = ("self_test", "ignition", "running")
 FAN_ON, PLUG_ON, PUMP_ON = 0x80, 0x40, 0x20        # bits of the state byte; the low two say what it is doing
 CO_LIMITS = range(50, 901)
 HCALORY_PREFIX = bytes((0, 2, 0, 1, 0, 1, 0))
@@ -47,6 +49,21 @@ def build_frame(dp: int, payload: bytes) -> bytes:
     """The checksum covers bytes 8 through the end of the payload."""
     f = HCALORY_PREFIX + struct.pack(">HHB", dp, 0, len(payload)) + payload
     return f + bytes((sum(f[8:]) & 0xFF,))
+
+
+VERSIONS = {"0102": "MVP1_2", "0103": "MVP1_3", "0202": "MVP2_2", "0203": "MVP2_3",
+            "0301": "MVP3", "0302": "MVP3_2", "0303": "MVP3_3"}
+PAIRED = "The heater takes a new PIN once this app has signed in with the old one."
+
+
+def hcalory_version(advert: str) -> str:
+    """The maker's name for the model, from the maker data it advertises; "" when that doesn't say."""
+    h = advert.upper()
+    if len(h) == 12 and h.startswith("ECB"):
+        return "MVP1"
+    if len(h) != 32 or h[16:20] != "BD02":
+        return ""
+    return "MVP2" if h[4:10] == "06BD01" else VERSIONS.get(h[4:8], "")
 
 
 def _starts_like_hcalory(head: bytes) -> bool:
@@ -74,6 +91,7 @@ class HcaloryProtocol(Protocol):
     def __init__(self, clock: Optional[Callable[[], datetime]] = None) -> None:
         super().__init__()
         self._clock = clock or (lambda: datetime.now())
+        self.version = ""
         self._panel_timers: set = set()       # timers that carry the heater's own mark, to be kept
 
     def status_request(self) -> bytes:
@@ -176,12 +194,23 @@ class HcaloryProtocol(Protocol):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            modes=["level", "temperature", *EXTRA_MODES],
+            modes=self._modes(),
             level_range=(1, 6),
+            temp_range=(0, 40),
             absolute_level=False,
             settings=self._settings(),
             timers=self._timer_spec(),
         )
+
+    altitude_shown = False                    # the maker's app leaves these models' altitude alone
+
+    def _known(self, *versions: str) -> bool:
+        """This version, or one that doesn't say: nothing is hidden on a guess."""
+        return not self.version or self.version in versions
+
+    def _modes(self) -> List[str]:
+        clean = self._known("MVP2_3", "MVP3_3") and self.family != "HCALORY" or self.state.phase == "cleaning"
+        return ["level", "temperature", "ventilation"] + (["cleaning"] if clean else [])
 
     def _timer_spec(self, choose_days: bool = False) -> Optional[TimerSpec]:
         return None if self.state.timers is None else TimerSpec(self.max_timers, choose_days=choose_days)
@@ -193,12 +222,19 @@ class HcaloryProtocol(Protocol):
                              help="Heater stops when the room is warm and restarts when it cools."),
                  SettingSpec("high_altitude", "High-altitude mode", "bool", help="Adjusts fuel/air mix for thin air."),
                  SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-                 SettingSpec("altitude_correction", f"Altitude correction ({'ft' if step == 300 else 'm'})", "int",
-                             min=-top, max=top, step=step),
+                 SettingSpec("altitude_correction", "Altitude correction", "int",
+                             min=-top, max=top, step=step, unit="ft" if step == 300 else "m"),
                  SettingSpec("co_shutoff", "Stop when CO is too high", "bool",
                              help="Not a substitute for a separate CO alarm."),
                  SettingSpec("co_limit", "CO limit (ppm)", "int", min=50, max=900, step=10)]
-        return [sp for sp in specs if sp.key in self.state.settings]
+        hidden = set()
+        if not self.altitude_shown:
+            hidden |= {"altitude_unit", "altitude_correction"}
+        if not self._known("MVP2_2", "MVP2_3"):
+            hidden |= {"co_shutoff", "co_limit"}
+        if not (self.state.settings.get("auto_start_stop") or self.state.phase in HEATING):
+            hidden.add("auto_start_stop")
+        return [sp for sp in specs if sp.key in self.state.settings and sp.key not in hidden]
 
     min_head_length: int = 12
 
@@ -273,6 +309,10 @@ class HcaloryProtocol(Protocol):
             s.phase = "ignition" if raw & PLUG_ON else "running" if lo == 5 or raw & PUMP_ON else "self_test"
         else:
             s.phase, s.power_on = "ignition" if doing == 3 else "unknown", True
+        s.pump_on = s.glow_on = None
+        if doing == 1 and hi and not fault:
+            s.pump_on = True if raw & PUMP_ON else None if s.phase == "running" else False     # heating: it must be pumping
+            s.glow_on = bool(raw & PLUG_ON)
 
         if fault:
             s.error_code = f[21] if raw == 0xFF else f[22]
@@ -282,6 +322,8 @@ class HcaloryProtocol(Protocol):
             s.error_text = ""
             if s.phase in EXTRA_MODES:
                 s.mode = s.phase
+                if s.phase == "ventilation" and 1 <= f[22] <= 10:
+                    s.set_level = f[22]
             elif raw == 0 or doing == 2:
                 pass              # off or stopping: the set value isn't reported
             elif m == 1:
@@ -302,11 +344,12 @@ class HcaloryProtocol(Protocol):
     def _decode_more(self, f: bytes) -> None:
         """The bytes only the longer status carries: altitude, and on newer models CO."""
         s = self.state
-        s.altitude = int(round(int.from_bytes(f[32:35], "big") / 10))
+        if self.altitude_shown:
+            s.altitude = int(round(int.from_bytes(f[32:35], "big") / 10))
         s.settings["high_altitude"] = int(f[36] == 1)
         if len(f) >= 43:
             s.settings["altitude_unit"] = int(f[38] == 1)
-            s.altitude_unit = "ft" if f[38] == 1 else "m"
+            s.altitude_unit = ("ft" if f[38] == 1 else "m") if self.altitude_shown else None
             correction = (f[40] << 8) | f[41]
             s.settings["altitude_correction"] = correction if f[39] == 0 else -correction
 
@@ -347,8 +390,10 @@ class Hcalory2Protocol(HcaloryProtocol):
 
     def _unanswered(self) -> List[bytes]:
         info = self.state.info
-        return (super()._unanswered() + ([build_frame(0x0614, b"\0")] if "Fuel used" not in info else [])
-                + ([build_frame(0x0639, b"\0")] if "Firmware" not in info else []))
+        extra = self._known("MVP3_3")
+        return (super()._unanswered() + ([build_frame(0x0614, b"\0")] if extra and "Fuel used" not in info else [])
+                + ([build_frame(0x0639, b"\0")] if extra and "Firmware" not in info else [])
+                + ([self._scene_query()] if self.has_scenes and self.state.scenes is None else []))
 
     def _decode_more(self, f: bytes) -> None:
         super()._decode_more(f)
@@ -361,12 +406,73 @@ class Hcalory2Protocol(HcaloryProtocol):
             if limit in CO_LIMITS:
                 self._co_limit = limit
             s.settings["co_limit"] = self._co_limit
-        s.info.pop("High-altitude step", None)
-        if f[18]:
-            s.info["High-altitude step"] = str(f[18])
+
+    altitude_shown = True
+    has_scenes = True
+
+    def _no_pin(self) -> bool:
+        return self.version == "MVP2"
+
+    def try_pin(self, pin: int) -> List[bytes]:
+        self.pin_answer = None
+        return [build_frame(0x0A0C, b"\x02" + bytes(int(d) for d in f"{pin:04d}"))]
+
+    @property
+    def pin(self) -> int:
+        return self._pins[0]
+
+    @pin.setter
+    def pin(self, value: int) -> None:
+        self._pins = [value]
+
+    # -- scenes: a target with its own difference ---------------------------
+    def _unit(self) -> int:
+        return int(self.state.temp_unit == "F")
+
+    def _scene_query(self) -> bytes:
+        return self._scene_frame(bytes((2, self._unit())))
+
+    @staticmethod
+    def _scene_frame(payload: bytes) -> bytes:
+        return build_frame((len(payload) + 5) << 8 | SCENES, payload)
+
+    def _scene_spec(self) -> Optional[dict]:
+        if not self.has_scenes or self.state.scenes is None:
+            return None
+        fine = self._known("MVP2_3", "MVP3_3")
+        f = self._unit()
+        return {"count": 2, "temp": (32, 104) if f else (0, 40), "diff": ((4 if fine else 6), 18) if f else ((2 if fine else 3), 10)}
+
+    def cmd_scene(self, action: str, scene: int, temp: Optional[int] = None, diff: Optional[int] = None) -> List[bytes]:
+        spec = self._scene_spec()
+        if spec is None:
+            return super().cmd_scene(action, scene)
+        if scene not in (1, 2) or action not in SCENE_OPS:
+            raise ValueError("There is no such scene.")
+        head = bytes((SCENE_OPS[action], self._unit(), 0xA0 + scene))
+        if action == "delete":
+            return [self._scene_frame(head), self._scene_query()]
+        if action == "run":
+            if self.state.phase not in HEATING:
+                raise ValueError("Start the heater before choosing a scene.")
+            saved = next((s for s in self.state.scenes or [] if s["id"] == scene), None)
+            if saved is None:
+                raise ValueError("This scene is empty.")
+            temp, diff = saved["temp"], saved["diff"]
+        for v, (lo, hi), what in ((temp, spec["temp"], "target"), (diff, spec["diff"], "difference")):
+            if not isinstance(v, int) or not lo <= v <= hi:
+                raise ValueError(f"The scene's {what} must be between {lo} and {hi}.")
+        return [self._scene_frame(head + bytes((temp, diff, diff))), *([self._scene_query()] if action == "save" else [])]
+
+    def _parse_scenes(self, f: bytes) -> None:
+        records = f[14:-1]
+        self.state.scenes = [{"id": r[0] - 0xA0, "temp": r[1], "diff": r[2]}
+                             for r in (records[i:i + 4] for i in range(0, len(records) - 3, 4)) if r[0] in (0xA1, 0xA2)]
 
     def handshake(self) -> List[bytes]:
         self._asked = True
+        if self._no_pin():
+            return []
         return [build_frame(0x0A0C, b"\x01" + self._digits())]
 
     def _digits(self) -> bytes:
@@ -377,22 +483,27 @@ class Hcalory2Protocol(HcaloryProtocol):
 
     def cmd_level(self, n: int) -> List[bytes]:
         lo, hi = self._level_range()
-        return self.cmd_mode("level") + [build_frame(0x0607, bytes((clamp(int(n), lo, hi),)))]
+        return ([] if self.state.phase == "ventilation" else self.cmd_mode("level")) + [build_frame(0x0607, bytes((clamp(int(n), lo, hi),)))]
 
     def cmd_temp(self, c: float) -> List[bytes]:
         return self.cmd_mode("temperature") + [
             build_frame(0x0706, bytes((self.step_target("temperature", c), int(self.state.temp_unit == "F"))))]
 
     def capabilities(self) -> Capabilities:
-        return Capabilities(modes=["level", "temperature", *EXTRA_MODES], temp_range=(0, 40), settings=self._settings(),
-                            timers=self._timer_spec(choose_days=True))
+        own = "" if self._no_pin() else "pin"
+        return Capabilities(modes=self._modes(), temp_range=(0, 40), settings=self._settings(), scenes=self._scene_spec(),
+                            timers=self._timer_spec(choose_days=True), credential=own, pin_change=PAIRED if own else "")
 
     def parse(self, frame: bytes) -> bool:
         if super().parse(frame):
             if not self._asked:      # the answer to the first sign-in was missed: sign in before anything else
                 self._pending[:0] = self.handshake()
             return True
-        if len(frame) == 19 and _sound(frame) and frame[7:9] == b"\x0B\x0C":
+        if len(frame) >= 15 and _sound(frame) and frame[8] == SCENES:
+            self._parse_scenes(frame)
+        elif len(frame) == 19 and _sound(frame) and frame[7:9] == b"\x0B\x0C" and frame[12] == 2:
+            self.pin_answer = frame[17] == 1
+        elif len(frame) == 19 and _sound(frame) and frame[7:9] == b"\x0B\x0C":
             if frame[17] == 1:
                 self._asked, self.problem = True, None
             elif frame[13:17] == self._digits():       # a refusal of an earlier PIN is old news
@@ -415,6 +526,7 @@ class Hcalory12Protocol(Hcalory2Protocol):
     _time = HcaloryProtocol._time
     _day_mask = HcaloryProtocol._day_mask
     _unanswered = HcaloryProtocol._unanswered
+    altitude_shown = has_scenes = False
 
     def capabilities(self) -> Capabilities:
         return dataclasses.replace(super().capabilities(), timers=self._timer_spec())
