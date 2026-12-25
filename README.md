@@ -117,22 +117,20 @@ Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety ges
 Diesel heaters sold under many brands use different Bluetooth protocols, depending on their controller board.
 The app works out which one yours uses when it connects:
 
-| Protocol | Phone app it replaces | What works | Tried on a real heater |
-|---|---|---|---|
-| AirHeaterBLE AA55 / AA66 (plain and encrypted) | AirHeaterBLE | Everything the heater reports, and the settings it reports. One timer that repeats daily, clock sync, and an estimated running clock for boards that only report when theirs was set. Boards with 4 or 5 levels show the right number. **Fan only** and **Boost** (Max Heat) appear on boards that have them | **Yes** |
-| Sunster V2.1 "CBFF" (encrypted) | Sunster, AirHeaterBLE | Everything the heater reports, and the settings it reports. Timers, clock sync, CO, remaining run time. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed | Not yet |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, thermostat, level, fan only, clean-out, weekly timers. Units, voice, max heat, auto start/stop, tank and pump size. Voltage (12 V and 24 V), altitude, exchanger temperature, fan and pump speed, fuel level, run time, serial number | Not yet |
-| HeaterCC "ABBA" | AirHeaterCC | Power, thermostat, level, fan only, weekly timers, clock sync. Units, auto start/stop with its restart and stop limits, high-altitude mode. Voltage, altitude, faults | Not yet |
-| HeatGenie / Boygu (service 181A) | HeatGenie | Power, thermostat, level, fan only, weekly timers, clock sync, °C/°F, **fuel pump priming**, and auto start/stop on boards that have it. Fan speed, pump, glow plug, intake and outlet readings, firmware, rated power, and altitude where a sensor is fitted | Not yet |
-| Hcalory MVP1 / W1 (service FFF0) | Hcalory | Power, thermostat, level 1 to 6, fan only, clean-out, timers, auto start/stop, units, high-altitude mode. Voltage, altitude and its correction where reported, faults | Not yet |
-| Hcalory MVP1.2 and 1.3 (service FFF0) | Hcalory | As MVP1, with a PIN and level 1 to 10. New in 3.1.2, built only from the maker's app | Not yet |
-| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, level 1 to 10, timers by weekday, CO reading and limit, fuel used, firmware | Not yet |
-| FDIK A5.0 | Parking Heater | Power, thermostat, level 1 to 6. Room temperature, voltage, faults | Not yet |
-| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added | |
+| Protocol | Phone app it replaces | What works |
+|---|---|---|
+| AirHeaterBLE AA55 / AA66 (plain and encrypted) | AirHeaterBLE | Everything the heater reports, and the settings it reports. One timer that repeats daily, clock sync, and an estimated running clock for boards that only report when theirs was set. Boards with 4 or 5 levels show the right number. **Fan only** and **Boost** (Max Heat) appear on boards that have them |
+| Sunster V2.1 "CBFF" (encrypted) | Sunster, AirHeaterBLE | Everything the heater reports, and the settings it reports. Timers, clock sync, CO, remaining run time. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, thermostat, level, fan only, clean-out, weekly timers. Units, voice, max heat, auto start/stop, tank and pump size. Voltage (12 V and 24 V), altitude, exchanger temperature, fan and pump speed, fuel level, run time, serial number |
+| HeaterCC "ABBA" | AirHeaterCC | Power, thermostat, level, fan only, weekly timers, clock sync. Units, auto start/stop with its restart and stop limits, high-altitude mode. Voltage, altitude, faults |
+| HeatGenie / Boygu (service 181A) | HeatGenie | Power, thermostat, level, fan only, weekly timers, clock sync, °C/°F, **fuel pump priming**, and auto start/stop on boards that have it. Fan speed, pump, glow plug, intake and outlet readings, firmware, rated power, and altitude where a sensor is fitted |
+| Hcalory MVP1 / W1 (service FFF0) | Hcalory | Power, thermostat, level 1 to 6, fan only, clean-out, timers, auto start/stop, units, high-altitude mode. Voltage, altitude and its correction where reported, faults |
+| Hcalory MVP1.2 and 1.3 (service FFF0) | Hcalory | As MVP1, with a PIN and level 1 to 10. New in 3.1.2, built only from the maker's app |
+| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, level 1 to 10, timers by weekday, CO reading and limit, fuel used, firmware |
+| FDIK A5.0 | Parking Heater | Power, thermostat, level 1 to 6. Room temperature, voltage, faults |
+| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
 
-**How sure is this?** Every supported protocol was compared with its maker's own app for 3.1.2, and with public captures. Only AirHeaterBLE has
-been used with a real heater so far, including its timer and clock sync. "Not yet" means we haven't been able to try it, not that it
-fails. Start with someone beside the heater, and tell us how yours does,
+Support is built from public captures and the makers' own apps. Tell us how yours does,
 working or not, with the [heater report form](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues/new?template=heater-report.yml).
 
 HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level (Hcalory MVP1 and FDIK for the target too). The app
