@@ -10,13 +10,15 @@ A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters
 **[Download for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest)** · [Supported heaters](#supported-heaters) · [What's new](CHANGELOG.md) · [Android app](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control)
 
 ## Screenshots
+The pictures show the built-in demo heater, which has the features of every supported make. Your own heater may show fewer.
+
 **Calm mode**, the look a new install starts with: the classic dial and a still drawing, using the least power.
 
 <p align="center">
 <img src="docs/screenshots/windows-calm-mode.webp" alt="Calm mode in the Windows diesel heater app: temperature dial, heat output level 7 and a still drawing of the heater" width="820">
 </p>
 
-**Standard mode:** a live 3D cutaway of the heater, driven by its own readings.
+**Standard mode:** a live 3D cutaway of the heater, driven by its own readings, with everything it reports beside the controls.
 
 <p align="center">
 <img src="docs/screenshots/windows-standard-mode.webp" alt="Standard mode: live 3D cutaway of a diesel heater burning at level 7, with temperature, voltage, fuel and controls" width="820">
@@ -34,6 +36,12 @@ A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters
 <img src="docs/screenshots/windows-theme-colourful.webp" alt="Colourful theme in dark mode" width="49%">
 </p>
 
+**Heater timers:** the start times stored in the heater itself, which run with the app closed.
+
+<p align="center">
+<img src="docs/screenshots/windows-timers.webp" alt="Heater timers in Settings: start and stop times, thermostat or fixed level, and the days of the week" width="820">
+</p>
+
 **Fuel and soot:** what is left in the tank, the hours left at each level, and an estimate of soot in the burner.
 
 <p align="center">
@@ -43,11 +51,13 @@ A free, open-source **Windows 10 and 11 app that controls Chinese diesel heaters
 
 ## Features
 - **Start, stop, thermostat or fixed level**, with the run phase shown from self-test to cool-down
-- **Live readings:** room and heat exchanger temperature, supply voltage, altitude and CO where the heater reports them, with history graphs
+- **Every reading your heater sends, on the main screen:** room and exchanger temperature, voltage, altitude, CO, fan speed, fuel pump and more, with history graphs
 - **Fault codes in plain language**, matched to your heater's own list
 - **Emergency stop**, **Turbo** and **Burn off soot**, with timers and an automatic return to your previous setting
 - **Fuel left, time left and soot** estimates for five fuel types
-- **Heater settings:** units, language, pump type, sensor offset, timers and clock sync, where the heater supports them
+- **Heater timers:** set the start times stored in the heater itself, so it warms up with the app closed
+- **Clock sync:** the heater's clock is set when you connect and every hour (you can turn this off)
+- **Heater settings:** units, language, pump type, sensor offset and more, where the heater supports them
 - **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
 - **Diagnostics:** a live log of every Bluetooth message, which you can export
 - **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
@@ -88,7 +98,7 @@ displays a value the heater hasn't reported.
 | **Fan only** | Supported on HeaterCC, HeatGenie / Boygu, Sunster Neo and Hcalory, and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not available on FDIK. |
 | **Clean-out** | Sunster Neo and Hcalory: the heater's own clean-out programme. Starts only while the heater is off and has cooled down. |
 | **Auto start/stop** | HeatGenie boards that have it: the heater stops when the room is warm and lights by itself when it cools. Elsewhere it is a switch in the heater's settings. |
-| **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer, every day, under Settings. A Neo heater can't report its timers, so the app shows the ones it sent. |
+| **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer that repeats every day; give it a run time, because some never start without one. A Neo heater can't report its timers, so the app shows the ones it sent. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby only, with a live countdown and Stop priming). Any fault other than a flame-out or failed ignition must be cleared first. |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap "Refilled" (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
@@ -107,24 +117,26 @@ Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety ges
 Diesel heaters sold under many brands use different Bluetooth protocols, depending on their controller board.
 The app works out which one yours uses when it connects:
 
-| Protocol | Phone app it replaces | What works |
-|---|---|---|
-| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Everything the heater reports. Boards with 4 or 5 levels show the right number, and **Boost** (Max Heat) appears on boards that have it |
-| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Everything the heater reports. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target, level, room temperature, faults, voltage (12 V and 24 V), altitude, exchanger temperature, fan and pump speed, fuel level, run time, serial number. Fan only, clean-out, timers, units, voice, max heat, auto start/stop, tank and pump size |
-| HeaterCC "ABBA" | AirHeaterCC | Readings, faults, power, mode, level, target, fan only, clock sync, timers, restart and stop differences |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Readings, power, mode, level, target, fan only, clean-out, auto start/stop, timers, units, altitude and correction, fault names |
-| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, timers by weekday, CO reading and limit, fuel used, firmware |
-| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level 1–6, target. New in 3.1.0 |
-| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Readings, faults, power, mode, level, target, °C/°F, fan only, auto start/stop, timers, fan speed, pump and glow plug readings, firmware, clock sync, fuel pump priming |
-| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added |
+| Protocol | Phone app it replaces | What works | Tried on a real heater |
+|---|---|---|---|
+| AirHeaterBLE AA55 / AA66 (plain and encrypted) | AirHeaterBLE | Everything the heater reports, and the settings it reports. One timer that repeats daily, clock sync, and an estimated running clock for boards that only report when theirs was set. Boards with 4 or 5 levels show the right number. **Fan only** and **Boost** (Max Heat) appear on boards that have them | **Yes** |
+| Sunster V2.1 "CBFF" (encrypted) | Sunster, AirHeaterBLE | Everything the heater reports, and the settings it reports. Timers, clock sync, CO, remaining run time. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed | Not yet |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, thermostat, level, fan only, clean-out, weekly timers. Units, voice, max heat, auto start/stop, tank and pump size. Voltage (12 V and 24 V), altitude, exchanger temperature, fan and pump speed, fuel level, run time, serial number | Not yet |
+| HeaterCC "ABBA" | AirHeaterCC | Power, thermostat, level, fan only, weekly timers, clock sync. Units, auto start/stop with its restart and stop limits, high-altitude mode. Voltage, altitude, faults | Not yet |
+| HeatGenie / Boygu (service 181A) | HeatGenie | Power, thermostat, level, fan only, weekly timers, clock sync, °C/°F, **fuel pump priming**, and auto start/stop on boards that have it. Fan speed, pump, glow plug, intake and outlet readings, firmware, rated power, and altitude where a sensor is fitted | Not yet |
+| Hcalory MVP1 / W1 (service FFF0) | Hcalory | Power, thermostat, level 1 to 6, fan only, clean-out, timers, auto start/stop, units, high-altitude mode. Voltage, altitude and its correction where reported, faults | Not yet |
+| Hcalory MVP1.2 and 1.3 (service FFF0) | Hcalory | As MVP1, with a PIN and level 1 to 10. New in 3.1.2, built only from the maker's app | Not yet |
+| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN, clock, level 1 to 10, timers by weekday, CO reading and limit, fuel used, firmware | Not yet |
+| FDIK A5.0 | Parking Heater | Power, thermostat, level 1 to 6. Room temperature, voltage, faults | Not yet |
+| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Export a diagnostics log so support can be added | |
 
-**How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0 and 3.1.2,
-including Hcalory MVP2, FDIK and the heater timers, have not been tried on a real heater of each type yet. The AirHeaterBLE timer and clock sync have. Tell us how yours does,
+**How sure is this?** Every supported protocol was compared with its maker's own app for 3.1.2, and with public captures. Only AirHeaterBLE has
+been used with a real heater so far, including its timer and clock sync. "Not yet" means we haven't been able to try it, not that it
+fails. Start with someone beside the heater, and tell us how yours does,
 working or not, with the [heater report form](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/issues/new?template=heater-report.yml).
 
-HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level. The app sends one step at a time and
-waits for the heater to show it, so a big change takes a few seconds.
+HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level (Hcalory MVP1 and FDIK for the target too). The app
+sends one step at a time and waits for the heater to show it, so a big change takes a few seconds.
 
 Protocol details and sources: [docs/protocol-research.md](docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.
