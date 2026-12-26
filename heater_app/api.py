@@ -15,7 +15,7 @@ PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power"
           "set_level", "set_temp", "set_setting", "set_timers", "scene", "change_pin", "factory_reset", "prime_pump", "clear_error", "get_config", "set_config",
           "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
-          "refill", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
+          "refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
           "set_fuel_type", "reset_soot",
           "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
@@ -151,6 +151,9 @@ class Api:
     # run time & fuel
     def refill(self, litres_added=None):
         return self._c.refill(litres_added)
+
+    def add_fuel(self, litres):
+        return self._c.add_fuel(litres)
 
     def set_tank(self, litres):
         return self._c.set_tank(litres)

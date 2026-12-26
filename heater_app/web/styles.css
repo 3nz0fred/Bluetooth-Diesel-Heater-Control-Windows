@@ -451,6 +451,10 @@ p { margin: 0; }
 .sheet > h2 + .row, .sheet > p + div > .row:first-child { border-top: 0; }
 .row-text { display: grid; gap: 2px; min-width: 0; }
 .row-label { font-weight: 600; }
+.row-sub { padding-left: 18px; }
+.row-head { margin: 0; padding: 18px 0 4px; border-top: 1px solid var(--line-soft); font-size: 13px; font-weight: 600; color: var(--muted); }
+.row-head + .row { border-top: 0; }
+.fuel-acts { flex-wrap: wrap; gap: 8px; }
 .row-help { color: var(--muted); font-size: 12px; max-width: 46ch; }
 .row-ctl { display: flex; align-items: center; gap: 10px; flex: none; }
 .tag-exp { display: inline-block; font-size: 11px; font-weight: 600; color: var(--amber); margin: 0; }

@@ -135,6 +135,20 @@ V21_LANGUAGES = list(enumerate(("Off", "English", "Chinese", "Russian", "German"
 TEMP_UNITS = [(0, "°C"), (1, "°F")]
 ALT_UNITS = [(0, "Metres"), (1, "Feet")]
 TANKS = [(0, "Off")] + [(i, f"{i * 5} L") for i in range(1, 11)]
+NEO_TANKS = (5, 7, 9, 10, 15, 20)   # litres, by the number a Sunster Neo reports
+HEATER_TANKS = {"tank_volume": {i: 5.0 * i for i in range(1, 11)}, "neo_tank": {i: float(n) for i, n in enumerate(NEO_TANKS)}}
+FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
+
+
+def heater_tank(settings: Optional[dict]) -> Optional[Tuple[str, float]]:
+    """The tank size the heater itself is set to: (setting, litres), or None."""
+    for key, sizes in HEATER_TANKS.items():
+        litres = sizes.get((settings or {}).get(key))
+        if litres is not None:
+            return key, litres
+    return None
+
+
 PUMPS = [(0, "16 µl"), (1, "22 µl"), (2, "28 µl"), (3, "32 µl")]
 
 

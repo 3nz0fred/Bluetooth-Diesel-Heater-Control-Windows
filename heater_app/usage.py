@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Optional, Tuple
 
-from .protocols.base import HeaterState
+from .protocols.base import HeaterState, heater_tank
 
 MAX_GAP_S = 15.0
 SAVE_EVERY_S = 30.0
@@ -76,6 +76,7 @@ class UsageTracker:
         self.lph_max = self.LPH_MAX_DEFAULT
         self.factor = 1.0
         self.used_since_refill = 0.0
+        self.added_since_refill = 0.0          # fuel added without filling the tank
         self.fuel_type = "diesel"
         self.soot_pct = 0.0
         self.timers: Optional[list] = None      # the timers last sent to a heater that can't report them
@@ -115,6 +116,7 @@ class UsageTracker:
         self.lph_max = _clamp(num("lph_max", self.LPH_MAX_DEFAULT), 0.05, 2.0)
         self.factor = _clamp(num("factor", 1.0), 0.5, 2.0)
         self.used_since_refill = max(0.0, num("used_since_refill", 0.0))
+        self.added_since_refill = max(0.0, num("added_since_refill", 0.0))
         ft = rec.get("fuel_type")
         self.fuel_type = ft if ft in FUEL_PROFILES else "diesel"
         self.soot_pct = _clamp(num("soot_pct", 0.0), 0.0, 100.0)
@@ -138,6 +140,7 @@ class UsageTracker:
                 "lph_max": self.lph_max,
                 "factor": self.factor,
                 "used_since_refill": self.used_since_refill,
+                "added_since_refill": self.added_since_refill,
                 "fuel_type": self.fuel_type,
                 "soot_pct": self.soot_pct,
                 **({"clock_set": list(self.clock_set)} if self.clock_set else {}),
@@ -169,11 +172,8 @@ class UsageTracker:
         self._last_now = now
 
         if self.tank_l is None:
-            idx = state.settings.get("tank_volume") if state.settings else None
-            if isinstance(idx, int) and 1 <= idx <= 10:
-                self.tank_l = 5.0 * idx
-            else:
-                self.tank_l = 5.0
+            own = heater_tank(state.settings)
+            self.tank_l = own[1] if own else 5.0
             self.fuel_left_l = self.tank_l
 
         top = max(2, top)
@@ -219,14 +219,22 @@ class UsageTracker:
         # double the estimate and make the tank run dry unannounced.
         if (litres_added is not None and litres_added > 0
                 and self.used_since_refill >= MIN_CALIBRATION_L):
-            added = min(float(litres_added), self.tank_l)   # can't add more than the tank holds
+            added = min(float(litres_added), self.tank_l) + self.added_since_refill   # can't add more than the tank holds
             target = self.factor * added / self.used_since_refill
             blended = self.factor + 0.5 * (target - self.factor)
             # one refill (maybe mistyped) can move the estimate by at most 25 %
             blended = _clamp(blended, self.factor * 0.8, self.factor * 1.25)
             self.factor = _clamp(blended, 0.5, 2.0)
         self.fuel_left_l = self.tank_l
-        self.used_since_refill = 0.0
+        self.used_since_refill = self.added_since_refill = 0.0
+        self.save()
+
+    def add_fuel(self, litres: float) -> None:
+        """Some fuel, without filling the tank."""
+        self._ensure_tank()
+        added = _clamp(float(litres), 0.0, self.tank_l)
+        self.fuel_left_l = min(self.tank_l, self.fuel_left_l + added)
+        self.added_since_refill += added
         self.save()
 
     def set_tank(self, litres: float) -> None:

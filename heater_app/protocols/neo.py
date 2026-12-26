@@ -11,7 +11,7 @@ import time
 from typing import Callable, List, Optional
 
 from . import errors
-from .base import (ALT_UNITS, REFRESH_EVERY, TEMP_UNITS, Capabilities, Protocol, SettingSpec, TimerSpec, clamp,
+from .base import (ALT_UNITS, FITTED, NEO_TANKS, REFRESH_EVERY, TEMP_UNITS, Capabilities, Protocol, SettingSpec, TimerSpec, clamp,
                    uuid16)
 
 FACTORY_PASSWORD = 100000000
@@ -28,12 +28,10 @@ PHASES = {0: "off", 1: "self_test", 2: "ignition", 3: "ignition", 4: "ignition",
 ON_STATES = {1, 2, 3, 4, 5, 170, 171}
 OFF_STATES = {0, 6, 7, 8, 160}
 LEVEL_TARGETS = (8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
-NEO_TANKS = (5, 7, 9, 10, 15, 20)   # litres, by the number the heater reports
 NEO_PUMPS = (16, 22, 28, 32)        # ml
 NEO_FUELS = {1: "Diesel", 2: "Petrol", 3: "Methanol"}
 INSTALLER = {"neo_fuel": (3, 1), "neo_pump_min": (6, 1), "neo_pump_max": (7, 1), "neo_fan_min": (8, 2),
              "neo_fan_max": (10, 2), "neo_glow": (12, 1)}      # where in the 5C reply, and how many bytes
-FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
 CONFIG_SLOTS = {"max_heat": 13, "auto_start_stop": 14, "neo_tank": 15, "pump_flow": 16}  # bytes of the 5C reply
 BOARD_SLOTS = {"temp_unit": 17, "altitude_unit": 18, "sound": 20}                        # bytes of the 5D reply
 

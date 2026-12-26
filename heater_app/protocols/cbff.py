@@ -14,7 +14,7 @@ from typing import Callable, List, Optional
 from . import errors
 from .aa import PAIRING
 from .aa import build as build_aa
-from .base import (ALT_UNITS, PUMPS, TANKS, TEMP_UNITS, V21_LANGUAGES, Capabilities,
+from .base import (ALT_UNITS, FITTED, PUMPS, TANKS, TEMP_UNITS, V21_LANGUAGES, Capabilities,
                    Protocol, SettingSpec, Timer, TimerSpec, c_to_f, clamp, f_to_c, uuid16)
 
 KEY1 = b"passwordA2409PW"
@@ -314,7 +314,8 @@ class CBFFProtocol(Protocol):
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
             SettingSpec("language", "Voice / display language", "choice", languages),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
-            SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
+            SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS, help="Must match the pump that is fitted.",
+                        group="installer", confirm=FITTED),
             SettingSpec("temp_offset", "Temperature sensor offset", "int", min=-offset, max=offset, unit=unit,
                         help="Calibrates the room-temperature reading."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",

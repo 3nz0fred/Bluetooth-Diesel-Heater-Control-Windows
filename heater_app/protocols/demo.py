@@ -91,7 +91,8 @@ class DemoProtocol(AAProtocol):
     def capabilities(self) -> Capabilities:
         c = super().capabilities()
         specs = [s for s in c.settings if not s.key.startswith("timer_") and s.key != "sync_clock"]
-        specs += [s for s in SETTINGS if s.key in self.state.settings]
+        own = {s.key for s in specs}
+        specs += [s for s in SETTINGS if s.key in self.state.settings and s.key not in own]
         specs.append(SettingSpec("reset_fuel", "Heater's fuel level", "action", button="Set to full",
                                  help="Tells the heater its tank has just been filled."))
         specs += [s for s in c.settings if s.key == "sync_clock"]

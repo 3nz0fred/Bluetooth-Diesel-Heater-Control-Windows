@@ -787,24 +787,20 @@ function openTurboSheet() {
 
 function openRefillModal() {
   openModal({
-    title: 'Refilled the tank',
-    bodyHtml: '<p class="muted">Enter how much you added to calibrate the fuel-use estimate (leave blank if you just topped up).</p>' +
-      `<input class="input" id="modalRefillLitres" inputmode="decimal" placeholder="${volumeWord()} added (optional)">`,
+    title: 'Add fuel',
+    bodyHtml: '<p class="muted">How much went in? If you filled the tank to the top you can leave this empty, but the amount teaches the app how much your heater uses.</p>' +
+      `<input class="input" id="modalRefillLitres" inputmode="decimal" placeholder="${volumeWord()} added" aria-label="${volumeWord()} added">`,
     buttons: [
       { label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal },
       {
-        label: 'Mark full',
+        label: 'Added this much',
+        cls: 'btn btn-quiet',
+        onClick: async () => { if (await changeFuel('add', litresIn('modalRefillLitres'))) closeModal(); },
+      },
+      {
+        label: 'Filled to the top',
         cls: 'btn btn-primary',
-        onClick: async () => {
-          const added = litresIn('modalRefillLitres');
-          closeModal();
-          const res = await runAction('refill', [added], 'record the refill');
-          if (res && res.ok) {
-            toast(added && res.factor != null
-              ? `Tank marked full. Fuel-use calibration is now ${Math.round(res.factor * 100)} % of the standard figures.`
-              : 'Tank marked full.');
-          }
-        },
+        onClick: () => { const added = litresIn('modalRefillLitres'); closeModal(); changeFuel('fill', added); },
       },
     ],
   });
@@ -1083,7 +1079,7 @@ function renderReadings(s) {
           (u.rate_lph ? `<div class="fuel-card-sub">Using about ${Fmt.rate(u.rate_lph)}</div>` : '') +
           hourBars(u, s && ((isOn(s) && s.gear) || s.set_level)) +
           (u.low ? `<div class="fuel-card-sub" style="color:var(--hot);font-weight:700;">Fuel is low: refill soon.</div>` : '') +
-          `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Refilled</button>`
+          `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Add fuel</button>`
           ) : `<div class="fuel-card-val">${tankLabel} tank</div><div class="fuel-card-sub">Fuel tracking is off, so this shows a full tank. You can turn it on in Settings.</div>`) +
         `</div>`;
       if (fc.dataset.sig !== fHtml) {
@@ -1528,6 +1524,9 @@ function renderQuick(s) {
     || (s && s.mode === 'start_stop');
   $('turboBtn').disabled = !ok || (blocked && !turboOn);
   $('burnBtn').disabled = !ok || (blocked && !burnOn);
+  const pump = c && live() && Sections.find(c.settings, 'fuel_pump');
+  $('pumpBtn').hidden = !pump;
+  $('pumpBtn').disabled = !free() || !!p.emergency;
   const pb = $('primeBtn');
   const showPrime = !!(c && c.supports_priming);
   pb.hidden = !showPrime;
@@ -1743,35 +1742,41 @@ function renderHeaterSettings() {
   const usable = c && live() && !S.snap.stop_only;
   $('heaterSettingsNote').hidden = !!usable;
   $('heaterSettingsNote').textContent = (c && live() && S.snap.stop_only) || 'Connect to a heater to change its settings.';
-  if (!usable) { box.innerHTML = ''; S.settingsSig = ''; return; }
-  const specs = c.settings.filter((x) => x.key !== 'tank_volume');
-  const sig = JSON.stringify(specs) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
+  const daily = $('dailyRows');
+  if (!usable) { box.innerHTML = daily.innerHTML = ''; $('dailyCard').hidden = true; S.settingsSig = ''; return; }
+  const specs = c.settings, parts = Sections.of(specs, st().settings);
+  const sig = JSON.stringify(parts) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
   if (sig !== S.settingsSig) {
     S.settingsSig = sig;
     box.innerHTML = '';
-    const installer = specs.filter((x) => x.group === 'installer');
-    for (const spec of specs) if (!spec.group) box.append(settingRow(spec));
+    const add = (to, list) => { for (const x of list) { const row = settingRow(x.spec); row.classList.toggle('row-sub', x.sub); to.append(row); } };
+    add(box, parts.main);
+    if (parts.display.length > 1) box.insertAdjacentHTML('beforeend', '<h3 class="row-head">Heater’s own display</h3>');
+    add(box, parts.display);
+    daily.innerHTML = '';
+    add(daily, parts.timer);
+    $('dailyCard').hidden = !parts.timer.length;
     if (c.pin_change && !S.snap.controls_locked) box.append(pinRow(c));
     if (c.factory_reset && !S.snap.controls_locked) box.append(resetRow());
-    if (installer.length) {
+    if (parts.installer.length) {
       const more = document.createElement('details');
       more.className = 'advanced';
       more.innerHTML = '<summary>Installer settings</summary><p class="muted small">These set up the burner for the parts fitted. '
         + 'A wrong value can overheat the heater or fill it with fuel. Note each value before you change it.</p>';
-      for (const spec of installer) more.append(settingRow(spec));
+      add(more, parts.installer);
       box.append(more);
     }
     if (!box.children.length) box.innerHTML = '<p class="muted small">This heater has no settings to change over Bluetooth.</p>';
   }
   const s = st();
-  box.querySelectorAll('[data-key]').forEach((row) => {
+  for (const row of [box, daily].flatMap((x) => [...x.querySelectorAll('[data-key]')])) {
     const key = row.dataset.key;
     const pend = S.pending['set:' + key];
     const v = pend ? pend.value : (s.settings || {})[key];
     const ctl = row.querySelector('[data-ctl]');
-    if (!ctl) return; // action rows have no value to show
+    if (!ctl) continue; // action rows have no value to show
     row.querySelector('.pending').hidden = !pend;
-    if (ctl.contains(document.activeElement)) return;
+    if (ctl.contains(document.activeElement)) continue;
     const spec = specs.find((x) => x.key === key);
     if (ctl.tagName === 'SELECT') {
       const why = Fmt.missing(spec.options, v);     // an entry of its own only while the heater's value is none of the choices
@@ -1785,7 +1790,7 @@ function renderHeaterSettings() {
     } else if (ctl.tagName === 'OUTPUT') {
       ctl.textContent = v == null ? '--' : key === 'timer_duration' && !v ? 'Not set' : key === 'timer_duration' && v === NO_TIME_LIMIT ? 'No limit' : Fmt.value(spec, v);
     }
-  });
+  }
 }
 function plainRow(label, help) {
   const row = document.createElement('div');
@@ -1922,19 +1927,23 @@ function settingRow(spec) {
     const b = document.createElement('button');
     b.className = 'btn btn-quiet btn-small';
     b.textContent = spec.button || 'Sync now';
-    const press = async () => {
-      const res = await bridge.call('set_setting', spec.key, 0);
-      const clock = spec.key === 'sync_clock';
-      toast(res && res.ok ? (clock ? 'Heater clock set to this PC’s time.' : `${spec.label}: sent to the heater.`)
-        : `Couldn't ${clock ? 'sync the clock' : 'do that'}: ${res && res.error}`,
-        res && res.ok ? 'info' : 'error');
-    };
-    b.addEventListener('click', () => (spec.confirm ? askFirst(spec.label, spec.confirm, spec.button, press) : press()));
+    b.addEventListener('click', () => pressAction(spec));
     ctl.append(b);
   }
   row.append(text, ctl);
   return row;
 }
+
+/* A setting that is a button: on this page, or beside the controls */
+function pressAction(spec, done) {
+  const press = async () => {
+    const res = await runAction('set_setting', [spec.key, 0], done ? 'do that' : `send "${spec.label}"`);
+    if (res && res.ok) toast(done || `${spec.label}: sent to the heater.`);
+  };
+  return spec.confirm ? askFirst(spec.label, spec.confirm, spec.button, press) : press();
+}
+$('syncNow').addEventListener('click', () => pressAction(Sections.find(caps().settings, 'sync_clock'), 'Heater clock set to this PC’s time.'));
+$('pumpBtn').addEventListener('click', () => pressAction(Sections.find(caps().settings, 'fuel_pump')));
 
 async function saveConfig(patch) {
   const before = Object.assign({}, S.cfg);
@@ -1960,12 +1969,17 @@ const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
 function updateFanOptInUi() {
   const c = live() ? caps() : null; $('programSheet').hidden = !!c && !c.modes.length;
   const row = (id) => $(id).closest('.row');
-  const offered = c ? c.settings.map((x) => x.key) : [];
+  const locked = !!(S.snap && S.snap.controls_locked);          // a refused PIN: show where to enter the right one
+  if (locked && !S.pinShown) row('cfgPin').closest('details').open = true;
+  S.pinShown = locked;
+  const clock = c && Sections.find(c.settings, 'sync_clock');
   row('cfgFan').hidden = !!c && !c.fan_opt_in;
   row('cfgPin').hidden = !!c && c.credential !== 'pin';
   row('cfgNeo').hidden = !!c && c.credential !== 'password';
   row('cfgMac').hidden = !!c && S.snap.family !== 'CBFF';
-  row('cfgClock').hidden = !!c && !offered.includes('sync_clock');
+  row('cfgClock').hidden = !!c && !clock;
+  $('syncNow').disabled = !clock || !free();
+  $('clockHelp').textContent = `Sets the heater's clock from this PC on connecting and every hour, so its timer starts on time.${clock && clock.help ? ` ${clock.help}` : ''}`;
 }
 function fillAppSettings() {
   const c = S.cfg;
@@ -2006,14 +2020,13 @@ function fillAppSettings() {
     b.classList.toggle('is-active', active);
     b.setAttribute('aria-checked', String(active));
   });
-  $('cfgLow').value = ['10', '15', '20', '25'].includes(String(c.low_fuel_pct)) ? String(c.low_fuel_pct) : '15';
+  const low = String(c.low_fuel_pct);
+  $('cfgLow').value = c.notify_fuel === false ? '0' : ['10', '15', '20', '25'].includes(low) ? low : '15';
   $('cfgNotifyAlerts').checked = c.notify_alerts !== false;
   $('cfgNotifyLink').checked = c.notify_link !== false;
   $('cfgNotifyFaults').checked = c.notify_faults !== false;
-  $('cfgNotifyFuel').checked = c.notify_fuel !== false;
   $('cfgNotifyProg').checked = c.notify_programme !== false;
-  const rh = $('resetHintsBtn');
-  if (rh) rh.disabled = !(c.hints_dismissed && c.hints_dismissed.trim());
+  for (const id of ['cfgNotifyLink', 'cfgNotifyFaults', 'cfgLow', 'cfgNotifyProg']) $(id).disabled = c.notify_alerts === false;
 }
 $('cfgCalm').addEventListener('change', (e) => saveConfig({ calm_visuals: e.target.checked }));
 $('cfgDiagLog').addEventListener('change', (e) => {
@@ -2030,7 +2043,6 @@ $('toggleNeo').addEventListener('click', () => { const el = $('cfgNeo'); el.type
 $('cfgNotifyAlerts').addEventListener('change', (e) => saveConfig({ notify_alerts: e.target.checked }));
 $('cfgNotifyLink').addEventListener('change', (e) => saveConfig({ notify_link: e.target.checked }));
 $('cfgNotifyFaults').addEventListener('change', (e) => saveConfig({ notify_faults: e.target.checked }));
-$('cfgNotifyFuel').addEventListener('change', (e) => saveConfig({ notify_fuel: e.target.checked }));
 $('cfgNotifyProg').addEventListener('change', (e) => saveConfig({ notify_programme: e.target.checked }));
 $('cfgFan').addEventListener('change', (e) => saveConfig({ fan_only_opt_in: e.target.checked }));
 $('cfgBoStart').addEventListener('change', (e) => saveConfig({ burn_off_on_start: e.target.checked }));
@@ -2044,8 +2056,7 @@ $('cfgTurboCustom').addEventListener('change', (e) => {
 });
 document.querySelectorAll('#fuelTypeChips .choice-chip').forEach((b) =>
   b.addEventListener('click', () => runAction('set_fuel_type', [b.dataset.fuelType], 'set fuel type')));
-$('resetSootBtn').addEventListener('click', () => runAction('reset_soot', [], 'reset soot estimate'));
-$('cfgLow').addEventListener('change', (e) => saveConfig({ low_fuel_pct: +e.target.value }));
+$('cfgLow').addEventListener('change', (e) => saveConfig(+e.target.value ? { notify_fuel: true, low_fuel_pct: +e.target.value } : { notify_fuel: false }));
 $('boMinus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) - 1 }));
 $('boPlus').addEventListener('click', () => saveConfig({ burn_off_minutes: (S.cfg.burn_off_minutes || 10) + 1 }));
 $('boMinutes').addEventListener('change', (e) => {
@@ -2053,44 +2064,38 @@ $('boMinutes').addEventListener('change', (e) => {
   if (v >= 1 && v <= 60) saveConfig({ burn_off_minutes: v });
   else fillAppSettings();
 });
-$('resetHintsBtn').addEventListener('click', async () => {
-  await saveConfig({ hints_dismissed: '' });
-  toast('One-time hints have been reset.');
-});
 
 /* fuel & run time (per heater; needs a connection) */
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const volumeWord = () => (Fmt.volumeUnit() === 'L' ? 'Litres' : 'Gallons');
 const litresIn = (id) => { const v = num($(id).value); return v == null ? null : Fmt.fromVolume(v); };
-$('refillBtn').addEventListener('click', async () => {
-  const added = litresIn('refillLitres');
-  const res = await runAction('refill', [added], 'record the refill');
-  if (res && res.ok) {
-    $('refillLitres').value = '';
-    toast(added && res.factor != null
-      ? `Tank marked full. Fuel-use calibration is now ${Math.round(res.factor * 100)} % of the standard figures.`
-      : 'Tank marked full.');
-  }
-});
+/* what: 'fill' (to the top, the amount optional), 'add' (some) or 'set' (what is in the tank now) */
+async function changeFuel(what, litres) {
+  if (what === 'add' && !(litres > 0)) { toast('Enter how much you added first.', 'error'); return false; }
+  if (what === 'set' && !(litres >= 0 && litres != null)) { toast('Enter how much is in the tank first.', 'error'); return false; }
+  const [method, label] = { fill: ['refill', 'record the refill'], add: ['add_fuel', 'add the fuel'], set: ['set_fuel_left', 'set the fuel left'] }[what];
+  const u = S.snap && S.snap.usage, was = u ? u.fuel_left_l : 0, tank = u ? u.tank_l : 0;
+  const res = await runAction(method, [litres], label);
+  if (!res || !res.ok) return false;
+  if (res.notice) toast(res.notice, 'error');
+  else if (what !== 'fill') toast(`Fuel left is now about ${Fmt.volume(Math.min(tank, what === 'add' ? was + litres : litres))}.`);
+  else toast(litres > 0 && res.factor != null
+    ? `Tank marked full. Fuel-use calibration is now ${Math.round(res.factor * 100)} % of the standard figures.` : 'Tank marked full.');
+  return true;
+}
+for (const [id, what] of [['fillBtn', 'fill'], ['addFuelBtn', 'add'], ['setFuelBtn', 'set']]) {
+  $(id).addEventListener('click', async () => { if (await changeFuel(what, litresIn('fuelAmount'))) $('fuelAmount').value = ''; });
+}
+$('gaugeBtn').addEventListener('click', () => changeFuel('fill', null));
 async function applyTankSize(litres) {
   if (litres == null || litres < 0.5 || litres > 200) {
     renderUsageSettings();
     return;
   }
   const res = await runAction('set_tank', [litres], 'set the tank size');
-  if (res && res.ok && controllable()) {
-    const c = caps(), s = st();
-    const hasHeaterTank = c && c.settings && c.settings.some((x) => x.key === 'tank_volume');
-    if (hasHeaterTank && litres >= 5 && litres <= 50 && Math.abs(litres % 5) < 1e-6) {
-      const idx = Math.round(litres / 5);
-      if ((s && s.settings ? s.settings.tank_volume : null) !== idx) {
-        bridge.call('set_setting', 'tank_volume', idx).catch(() => {});
-      }
-    }
-  }
+  if (res && res.notice) toast(res.notice, 'error');
 }
-document.querySelectorAll('#tankChips .choice-chip').forEach((b) =>
-  b.addEventListener('click', () => applyTankSize(+b.dataset.tank)));
+$('tankChips').addEventListener('click', (e) => { const b = e.target.closest('[data-tank]'); if (b) applyTankSize(+b.dataset.tank); });
 $('tankLitres').addEventListener('change', (e) => {
   const v = litresIn('tankLitres');
   if (v != null && v >= 0.5 && v <= 200) applyTankSize(v);
@@ -2110,12 +2115,6 @@ const saveRates = () => {
 };
 $('lphMin').addEventListener('change', saveRates);
 $('lphMax').addEventListener('change', saveRates);
-$('setFuelBtn').addEventListener('click', async () => {
-  const v = litresIn('setFuelInput');
-  if (v == null || v < 0) { toast(`Fuel left must be a number of ${volumeWord().toLowerCase()}.`, 'error'); return; }
-  const res = await runAction('set_fuel_left', [v], 'set fuel left');
-  if (res && res.ok) { $('setFuelInput').value = ''; toast(`Fuel left set to ${Fmt.volume(Math.min(v, S.snap.usage.tank_l))}.`); }
-});
 $('resetRun').addEventListener('click', () => {
   openModal({
     title: 'Reset total heating time?',
@@ -2130,14 +2129,24 @@ function renderUsageSettings() {
   const u = S.snap && S.snap.usage;
   $('usageNote').hidden = !!u;
   $('usageRows').hidden = !u;
+  $('rateRow').hidden = !u || !u.tracking;
   if (!u) return;
+  const c = live() ? caps() : null, own = c && Sections.tank(c.settings, st().settings);
+  $('gaugeRow').hidden = u.tracking || !(c && Sections.find(c.settings, 'reset_fuel'));
   $('fuelBig').innerHTML = `${Fmt.volume(u.fuel_left_l)}<small>${Math.round(u.fuel_pct)} % of ${Fmt.size(u.tank_l)}` +
     `${u.rate_lph ? `, using about ${Fmt.rate(u.rate_lph)}` : ''}</small>`;
   const many = volumeWord(), per = many.toLowerCase(), [least, most] = Fmt.limits(0.5, 200);
-  $('refillLitres').placeholder = $('setFuelInput').placeholder = many;
+  $('fuelAmount').placeholder = many;
   $('tankLitres').placeholder = `Custom (${least}–${most} ${Fmt.volumeUnit()})`;
   $('tankLitres').setAttribute('aria-label', `Custom tank size in ${per}`);
-  $('tankHelp').textContent = `Choose a preset or enter any custom capacity from ${least} to ${most} ${Fmt.volumeUnit()}. Syncs with the heater when supported.`;
+  $('tankHelp').textContent = `Choose a size or enter your own, from ${least} to ${most} ${Fmt.volumeUnit()}.`
+    + (!own ? '' : own.now == null || Math.abs(own.now - u.tank_l) < 0.01 ? ' The sizes shown are set in the heater too.'
+      : ` The heater itself is set to ${Fmt.size(own.now)}${own.sizes.some((n) => Math.abs(n - u.tank_l) < 0.01) ? '. Choose a size to set both.' : `: it has no setting for ${Fmt.size(u.tank_l)}.`}`);
+  const sizes = own ? own.sizes : [5, 10, 15, 20, 25, 30, 40, 50];
+  if ($('tankChips').dataset.sizes !== String(sizes)) {
+    $('tankChips').dataset.sizes = String(sizes);
+    $('tankChips').innerHTML = sizes.map((n) => `<button class="choice-chip" type="button" role="radio" data-tank="${n}"></button>`).join('');
+  }
   $('rateLabel').textContent = `Fuel use (${per} per hour)`;
   $('rateHelp').textContent = `At level 1 and at the highest level. Typical 8 kW heater: ${Fmt.rateNumber(0.16)} to ${Fmt.rateNumber(0.52)}.`;
   $('lphMin').setAttribute('aria-label', `${many} per hour at level 1`);
@@ -2156,7 +2165,6 @@ function renderUsageSettings() {
     b.classList.toggle('is-active', active);
     b.setAttribute('aria-checked', String(active));
   });
-  if ($('sootSettingHelp')) $('sootSettingHelp').textContent = `${Math.round(u.soot_pct ?? 0)} % · ${u.soot_due ? 'Burn-off due' : 'Chamber & glow screen'}`;
   if (focus !== $('lphMin')) $('lphMin').value = Fmt.rateNumber(u.lph_min);
   if (focus !== $('lphMax')) $('lphMax').value = Fmt.rateNumber(u.lph_max);
   $('totalRun').textContent = `${(u.total_run_s / 3600).toFixed(1)} hours on this heater`;

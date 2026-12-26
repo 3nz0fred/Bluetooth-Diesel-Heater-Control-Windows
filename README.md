@@ -67,8 +67,8 @@ The pictures show the built-in demo heater, which has the features of every supp
 ## Download and install
 You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
 
-- **Installer:** `BluetoothDieselHeaterControl-3.2.0-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
-- **Portable:** `BluetoothDieselHeaterControl-3.2.0-win64.exe` is a single file that runs without installing
+- **Installer:** `BluetoothDieselHeaterControl-3.3.0-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.3.0-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -82,9 +82,9 @@ You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either 
 |---|---|
 | Dashboard | A live cutaway of the heater driven by its own readings (a part the heater says nothing about is marked "Not reported"), room-temperature dial (drag the notch to set the target), start/stop, Thermostat / Fixed level mode, target or level control, run phase (standby → self-test → ignition → heating → cool-down), readings, fault banner with plain-language fault text. Scroll down for the **fuel tank**, the **soot** in the burner and the last 15 minutes. Drag to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5 / 15 / 60 minutes |
-| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, clock sync. The heater's own **weekly timers**. Unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), fuel types & soot reset. App settings: looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, automatic clock sync, auto update check |
-| Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control` |
-| Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install), MIT licence, and third-party notices |
+| Settings | Every setting the heater reports: temperature and altitude units, language, pump type, sensor offset, auto start/stop, backlight, clock sync. The heater's own **weekly timers**. Fuel added, **tank size** (the heater's own sizes, or any from `0.5` to `200 L`) and fuel type. Appearance, units, 12- or 24-hour clock, reconnect on launch, clock sync and alerts. **Advanced:** PIN, Sunster Neo password, address, refresh rate and fuel use |
+| Diagnostics | Live log of every Bluetooth frame sent and received, decoded facts, export to a text file in `Documents\Bluetooth Diesel Heater Control`. Untick **Keep a log** to record nothing |
+| Info | App version, revision, build date, connected heater, integrated GitHub Releases updater (check, release notes, download progress, install, automatic check), MIT licence, and third-party notices |
 
 Changes you make show as *pending* until the heater confirms them. The app never
 displays a value the heater hasn't reported.
@@ -101,7 +101,7 @@ displays a value the heater hasn't reported.
 | **Auto start/stop** | HeatGenie boards that have it: the heater stops when the room is warm and lights by itself when it cools. Elsewhere it is a switch in the heater's settings. |
 | **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer that repeats every day; give it a run time, because some never start without one. A Neo heater can't report its timers, so the app shows the ones it sent. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby only, with a live countdown and Stop priming). Any fault other than a flame-out or failed ignition must be cleared first. |
-| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap "Refilled" (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
+| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). **Add fuel** has two buttons: "Filled to the top" (the amount is optional and calibrates the estimate) and "Added this much". Low-fuel warning at 15 % by default. |
 
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.
 
@@ -110,7 +110,7 @@ While a programme runs, the PC is kept awake. Disconnecting or closing the app d
 
 **Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. PCs without WebGL 2 get it automatically.
 
-**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated. While it is on, the fuel and soot labels on the heater picture each have their own switch. Soot is a rough guide: no heater measures it.
+**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated. While it is on, the fuel and soot labels on the heater picture each have their own switch under Appearance. Soot is a rough guide: no heater measures it.
 
 Start, Turbo, Burn-off, and Prime buttons use a 600 ms press-and-hold safety gesture when starting from off/standby, and exported diagnostics logs hide PINs, Neo passwords and half of the Bluetooth address.
 

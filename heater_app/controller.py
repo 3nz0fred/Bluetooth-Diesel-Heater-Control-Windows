@@ -17,7 +17,7 @@ from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
 from .units import shown
-from .protocols.base import Protocol, Timer
+from .protocols.base import HEATER_TANKS, Protocol, Timer, heater_tank
 from .protocols.reassembler import Reassembler
 from .usage import UsageTracker
 
@@ -136,7 +136,7 @@ class HeaterController:
         self._fresh = False            # a status arrived since the last (re)connect
         self._clock_due = 0.0          # when auto_sync_clock may next run; 0 on a new connection
         self._last_power: Optional[tuple] = None   # (on, monotonic time) of the last power command
-        self._last_heater_tank_idx: Optional[int] = None
+        self._last_heater_tank: Optional[float] = None
         self._voltage_ignored = False
         self._reassembler: Optional[Reassembler] = None
         self._lost = False             # the current link dropped while it was being set up
@@ -472,7 +472,29 @@ class HeaterController:
         if res["ok"]:
             with self._lock:
                 res["factor"] = self.usage.factor   # so the UI can say how it calibrated
+            if self._offers("reset_fuel"):              # the heater keeps a gauge of its own
+                self._tell_heater(res, "reset_fuel", 0, "fuel level")
         return res
+
+    def add_fuel(self, litres) -> dict:
+        try:
+            v = float(litres)
+        except (TypeError, ValueError):
+            v = 0.0
+        if not (math.isfinite(v) and v > 0):
+            return {"ok": False, "error": "Enter how much you added."}
+        return self._usage_call(lambda u: u.add_fuel(v))
+
+    def _offers(self, key: str) -> bool:
+        with self._lock:
+            p = self._proto
+            return (self._link == "connected" and p is not None and self._fresh and not p.controls_locked
+                    and any(s.key == key for s in p.capabilities().settings))
+
+    def _tell_heater(self, res: dict, key: str, value: int, what: str) -> None:
+        sent = self.set_setting(key, value)
+        if not sent.get("ok"):
+            res["notice"] = f"Saved in the app, but the heater didn't take the {what}: {sent.get('error')}"
 
     @staticmethod
     def _sync_tank(u: UsageTracker, litres: float) -> None:
@@ -489,7 +511,16 @@ class HeaterController:
             u.set_fuel_left(max(0.0, u.tank_l - used))
 
     def set_tank(self, litres) -> dict:
-        return self._usage_call(lambda u: self._sync_tank(u, float(litres)))
+        """The tank size, in the app and, where the heater has that size too, in the heater."""
+        res = self._usage_call(lambda u: self._sync_tank(u, float(litres)))
+        with self._lock:
+            own = heater_tank(self._proto.state.settings) if self._proto is not None else None
+            tank = self.usage.tank_l if self.usage is not None else None
+        if res["ok"] and own and tank and abs(own[1] - tank) > 0.01 and self._offers(own[0]):
+            index = next((i for i, size in HEATER_TANKS[own[0]].items() if abs(size - tank) < 0.01), None)
+            if index is not None:
+                self._tell_heater(res, own[0], index, "tank size")
+        return res
 
     def set_fuel_left(self, litres) -> dict:
         return self._usage_call(lambda u: u.set_fuel_left(float(litres)))
@@ -556,16 +587,13 @@ class HeaterController:
             _check_setting_range(p, str(key), v)
             return p.cmd_setting(str(key), v)
         res = self._command(build, f"setting {key}={value}")
-        if res.get("ok") and str(key) == "tank_volume":
-            try:
-                v = int(value)
-            except (TypeError, ValueError):
-                v = 0
-            if 1 <= v <= 10:
+        if res.get("ok") and str(key) in HEATER_TANKS:
+            own = heater_tank({str(key): int(value)})
+            if own:
                 with self._lock:
-                    self._last_heater_tank_idx = v
+                    self._last_heater_tank = own[1]
                     if self.usage is not None:
-                        self._sync_tank(self.usage, 5.0 * v)
+                        self._sync_tank(self.usage, own[1])
         return res
 
     def change_pin(self, new) -> dict:
@@ -830,7 +858,7 @@ class HeaterController:
             self._history.clear()
             self._reassembler = self._make_reassembler(None)
         self._last_power = None
-        self._last_heater_tank_idx = None
+        self._last_heater_tank = None
         if not same and not resume:  # same heater (e.g. new PIN) or resumed session: programmes carry on
             self.programs = ProgramEngine(lambda: self.config)
             if not demo and self._program_store is not None:
@@ -1087,13 +1115,11 @@ class HeaterController:
                         self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=p.capabilities().level_range[1])
                         self.usage.set_clock(p.clock_set)
                         self.usage.set_timers(getattr(p, "saved_timers", None))
-                        idx = p.state.settings.get("tank_volume") if p.state.settings else None
-                        if isinstance(idx, int) and 1 <= idx <= 10:
-                            if self._last_heater_tank_idx is None:
-                                self._last_heater_tank_idx = idx
-                            elif self._last_heater_tank_idx != idx:
-                                self._last_heater_tank_idx = idx
-                                self._sync_tank(self.usage, 5.0 * idx)
+                        own = heater_tank(p.state.settings)
+                        if own:
+                            if self._last_heater_tank not in (None, own[1]):       # changed at the heater
+                                self._sync_tank(self.usage, own[1])
+                            self._last_heater_tank = own[1]
                     actions = self.programs.tick(p.state, mono)
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
@@ -1702,7 +1728,7 @@ class HeaterController:
         with self._lock:
             self._link, self._proto, self._device = "idle", None, None
             self._demo, self._status_at, self._fresh = False, None, False
-            self._last_heater_tank_idx = None
+            self._last_heater_tank = None
         self._info("Disconnected")
         if unconfirmed:
             self._set_error(unconfirmed)
