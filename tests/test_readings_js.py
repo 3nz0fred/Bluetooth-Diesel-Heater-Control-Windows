@@ -30,6 +30,11 @@ def test_heating_levels_exclude_fan_and_unsupported_power_steps():
     assert node("R.heatingLevels(null, 'unknown')") == []
 
 
+def test_hours_use_first_and_last_selectable_levels():
+    result = node("R.hoursAtLevels([3,5,7,9], 10, 0.2, 0.5, 1)")
+    assert result == pytest.approx([50, 10 / 0.3, 25, 20])
+
+
 def test_exchanger_support_follows_decoder_not_sample_availability():
     with (ROOT / "tests/fixtures/reading-support.csv").open(encoding="utf-8") as source:
         rows = list(csv.DictReader(source))

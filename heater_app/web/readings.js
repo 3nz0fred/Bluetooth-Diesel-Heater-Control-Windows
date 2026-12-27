@@ -29,6 +29,10 @@ const Readings = (() => {
     const [lo, hi] = c.level_range, step = Math.max(1, c.level_step || 1);
     return Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
   }
-  return { split, word, hasExchanger, heatingLevels };
+  function hoursAtLevels(levels, fuel, minRate, maxRate, factor) {
+    const span = Math.max(1, levels[levels.length - 1] - levels[0]);
+    return levels.map(level => fuel / ((minRate + (maxRate - minRate) * (level - levels[0]) / span) * factor));
+  }
+  return { split, word, hasExchanger, heatingLevels, hoursAtLevels };
 })();
 if (typeof module !== 'undefined') module.exports = Readings;

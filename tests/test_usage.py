@@ -254,7 +254,7 @@ def test_fuel_profiles_weight_and_soot(tmp_path):
     assert t.snapshot()["soot_pct"] == 0.0
 
 
-def an_hour(level, top=10, burn=False):
+def an_hour(level, top=10, burn=False, low=1):
     """(change in soot in points, litres burned) over a minute, both as per hour."""
     t = UsageTracker(None, "s")
     t.set_tank(50)
@@ -262,7 +262,7 @@ def an_hour(level, top=10, burn=False):
         t.update(run(2), now=sec)
     soot, fuel = t.soot_pct, t.fuel_left_l
     for sec in range(3615, 3661, 15):
-        t.update(run(level), now=sec, burn_off_active=burn, top=top)
+        t.update(run(level), now=sec, burn_off_active=burn, top=top, low=low)
     return round((t.soot_pct - soot) * 60, 2), round((fuel - t.fuel_left_l) * 60, 3)
 
 
@@ -273,6 +273,8 @@ def test_full_power_clears_soot_the_same_however_it_was_started():
 
 
 def test_the_top_level_is_full_power_on_heaters_with_fewer_levels():
+    assert an_hour(3, low=3, top=9) == an_hour(1)
+    assert an_hour(9, low=3, top=9) == an_hour(10)
     assert an_hour(6, top=6) == an_hour(10)
     assert an_hour(1, top=6) == an_hour(1)
     assert an_hour(3, top=5)[1] == pytest.approx(0.34, abs=0.001)          # the middle

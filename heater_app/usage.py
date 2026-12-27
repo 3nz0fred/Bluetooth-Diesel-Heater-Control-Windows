@@ -161,8 +161,15 @@ class UsageTracker:
         base = self.lph_min + (self.lph_max - self.lph_min) * (level - 1) / 9
         return base * self.factor * self._profile()["rate_factor"]
 
+    def refresh_rate(self, state: HeaterState, low: int, top: int) -> float:
+        """Map the controller's heating range to the shared 1–10 fuel and soot scale."""
+        raw = int(_clamp(state.gear or state.set_level or 5, low, top))
+        level = 1 + (raw - low) * 9 / max(1, top - low)
+        self.rate_lph = self._rate_for(level)
+        return level
+
     def update(self, state: HeaterState, now: Optional[float] = None,
-               burn_off_active: bool = False, top: int = 10) -> None:
+               burn_off_active: bool = False, top: int = 10, low: int = 1) -> None:
         """top: the heater's highest level. Some have fewer than ten, and theirs is full power too."""
         if now is None:
             now = time.time()
@@ -176,9 +183,7 @@ class UsageTracker:
             self.tank_l = own[1] if own else 5.0
             self.fuel_left_l = self.tank_l
 
-        top = max(2, top)
-        level = 1 + (int(_clamp(state.gear or state.set_level or 5, 1, top)) - 1) * 9 / (top - 1)      # on a scale of 1 to 10
-        self.rate_lph = self._rate_for(level)
+        level = self.refresh_rate(state, low, top)
 
         if state.phase == "running" and state.mode != "ventilation" and dt > 0:
             self.total_run_s += dt

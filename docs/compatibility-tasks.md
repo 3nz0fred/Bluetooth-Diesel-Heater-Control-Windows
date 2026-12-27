@@ -14,11 +14,15 @@ Read [handoff](compatibility-handoff.md) first. This is the live checklist for t
 - [x] P04 Lead. Verify stepped programme writes separately from ordinary setpoint changes. Check missing replies, repeated notifications and emergency interruption. Correct Android disconnect wording when the current level is unknown.
 
 ### Partial progress and evidence
+- P02. Both V2.1 fake transports now withhold device details until after a refused Turbo request. Late details alone send no run frame. A fresh request sends both frames at the reported maximum of four.
+- P04 follow-up. On beta.2 both simulated HeaterCC controllers restored 10 to 8 while reporting success for 9 when the first decrement became visible only at retry. The working controllers wait for three more status updates after a retry and correct the observed overshoot. Repeated stale samples can still obscure a delayed command. Two lost increases can teach a false maximum until a higher reading arrives. Test longer delays and physical controllers before closing this risk.
 - P02. Manual starts now recheck the connection and current programme capability before each frame. A simulated withdrawal between level and power blocks the second frame on both platforms. Still test persisted endings, automatic actions changing mid-dispatch, command cancellation after a partial send and same-name device switches.
 - P03. Both dashboards, the soot action and programme settings consult programme eligibility. Check visible layouts, notifications, accessible actions and stale open dialogs. Verify cancellation stays reachable.
 - P04. Android alerts no longer guess level 10 on link loss or missing data. Automatic burn requires a usable initial level on relative controllers. Both controllers now wait after every programme press. HeaterCC fake transports cover delayed, frozen and missing replies, failure during a pre-stop burn, interruption and repeated restore attempts. Still verify FDIK and Hcalory on model-specific fixtures and hardware.
 
 ## Batch 2 — shared profile and presentation
+
+M06 progress. The fuel charts and usage trackers now use the heating range minimum on both platforms. For 10 L at 0.2–0.5 L/h with selectable levels 3, 5, 7 and 9, expected rounded hours are 50, 33, 25 and 20. Windows beta.2 displayed 36, 29, 24 and 20. Verify tracking-off layouts separately.
 
 - [ ] M01 A. Inventory features by family and variant from the plan. Record actual maker evidence, unknowns and deliberate exclusions. Keep private research local.
 - [ ] M02 B. Create independent expected visibility and write-permission fixtures. Include unknown devices, disabled sensor sentinels and mode-only timer variants. Lead reconciles both sets before generating shared test vectors.

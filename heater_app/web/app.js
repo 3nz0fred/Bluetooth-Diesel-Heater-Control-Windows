@@ -1130,8 +1130,7 @@ function hourBars(u, level) {
   const k = u.factor * (FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).rateFactor;
   const levels = programmesSupported() ? Readings.heatingLevels(caps(), st()?.phase) : [];
   if (!levels.length) return '';
-  const span = Math.max(1, caps().level_range[1] - 1);
-  const hrs = levels.map(l => u.fuel_left_l / ((u.lph_min + (u.lph_max - u.lph_min) * (l - 1) / span) * k));
+  const hrs = Readings.hoursAtLevels(levels, u.fuel_left_l, u.lph_min, u.lph_max, k);
   const top = Math.max(...hrs, 0.1);
   const description = levels.map((l, i) => `L${l}: ${Math.round(hrs[i])} h`).join(', ');
   return `<div class="bars" role="img" aria-label="Estimated hours, ${description}">` + hrs.map((h, i) =>

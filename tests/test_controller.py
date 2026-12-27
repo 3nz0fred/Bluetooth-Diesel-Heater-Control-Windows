@@ -712,6 +712,33 @@ def test_programme_waits_then_stops_if_shutdown_burn_stalls(make_ctrl, monkeypat
     assert c.programs.active is None
 
 
+def test_delayed_restore_reports_first_step_only_at_retry(make_ctrl):
+    c, t = _abba(make_ctrl, value=9, top=10)
+    assert c.turbo(5)["ok"]
+    t.freeze = True
+    write = t.write
+
+    async def delayed(uuid, data):
+        if data == abba_build(0xBB, 0xA3) and t.steps().count(0xA3) == 1:
+            t.shown = (t.mode, t.value)
+            t.freeze = False
+        await write(uuid, data)
+
+    t.write = delayed
+    result = c.cancel_program()
+    assert result["ok"]
+    assert t.value == 9, (t.steps(), t.value)
+
+
+def test_two_lost_presses_can_recover_after_higher_reading(make_ctrl):
+    c, t = _abba(make_ctrl, value=5, top=10)
+    t.lose = 2
+    assert not c.turbo(5)["ok"]
+    assert c.snapshot()["caps"]["level_range"][1] == 5
+    t.value = 6
+    assert wait_for(lambda: c.snapshot()["caps"]["level_range"][1] == 10, 5)
+
+
 def test_programme_restore_waits_for_readings_then_finishes(make_ctrl, monkeypatch):
     import heater_app.controller as controller
     import heater_app.programs as programs

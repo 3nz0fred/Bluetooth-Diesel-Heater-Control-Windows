@@ -540,9 +540,7 @@ class HeaterController:
         def apply(u: UsageTracker) -> None:
             u.set_rates(float(lph_min), float(lph_max))
             if self._proto is not None:
-                s = self._proto.state
-                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                u.rate_lph = u._rate_for(lvl)
+                u.refresh_rate(self._proto.state, *self._proto.capabilities().level_range)
         return self._usage_call(apply)
 
     def reset_run_total(self) -> dict:
@@ -563,9 +561,7 @@ class HeaterController:
                 return {"ok": True}
             u.set_fuel_type(fuel_type)
             if self._proto is not None:
-                s = self._proto.state
-                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                u.rate_lph = u._rate_for(lvl)
+                u.refresh_rate(self._proto.state, *self._proto.capabilities().level_range)
         return {"ok": True}
 
     def reset_soot(self) -> dict:
@@ -583,9 +579,7 @@ class HeaterController:
                 self.usage.set_fuel_type(ft)
                 self.usage.tracking = bool(self.config.get("track_fuel_soot", True))
                 if p is not None:
-                    s = p.state
-                    lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                    self.usage.rate_lph = self.usage._rate_for(lvl)
+                    self.usage.refresh_rate(p.state, *p.capabilities().level_range)
             if not bool(self.config.get("diagnostics_log", True)):
                 self._log.clear()
 
@@ -1123,7 +1117,8 @@ class HeaterController:
                     if self.usage is not None:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
-                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=p.capabilities().level_range[1])
+                        low, top = p.capabilities().level_range
+                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=top, low=low)
                         self.usage.set_clock(p.clock_set)
                         self.usage.set_timers(getattr(p, "saved_timers", None))
                         own = heater_tank(p.state.settings)
@@ -1650,11 +1645,17 @@ class HeaterController:
             confirmed = await self._wait_status(
                 p, lambda pr: pr.step_value(kind) != now or pr.state.power_on != initial_power,
                 seq, STEP_CONFIRM_S, 0.3)
+            # The first changed reading can acknowledge the original press alone.
+            # Observe the retry too before declaring success or stepping again.
+            if retried and confirmed:
+                settled = await self._wait_status(
+                    p, lambda pr: True, self._status_seq + 2, STEP_CONFIRM_S, 0.3)
+                if not settled:
+                    raise RuntimeError("Could not verify the level after retrying. Check the heater.")
             with self._lock:
                 value_now = p.step_value(kind)
-                # After a second press the first may show up too: carry on from wherever it is.
                 if (confirmed and p.state.power_on == initial_power
-                        and (value_now == now + delta or (retried and value_now is not None))):
+                        and (value_now == now + delta or (retried and value_now == now + 2 * delta))):
                     self._step_unsettled = False
                     self._programme_pending = None
                     moved, retried = True, False

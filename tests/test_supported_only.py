@@ -211,6 +211,22 @@ def test_manual_programmes_use_supported_level_maximum(connected, code, maximum)
     assert c.programs.busy()
 
 
+def test_late_v21_details_enable_only_a_new_request(connected):
+    c, t = connected(v21=True)
+    assert wait_for(lambda: c.snapshot()["fresh"])
+    before = len(t.writes)
+    assert not c.snapshot()["programmes_supported"]
+    assert not c.turbo(5)["ok"]
+    details = bytearray(21)
+    details[18:20] = bytes((0x81, 1))
+    c._loop.call_soon_threadsafe(t.on_frame, build_feaa(0x80, 3, bytes(details)))
+    assert wait_for(lambda: c.snapshot()["programmes_supported"])
+    assert not any(d[:2] == b"\xfe\xaa" and d[6] == 1 for d in t.writes[before:])
+    assert c.turbo(5)["ok"]
+    runs = [d for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+    assert [(d[7], d[9]) for d in runs] == [(0, 4), (1, 4)]
+
+
 def test_programme_rechecks_support_before_power_on(connected):
     c, t = connected(v21=True, mode_mask=1)
     assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])

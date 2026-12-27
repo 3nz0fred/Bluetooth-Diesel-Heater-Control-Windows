@@ -7,6 +7,15 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.3] - 2026-12-27
+
+### Fixed
+- Turbo and burn-off now check further readings after retrying a level change. This corrects a simulated case where cancelling Turbo reported level 9 while the heater reached 8.
+- Fuel charts and consumption estimates use the heater's lowest selectable heating level, including ranges starting above 1.
+
+### Testing
+- Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible. Physical heater verification is outstanding.
+
 ## [3.4.0-beta.2] - 2026-12-27
 
 Tested with simulated heaters, not yet on a real one.
