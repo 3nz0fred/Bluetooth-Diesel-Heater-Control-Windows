@@ -321,6 +321,10 @@ class Protocol(ABC):
             raise ValueError("Press Stop first, then choose another mode.")
 
     # -- values that can only be stepped ----------------------------------
+    def step_sequence(self, status_seq: int) -> int:
+        """Controllers with separate setting reports count only those replies."""
+        return status_seq
+
     def step_value(self, kind: str) -> Optional[int]:
         """The reported value in the heater's own unit; None while it isn't in that mode."""
         return None

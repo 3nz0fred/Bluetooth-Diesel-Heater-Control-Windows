@@ -262,7 +262,23 @@ function settlePending() {
 }
 
 /* ---------------- navigation ---------------- */
+const betaRemarks = [
+    "I know I should’ve stayed on stable. When this annoys me, please remind me I ticked this twice.",
+    "I’ve read the warning. I’ve ignored the warning. I look forward to asking why nobody warned me.",
+    "I could’ve stayed on stable. Instead, I’ve chosen to find out what the next changelog is about.",
+    "I understand that ‘Why did I do this?’ is a perfectly normal part of the beta experience.",
+    "Yes, I’m sure. Please save this answer for when I inevitably claim I wasn’t asked.",
+    "I understand that stable was right there, completely free, and I deliberately chose this instead.",
+    "I have considered the consequences and decided they are a problem for future me.",
+    "I accept that the developer may respond to my bug report with a screenshot of this setting.",
+    "I would like to participate in the exciting process of discovering why this hasn't been released yet.",
+    "I know I shouldn’t. This will annoy me. I’ll wish I’d stayed on stable. Anyway, where’s the download button?",
+];
+
 function showView(v) {
+  if (v === 'info' && S.view !== 'info') {
+    $('betaRemark').textContent = betaRemarks[Math.floor(Math.random() * betaRemarks.length)];
+  }
   S.view = v;
   document.querySelectorAll('.nav-item').forEach((b) => {
     if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -2711,8 +2727,10 @@ async function refreshUpdatePanel() {
           chk = $('updateCheckBtn'), dl = $('updateDownloadBtn'), can = $('updateCancelBtn'), inst = $('updateInstallBtn');
     if (!status) return;
     const stName = u.state || 'idle';
-    $('betaUpdates').checked = !!u.beta;
-    $('betaUpdates').disabled = ['checking', 'downloading'].includes(stName);
+    $('betaUpdates').checked = !!u.beta_requested;
+    $('betaAcknowledged').checked = !!u.beta_acknowledged;
+    $('updateChannel').textContent = u.beta ? 'Beta updates on' : 'Stable updates only';
+    $('betaAcknowledged').disabled = $('betaUpdates').disabled = ['checking', 'downloading'].includes(stName);
     $('betaWarning').hidden = !(u.current_version || '').includes('-beta.');
     if (stName === 'checking') status.textContent = 'Checking GitHub Releases…';
     else if (stName === 'up_to_date') status.textContent = `You have the latest version (${u.current_version || ''}).`;
@@ -2747,17 +2765,21 @@ async function refreshUpdatePanel() {
 }
 document.querySelectorAll('.nav-item').forEach((b) =>
   b.addEventListener('click', () => { if (b.dataset.view === 'info') refreshUpdatePanel(); }));
-$('betaUpdates').addEventListener('change', e => {
+function changeBetaPreference(e) {
+  const acknowledgement = e.target === $('betaAcknowledged');
+  const other = $(acknowledgement ? 'betaUpdates' : 'betaAcknowledged');
   const enabled = e.target.checked;
   e.target.checked = !enabled;
   const apply = async () => {
-    const result = await bridge.call('set_beta_updates', enabled);
+    const result = await bridge.call('set_beta_updates', enabled, acknowledgement);
     if (!result.ok) toast(result.error || 'Could not change the update channel.', 'error');
     await refreshUpdatePanel();
   };
-  if (enabled) askFirst('Include beta updates?', 'Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off waits for a newer stable release and does not downgrade the app.', 'Enable beta', apply);
+  if (enabled && other.checked) askFirst('Include beta updates?', 'Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off waits for a newer stable release and does not downgrade the app.', 'Enable beta', apply);
   else apply();
-});
+}
+$('betaUpdates').addEventListener('change', changeBetaPreference);
+$('betaAcknowledged').addEventListener('change', changeBetaPreference);
 if ($('updateCheckBtn')) {
   $('updateCheckBtn').addEventListener('click', async () => { await bridge.call('check_updates'); refreshUpdatePanel(); });
   $('updateDownloadBtn').addEventListener('click', async () => { await bridge.call('download_update'); refreshUpdatePanel(); });

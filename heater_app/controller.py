@@ -1579,7 +1579,7 @@ class HeaterController:
             # Never let an optional restore hold up Stop on a silent controller.
             if stopping:
                 try:
-                    if not self._press_open():
+                    if not self._press_open(p):
                         await asyncio.wait_for(self._programme_steps(p, kind, value, label, epoch), 1.0)
                 except Exception as exc:
                     self._info(f"Restore unconfirmed before Stop: {_desc(exc)}")
@@ -1606,11 +1606,11 @@ class HeaterController:
         finally:
             self._step_tasks.discard(task)
 
-    def _press_open(self) -> bool:
+    def _press_open(self, p) -> bool:
         """Whether the last press may still be on its way into the readings. Several readings after
         the time a step may take settle it: it was lost, or had no effect."""
         seq, at = self._pressed
-        if (self._step_unsettled and self._status_seq - seq >= 3
+        if (self._step_unsettled and p.step_sequence(self._status_seq) - seq >= 3
                 and time.monotonic() - at >= STEP_CONFIRM_S - 0.05):
             self._step_unsettled = False
         return self._step_unsettled
@@ -1631,7 +1631,7 @@ class HeaterController:
                         or target != p.step_target(kind, value)):
                     raise RuntimeError("Heating controls changed during the programme request.")
                 # A finishing retry can run seconds later on the same stale reading.
-                if self._programme_pending == (p, kind, now) and self._press_open():
+                if self._programme_pending == (p, kind, now) and self._press_open(p):
                     raise RuntimeError("Waiting for the previous programme step to be confirmed.")
                 if now == target:
                     return
@@ -1639,7 +1639,7 @@ class HeaterController:
                 delta = 1 if target > now else -1
                 frame = p.cmd_step(kind, delta > 0)
                 self._programme_pending = (p, kind, now)
-                self._pressed = (seq, time.monotonic())
+                self._pressed = (p.step_sequence(seq), time.monotonic())
                 self._step_unsettled = True
             await self._write(p.write_uuid, frame, label)
             confirmed = await self._wait_status(
@@ -1648,8 +1648,11 @@ class HeaterController:
             # The first changed reading can acknowledge the original press alone.
             # Observe the retry too before declaring success or stepping again.
             if retried and confirmed:
+                after = self._status_seq
+                observed = p.step_sequence(after)
                 settled = await self._wait_status(
-                    p, lambda pr: True, self._status_seq + 2, STEP_CONFIRM_S, 0.3)
+                    p, lambda pr: pr.step_sequence(self._status_seq) - observed >= 3,
+                    after, STEP_CONFIRM_S, 0.3)
                 if not settled:
                     raise RuntimeError("Could not verify the level after retrying. Check the heater.")
             with self._lock:
@@ -1660,9 +1663,9 @@ class HeaterController:
                     self._programme_pending = None
                     moved, retried = True, False
                     continue
-                if confirmed or self._press_open():
+                if confirmed or self._press_open(p):
                     # Readings from before the silence prove nothing: count from here.
-                    self._pressed = (self._status_seq, self._pressed[1])
+                    self._pressed = (p.step_sequence(self._status_seq), self._pressed[1])
                     raise RuntimeError(f"The heater did not confirm the expected {kind} step. Check its current setting.")
                 if not retried:                # it answers, but didn't move: the press may have been lost
                     retried = True

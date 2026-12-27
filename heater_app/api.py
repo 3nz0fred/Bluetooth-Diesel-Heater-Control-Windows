@@ -261,8 +261,8 @@ class Api:
             return {"state": "idle", "current_version": __version__, "supported": False, "error": None}
         return self._updater.snapshot()
 
-    def set_beta_updates(self, enabled):
-        return self._updater.set_beta(enabled) if self._updater else {"ok": False}
+    def set_beta_updates(self, enabled, acknowledgement=False):
+        return self._updater.set_beta(enabled, acknowledgement) if self._updater else {"ok": False}
 
     def check_updates(self, silent=False):
         if self._updater is None:

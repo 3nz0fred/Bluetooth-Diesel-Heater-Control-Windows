@@ -7,6 +7,18 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.4] - 2026-12-27
+
+### Changed
+- To keep receiving previews after installing beta.4, open Info and turn on both **Include beta updates** and **I accept the beta risks**. Existing users need to enable the new second switch. Turning either off waits for a newer stable release without downgrading.
+- Info picks one of ten remarks at random each time you open the tab.
+
+### Fixed
+- FDIK programme retries now count valid setting reports separately. In simulated tests, running-state messages alone could cause a second level increase when the first change had already taken effect.
+
+### Testing
+- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. Physical testing is still outstanding. If setting reports stop, check the actual level at the heater.
+
 ## [3.4.0-beta.3] - 2026-12-27
 
 ### Fixed

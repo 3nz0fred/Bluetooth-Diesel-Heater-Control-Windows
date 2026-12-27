@@ -228,7 +228,8 @@ class AppUpdater:
         self._release_url: Optional[str] = None
         self._file_path: Optional[str] = None
         self._error: Optional[str] = None
-        self._beta = (self._updates_dir / "beta.enabled").is_file()
+        self._beta_requested = (self._updates_dir / "beta.enabled").is_file()
+        self._beta_acknowledged = (self._updates_dir / "beta.acknowledged").is_file()
         self._checked_at: Optional[float] = self._load_last_check()
 
     def _state_file(self) -> Path:
@@ -267,6 +268,8 @@ class AppUpdater:
             return {
                 "state": self._state,
                 "beta": self._beta,
+                "beta_requested": self._beta_requested,
+                "beta_acknowledged": self._beta_acknowledged,
                 "current_version": self._current_version,
                 "latest_version": self._latest_version,
                 "asset_name": self._asset_name,
@@ -281,11 +284,17 @@ class AppUpdater:
                 "blocked_reason": blocked,
             }
 
-    def set_beta(self, enabled):
+    @property
+    def _beta(self):
+        return self._beta_requested and self._beta_acknowledged
+
+    def set_beta(self, enabled, acknowledgement=False):
         with self._lock:
+            if not isinstance(acknowledgement, bool):
+                return {"ok": False, "error": "Invalid beta preference."}
             if self._state in ("checking", "downloading") or not isinstance(enabled, bool):
                 return {"ok": False, "error": "Finish the current update check or download first."}
-            flag = self._updates_dir / "beta.enabled"
+            flag = self._updates_dir / ("beta.acknowledged" if acknowledgement else "beta.enabled")
             try:
                 if enabled:
                     flag.parent.mkdir(parents=True, exist_ok=True)
@@ -294,7 +303,10 @@ class AppUpdater:
                     flag.unlink(missing_ok=True)
             except OSError:
                 return {"ok": False, "error": "Could not save the update channel."}
-            self._beta = enabled
+            if acknowledgement:
+                self._beta_acknowledged = enabled
+            else:
+                self._beta_requested = enabled
             self._op_id += 1
             self._release = self._file_path = self._latest_version = self._asset_name = None
             self._notes = ""

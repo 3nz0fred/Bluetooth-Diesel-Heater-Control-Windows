@@ -633,6 +633,59 @@ def test_demo_end_to_end():
         c.shutdown()
 
 
+class SixLevelTransport(FakeTransport):
+    """MVP1 reports everything together. FDIK sends the level separately."""
+    def __init__(self, family):
+        super().__init__()
+        self.fdik = family == "FDIK"
+        self.level = self.shown = 3
+        self.presses = []
+        self.withhold_level = False
+
+    async def connect(self, address, on_frame, on_disconnect):
+        await super().connect(address, on_frame, on_disconnect)
+        return {uuid16(0xFFF1): {"notify"}, uuid16(0xFFF2): {"write"}}
+
+    async def write(self, uuid, data):
+        from test_fdik import report
+        from test_hcalory import _status, build_hcalory
+        self.writes.append(bytes(data))
+        poll, up, down = (map(bytes.fromhex, ("aa5502cc00cd", "aa5503bb02bf", "aa5503bb03c0"))
+                          if self.fdik else map(build_hcalory, (0, 3, 4)))
+        if data in (up, down):
+            self.presses.append(self.level)
+            self.level = max(1, min(6, self.level + (1 if data == up else -1)))
+        elif data == poll:
+            later = asyncio.get_running_loop().call_later
+            if self.fdik:
+                later(0.01, self.on_frame, report(0xBD, 1, 50, 12))
+                if not self.withhold_level:
+                    later(0.02, self.on_frame, report(0xDD, 0, self.shown, 3))
+            else:
+                later(0.01, self.on_frame, _status(setting=self.shown))
+            self.shown = self.level
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_six_level_programme_round_trip(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    assert c.turbo(5)["ok"]
+    assert t.level == 6
+    assert c.cancel_program()["ok"]
+    assert t.level == 3 and t.presses == [3, 4, 5, 6, 5, 4]
+
+
+def test_fdik_phase_alone_cannot_confirm_a_press(make_ctrl):
+    c, t = make_ctrl(SixLevelTransport("FDIK"))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    t.withhold_level = True
+    assert not c.turbo(5)["ok"]
+    assert t.presses == [3]
+
+
 class SteppingAbba(FakeTransport):
     """A HeaterCC heater that takes one step at a time, shows it one reading late and stops at level 6."""
 

@@ -353,9 +353,17 @@ def test_beta_channel_order_and_opt_out(tmp_path):
     create = lambda: AppUpdater("3.3.0", tmp_path, dict)
     assert not create().snapshot()["beta"]
     assert create().set_beta(True)["ok"]
+    assert create().snapshot()["beta_requested"]
+    assert not create().snapshot()["beta"]
+    assert create().set_beta(True, acknowledgement=True)["ok"]
     saved = create()
     assert saved.snapshot()["beta"]
     saved._release = rows[0]
     assert saved.set_beta(False)["ok"]
     assert not saved.download()["ok"]
+    assert not create().snapshot()["beta"]
+    assert create().snapshot()["beta_acknowledged"]
+    assert create().set_beta(True)["ok"]
+    assert create().snapshot()["beta"]
+    assert create().set_beta(False, acknowledgement=True)["ok"]
     assert not create().snapshot()["beta"]
