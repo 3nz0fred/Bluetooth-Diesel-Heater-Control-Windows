@@ -641,6 +641,7 @@ class SteppingAbba(FakeTransport):
         self.mode, self.value, self.top, self.on = mode, value, top, on
         self.shown = (mode, value)
         self.freeze = False
+        self.lose = 0                    # how many presses never reach the heater
         self.reported_before_press = []
 
     async def connect(self, address, on_frame, on_disconnect):
@@ -651,6 +652,9 @@ class SteppingAbba(FakeTransport):
         self.writes.append(bytes(data))
         if data in (abba_build(0xBB, 0xA2), abba_build(0xBB, 0xA3)):
             self.reported_before_press.append(self.shown[1])
+            if self.lose:
+                self.lose -= 1
+                return
         if data == abba_build(0xBB, 0xA2):
             self.value = min(self.top, self.value + 1)
         elif data == abba_build(0xBB, 0xA3):
@@ -676,13 +680,13 @@ def _abba(make_ctrl, **kw):
 
 
 @pytest.mark.parametrize("method", ["turbo", "burn_off_now"])
-def test_programme_waits_for_confirmation_instead_of_repeating_a_press(make_ctrl, method, monkeypatch):
+def test_programme_gives_up_when_the_reading_never_moves(make_ctrl, method, monkeypatch):
     import heater_app.controller as controller
-    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
     c, t = _abba(make_ctrl, value=7, top=10)
     t.freeze = True
     result = getattr(c, method)(5)
-    assert t.steps() == [0xA2]
+    assert t.steps() == [0xA2, 0xA2]                 # one more try, in case the first was lost
     assert not result["ok"]
     assert c.programs.active is None
 
@@ -699,27 +703,64 @@ def test_programme_waits_for_missing_reply_without_repeating(make_ctrl, monkeypa
 
 def test_programme_waits_then_stops_if_shutdown_burn_stalls(make_ctrl, monkeypatch):
     import heater_app.controller as controller
-    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
     c, t = _abba(make_ctrl, value=7, top=10)
     c.config["burn_off_on_stop"] = True
     t.freeze = True
     assert c.stop_heater()["ok"]
-    assert t.steps() == [0xA2, 0xA1]
+    assert t.steps() == [0xA2, 0xA2, 0xA1]
     assert c.programs.active is None
 
 
-def test_programme_restore_retry_does_not_repeat_unconfirmed_press(make_ctrl, monkeypatch):
+def test_programme_restore_waits_for_readings_then_finishes(make_ctrl, monkeypatch):
     import heater_app.controller as controller
     import heater_app.programs as programs
-    c, t = _abba(make_ctrl, value=9, top=10)
-    assert c.turbo(5)["ok"]
-    t.freeze = True
-    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.0)
     monkeypatch.setattr(programs, "FINISH_RETRY_S", 1.0)
+    c, t = _abba(make_ctrl, value=8, top=10)
+    assert c.turbo(5)["ok"]
+    t.silent = True
     assert not c.cancel_program()["ok"]
-    assert wait_for(lambda: c.programs._finishing["attempts"] >= 2, 4)
-    time.sleep(0.25)
-    assert t.steps() == [0xA2, 0xA3]
+    time.sleep(1.5)
+    assert t.steps() == [0xA2, 0xA2, 0xA3]           # no reading, no second press
+    t.silent = False
+    assert wait_for(lambda: c.programs._finishing is None, 8)
+    assert t.value == 8
+
+
+def test_programme_on_a_heater_with_fewer_levels_runs_and_restores(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=5, top=8)
+    assert c.turbo(5)["ok"]
+    assert t.value == 8 and c.programs.active.kind == "turbo"
+    assert tuple(c.snapshot(0)["caps"]["level_range"]) == (1, 8)
+    assert c.cancel_program()["ok"]
+    assert t.value == 5
+    before = len(t.steps())
+    assert c.turbo(5)["ok"]                          # the limit is known now
+    assert t.steps()[before:] == [0xA2] * 3
+
+
+def test_programme_from_the_highest_level_works_once_the_limit_is_known(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=8, top=8)
+    assert "may be its highest" in c.turbo(5)["error"]
+    assert c.turbo(5)["ok"]
+
+
+@pytest.mark.parametrize("lost_on", ["way up", "way back"])
+def test_programme_survives_a_lost_press(make_ctrl, monkeypatch, lost_on):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=8, top=10)
+    t.lose = int(lost_on == "way up")
+    assert c.turbo(5)["ok"]
+    assert t.value == 10
+    t.lose = int(lost_on == "way back")
+    assert c.cancel_program()["ok"]
+    assert t.value == 8
 
 
 def test_programme_confirms_each_step_and_restores(make_ctrl):

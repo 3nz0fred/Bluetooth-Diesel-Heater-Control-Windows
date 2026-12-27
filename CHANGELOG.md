@@ -7,6 +7,13 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.2] - 2026-12-27
+
+Tested with simulated heaters, not yet on a real one.
+
+### Fixed
+- **Turbo and burn-off on HeaterCC, FDIK and older Hcalory heaters** could leave the heater on a high level. If one level step was missed, or the heater's highest level was below 10, the app never set your own level back. It now sends a missed step once more, learns the highest level, and keeps trying to set your level back.
+
 ## [3.4.0-beta.1] - 2026-12-27
 
 Compatibility preview. Tested with simulated devices and unit tests. Physical heater verification is pending.

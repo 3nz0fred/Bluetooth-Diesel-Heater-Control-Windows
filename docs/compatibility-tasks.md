@@ -2,7 +2,7 @@
 
 Read [handoff](compatibility-handoff.md) first. This is the live checklist for the [implementation plan](device-compatibility-plan.md). A tick covers the stated scope only. A and B refer to budget worker roles. Their first assignments have been independently revised and checked. The lead checks the diff, evidence and results independently.
 
-## Batch 1 â€” programme protection
+## Batch 1 — programme protection
 
 - [x] W01 Windows. Extend the existing V2.1 fake with optional mode metadata. Reproduce both manual starts with an explicit thermostat + ventilation profile. Verify replies, outgoing run frames and engine state before and after the guard.
 - [x] W02 Windows. Refuse manual Turbo and manual burn-off when level mode is absent. Keep Stop and cancellation outside this requirement. Run focused controller, programme and capability tests.
@@ -18,7 +18,7 @@ Read [handoff](compatibility-handoff.md) first. This is the live checklist for t
 - P03. Both dashboards, the soot action and programme settings consult programme eligibility. Check visible layouts, notifications, accessible actions and stale open dialogs. Verify cancellation stays reachable.
 - P04. Android alerts no longer guess level 10 on link loss or missing data. Automatic burn requires a usable initial level on relative controllers. Both controllers now wait after every programme press. HeaterCC fake transports cover delayed, frozen and missing replies, failure during a pre-stop burn, interruption and repeated restore attempts. Still verify FDIK and Hcalory on model-specific fixtures and hardware.
 
-## Batch 2 â€” shared profile and presentation
+## Batch 2 — shared profile and presentation
 
 - [ ] M01 A. Inventory features by family and variant from the plan. Record actual maker evidence, unknowns and deliberate exclusions. Keep private research local.
 - [ ] M02 B. Create independent expected visibility and write-permission fixtures. Include unknown devices, disabled sensor sentinels and mode-only timer variants. Lead reconciles both sets before generating shared test vectors.
@@ -33,7 +33,7 @@ Read [handoff](compatibility-handoff.md) first. This is the live checklist for t
 - M06. Both charts use declared minima and increments and hide during ventilation. Sparse-range tests pass. Verify rendered charts and the tracking switch.
 - M05. Stop-only profiles cannot start a programme. Audit other configuration groups and reconnect behaviour separately.
 
-## Batch 3 â€” timers and release
+## Batch 3 — timers and release
 
 - [ ] T01 Lead. Establish V2.1 create/edit rights separately from the live mode mask. Preserve Smart and unknown slots. Test no-mode, single, multi-slot, duration and end-time formats. Opening the editor must not modify schedules.
 - [x] T02 A/B. Recheck BD39 maker behaviour. Test ordinary, equal and overnight pairs on BD39 plus the existing FFF0 codec behaviour. Enabled overnight pairs are refused on BD39 only. Actual firmware behaviour is unconfirmed.
