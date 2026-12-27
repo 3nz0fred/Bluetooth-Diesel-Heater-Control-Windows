@@ -17,7 +17,7 @@ PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power"
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
           "set_fuel_type", "reset_soot",
-          "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
+          "get_update_state", "set_beta_updates", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
 # Some heaters carry their address in their name, such as BYD-AABBCCDDEEFF (but leave UUIDs alone).
 _BARE_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{4}-)[0-9A-Fa-f]{6,}([0-9A-Fa-f]{6})(?![0-9A-Fa-f])")
@@ -260,6 +260,9 @@ class Api:
         if self._updater is None:
             return {"state": "idle", "current_version": __version__, "supported": False, "error": None}
         return self._updater.snapshot()
+
+    def set_beta_updates(self, enabled):
+        return self._updater.set_beta(enabled) if self._updater else {"ok": False}
 
     def check_updates(self, silent=False):
         if self._updater is None:

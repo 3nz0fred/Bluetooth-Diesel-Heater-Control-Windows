@@ -594,6 +594,12 @@
         <div class="settings-col">
         <div class="sheet" id="updatePanel">
           <h2>Updates</h2>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="betaUpdates">Include beta updates</label>
+              <span class="row-help">Off selects Stable. Beta builds may have Bluetooth or control bugs. Switching back waits for a newer stable release.</span></div>
+            <label class="switch"><input type="checkbox" id="betaUpdates"><span></span></label>
+          </div>
+          <p id="betaWarning" hidden>Beta installed. Verify heater operation at its physical controller.</p>
           <p class="muted small" id="updateStatus">Check GitHub Releases for a newer Windows version.</p>
           <pre class="modal-pre update-notes" id="updateNotes" hidden></pre>
           <div class="update-progress" id="updateProgress" hidden>

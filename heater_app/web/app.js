@@ -2712,6 +2712,9 @@ async function refreshUpdatePanel() {
           chk = $('updateCheckBtn'), dl = $('updateDownloadBtn'), can = $('updateCancelBtn'), inst = $('updateInstallBtn');
     if (!status) return;
     const stName = u.state || 'idle';
+    $('betaUpdates').checked = !!u.beta;
+    $('betaUpdates').disabled = ['checking', 'downloading'].includes(stName);
+    $('betaWarning').hidden = !(u.current_version || '').includes('-beta.');
     if (stName === 'checking') status.textContent = 'Checking GitHub Releases…';
     else if (stName === 'up_to_date') status.textContent = `You have the latest version (${u.current_version || ''}).`;
     else if (stName === 'available') {
@@ -2745,6 +2748,17 @@ async function refreshUpdatePanel() {
 }
 document.querySelectorAll('.nav-item').forEach((b) =>
   b.addEventListener('click', () => { if (b.dataset.view === 'info') refreshUpdatePanel(); }));
+$('betaUpdates').addEventListener('change', e => {
+  const enabled = e.target.checked;
+  e.target.checked = !enabled;
+  const apply = async () => {
+    const result = await bridge.call('set_beta_updates', enabled);
+    if (!result.ok) toast(result.error || 'Could not change the update channel.', 'error');
+    await refreshUpdatePanel();
+  };
+  if (enabled) askFirst('Include beta updates?', 'Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off waits for a newer stable release and does not downgrade the app.', 'Enable beta', apply);
+  else apply();
+});
 if ($('updateCheckBtn')) {
   $('updateCheckBtn').addEventListener('click', async () => { await bridge.call('check_updates'); refreshUpdatePanel(); });
   $('updateDownloadBtn').addEventListener('click', async () => { await bridge.call('download_update'); refreshUpdatePanel(); });

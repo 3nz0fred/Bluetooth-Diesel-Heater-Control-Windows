@@ -338,3 +338,24 @@ def test_updater_cancel_aborts_download(tmp_path):
     time.sleep(0.1)
     assert up.snapshot()["state"] == "available"
     assert not list((tmp_path / "updates").glob("*.exe"))
+
+
+def test_beta_channel_order_and_opt_out(tmp_path):
+    def release(version):
+        return dict(tag_name="v" + version, prerelease="-beta." in version, assets=[
+            dict(name=f"BluetoothDieselHeaterControl-{version}-win64-setup.exe",
+                 browser_download_url="https://github.com/test/setup.exe", size=100)])
+    rows = [release("3.4.0-beta.10"), release("3.4.0-beta.2"), release("3.3.0")]
+    assert updater.channel_release(rows[0], "3.3.0", False) is None
+    assert updater.channel_release(rows, "3.4.0-beta.1", True)["version"] == "3.4.0-beta.10"
+    assert updater.channel_release(rows, "3.4.0", True) is None
+    assert updater.channel_release(release("3.4.0"), "3.4.0-beta.10", False)
+    create = lambda: AppUpdater("3.3.0", tmp_path, dict)
+    assert not create().snapshot()["beta"]
+    assert create().set_beta(True)["ok"]
+    saved = create()
+    assert saved.snapshot()["beta"]
+    saved._release = rows[0]
+    assert saved.set_beta(False)["ok"]
+    assert not saved.download()["ok"]
+    assert not create().snapshot()["beta"]

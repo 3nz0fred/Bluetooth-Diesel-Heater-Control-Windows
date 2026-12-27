@@ -11,6 +11,9 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 Compatibility preview. Tested with simulated devices and unit tests. Physical heater verification is pending.
 
+### Added
+- **Include beta updates** in the Info tab. Stable is the default. Enabling previews requires confirmation. Beta builds can have Bluetooth or control bugs. Turning previews off waits for a newer stable release without downgrading the installed app.
+
 ### Fixed
 - **Turbo and burn-off** wait for the heater to report each expected level change before sending another up or down command. Automatic retries no longer repeat a restore command against the same unchanged reading. If a pre-shutdown burn stalls, the app skips the burn and requests Stop. Restoring the previous setting before Stop is limited to one second and may be incomplete.
 - **Heater-specific controls** now follow the reported heating modes and level range. Sunster V2.1 waits for device details. Automatic burns skip heaters without a usable level, and power-on commands keep the selected level within the heater's range.
