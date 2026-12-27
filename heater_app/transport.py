@@ -87,8 +87,9 @@ class BleTransport:
         return dict(self._props)
 
     async def start_notify(self, uuid: str) -> None:
+        on_frame = self._on_frame  # Keep a late notification tied to its original session.
         await self._client.start_notify(
-            self._objs[uuid], lambda _c, data: self._on_frame and self._on_frame(bytes(data)))
+            self._objs[uuid], lambda _c, data: on_frame and on_frame(bytes(data)))
 
     async def write(self, uuid: str, data: bytes) -> None:
         props = self._props.get(uuid, set())

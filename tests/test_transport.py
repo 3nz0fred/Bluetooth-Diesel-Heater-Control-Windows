@@ -23,6 +23,9 @@ class Client:
         if Client.fail:
             raise OSError("no")
 
+    async def start_notify(self, characteristic, callback):
+        self.notify = callback
+
     async def disconnect(self):
         self.cb(self)
         await asyncio.sleep(0.05)
@@ -82,6 +85,20 @@ def test_late_callback_from_an_old_link_is_ignored():
         Client.made[1].cb(Client.made[1])
         await asyncio.sleep(0.01)
         assert lost == [2]
+    asyncio.run(go())
+
+
+def test_late_notification_cannot_reach_new_subscription():
+    async def go():
+        t = tr.BleTransport()
+        old, new = [], []
+        for reports in (old, new):
+            await t.connect(ADDR, reports.append, lambda: None)
+            t._objs["status"] = object()
+            await t.start_notify("status")
+        Client.made[0].notify(None, b"running")
+        Client.made[1].notify(None, b"off")
+        assert new == [b"off"]
     asyncio.run(go())
 
 

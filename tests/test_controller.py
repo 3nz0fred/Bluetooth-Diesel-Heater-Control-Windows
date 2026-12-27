@@ -641,6 +641,11 @@ class SixLevelTransport(FakeTransport):
         self.level = self.shown = 3
         self.presses = []
         self.withhold_level = False
+        self.withhold_power = False
+        self.drop_on_down = False
+        self.drop_on_up = False
+        self.off = False
+        self.stops = 0
 
     async def connect(self, address, on_frame, on_disconnect):
         await super().connect(address, on_frame, on_disconnect)
@@ -652,17 +657,28 @@ class SixLevelTransport(FakeTransport):
         self.writes.append(bytes(data))
         poll, up, down = (map(bytes.fromhex, ("aa5502cc00cd", "aa5503bb02bf", "aa5503bb03c0"))
                           if self.fdik else map(build_hcalory, (0, 3, 4)))
-        if data in (up, down):
+        if self.fail_connect:
+            raise OSError("out of range")
+        if data == (bytes.fromhex("aa5503bb01be") if self.fdik else build_hcalory(1)):
+            self.off = not self.off if self.fdik else True
+            self.stops += 1
+        elif data in (up, down):
             self.presses.append(self.level)
             self.level = max(1, min(6, self.level + (1 if data == up else -1)))
+            if (self.drop_on_down and data == down) or (self.drop_on_up and data == up):
+                self.drop_on_down = self.drop_on_up = False
+                self.shown = self.level
+                self.fail_connect = OSError("out of range")
+                self.on_disconnect()
         elif data == poll:
             later = asyncio.get_running_loop().call_later
             if self.fdik:
-                later(0.01, self.on_frame, report(0xBD, 1, 50, 12))
+                if not self.withhold_power:
+                    later(0.01, self.on_frame, report(0xBD, 0 if self.off else 1, 50, 12))
                 if not self.withhold_level:
                     later(0.02, self.on_frame, report(0xDD, 0, self.shown, 3))
             else:
-                later(0.01, self.on_frame, _status(setting=self.shown))
+                later(0.01, self.on_frame, _status(state=0 if self.off else 0x85, setting=self.shown))
             self.shown = self.level
 
 
@@ -675,6 +691,57 @@ def test_six_level_programme_round_trip(make_ctrl, family):
     assert t.level == 6
     assert c.cancel_program()["ok"]
     assert t.level == 3 and t.presses == [3, 4, 5, 6, 5, 4]
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_restore_reconnect_after_first_decrement(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    assert c.turbo(5)["ok"]
+    t.drop_on_down = True
+    assert not c.cancel_program()["ok"]
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert t.level == 5 and t.presses == [3, 4, 5, 6]
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot()["fresh"] and t.level == 3 and not c.programs.busy(), 25)
+    assert t.presses == [3, 4, 5, 6, 5, 4]
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_shutdown_interrupted_on_first_increase(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family), {"burn_off_on_stop": True})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    t.drop_on_up = True
+    c.stop_heater()
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert t.presses == [3] and t.stops == 0
+    t.fail_connect = None
+    assert wait_for(lambda: t.off and not c.programs.busy(), 16)
+    assert t.stops == 1 and t.presses == [3]
+
+
+@pytest.mark.parametrize("panel_off", [True, False])
+def test_fdik_reconnect_needs_new_power_report_before_toggle(make_ctrl, panel_off):
+    c, t = make_ctrl(SixLevelTransport("FDIK"))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    old_frame = t.on_frame
+    t.fail_connect = OSError("gone")
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert c.emergency_stop()["queued"]
+    t.off = panel_off
+    t.withhold_power = True
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot()["link"] == "connected")
+    c._loop.call_soon_threadsafe(old_frame, bytes.fromhex("aa55bd01320cfb"))
+    time.sleep(1.6)
+    assert t.stops == 0 and t.off == panel_off and c.programs.emergency_active()
+    t.withhold_power = False
+    assert wait_for(lambda: not c.programs.emergency_active(), 10)
+    assert t.stops == int(not panel_off) and t.off
 
 
 def test_fdik_phase_alone_cannot_confirm_a_press(make_ctrl):
@@ -723,6 +790,36 @@ class SteppingAbba(FakeTransport):
 
     def steps(self):
         return [d[4] for d in self.writes if d[3] == 0xBB]
+
+
+@pytest.mark.parametrize("same_address", [True, False])
+def test_saved_restore_matches_address_not_display_name(tmp_path, same_address):
+    from heater_app.program_store import ProgramStore
+    from heater_app.programs import ProgramEngine
+    from heater_app.protocols.base import HeaterState
+
+    path = tmp_path / "programme.json"
+    address = "AA:BB:CC:DD:EE:FF"
+    engine = ProgramEngine(lambda: CFG)
+    state = HeaterState(power_on=True, phase="running", mode="level", set_level=8)
+    engine.start_turbo(state, time.monotonic(), 5)
+    state.set_level = 10
+    engine.cancel(state, time.monotonic())
+    ProgramStore(path).save(address, "Test heater", engine.save_state())
+    t = SteppingAbba(value=10, top=10)
+    c = HeaterController(dict(CFG), transport_factory=lambda _: t, program_store=ProgramStore(path))
+    try:
+        c.connect(address if same_address else "AA:BB:CC:DD:EE:01", "Test heater")
+        assert wait_for(lambda: c.snapshot()["fresh"], 10)
+        if same_address:
+            assert wait_for(lambda: t.value == 8 and not c.programs.busy(), 12)
+            assert t.steps() == [0xA3, 0xA3]
+        else:
+            assert not c.programs.busy()
+            assert not wait_for(lambda: bool(t.steps()), 5.5)
+            assert t.value == 10
+    finally:
+        c.shutdown()
 
 
 def _abba(make_ctrl, **kw):

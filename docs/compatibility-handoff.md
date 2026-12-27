@@ -1,6 +1,8 @@
 # Resume here — manufacturer compatibility
 
-**3.4.0-beta.3 published** (Windows f356a8e, Android cddc996, build 29). The pre-release includes retry verification and heating range corrections. Stable remains 3.3.0. Both GitHub releases warn against FDIK programmes pending the follow-up below. Both projects use the feature/beta branch. Windows and Android have separate repositories.
+**3.4.0-beta.4 published** (Windows f565751, Android 52d2509, build 30). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. FDIK programme retries now count valid setting reports separately. Both repositories use feature/beta.
+
+The release suites passed 602 Windows and 9,345 Android tests. Post-release P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
@@ -36,7 +38,7 @@ Pop-Location
 
 ## Next work in order
 
-1. P02. Test automatic batches changing eligibility mid-dispatch, cancellation after partial sends, persisted endings and switching same-name devices. Extend FDIK and Hcalory fixtures to cover reconnects and interrupted restores. Preserve supported shutdown and emergency priority.
+1. P02. Test automatic batches changing eligibility mid-dispatch, cancellation after partial sends and switching with a pending restore. Local post-beta.4 simulations cover interrupted shutdown, switching with a pending stop and emergencies during teardown. Both platforms now require fresh power status before a reconnect toggle. Windows also rejects late callbacks from old subscriptions. Verify on hardware before claiming device support.
 2. Finish P03 and M04–06 with isolated demo screens. Check stale dialogs, cancellation access, unsupported rows, chart layout, tracking off and reconnect. Check legacy V2.1 units that might never answer the details request.
 3. Extend M01–03. Windows tests/fixtures/reading-support.csv and Android app/src/test/resources/reading-support.csv are identical independent expectations for exchanger support only. Compare hashes after edits. Complete feature evidence per model.
 4. T01. Verify V2.1 timer creation rights independently of live modes. Preserve timer-only Smart and unknown schedules. Then follow the checklist's release gates.

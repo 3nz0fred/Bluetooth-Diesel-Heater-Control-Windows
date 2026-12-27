@@ -7,6 +7,17 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.5] - 2026-12-27
+
+### Fixed
+- Reconnecting to an FDIK heater now waits for a fresh power reading before sending a power toggle. Previously a queued emergency stop could restart a heater switched off at its panel while disconnected.
+- A pending stop stays with the original heater across a disconnect or app restart. Switching heaters is blocked while that stop is outstanding, even when the heaters share a name.
+- An emergency stop requested while switching heaters stays with the original heater.
+- Late Bluetooth notifications from an earlier connection can no longer update the current session.
+
+### Testing
+- Simulated interrupted shutdown on FDIK and Hcalory MVP1. Hardware verification remains open.
+
 ## [3.4.0-beta.4] - 2026-12-27
 
 ### Changed

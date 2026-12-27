@@ -83,6 +83,89 @@ def drop(c, t, stay_down=True):
 
 
 # -- a stop that is still owed survives leaving ---------------------------------
+OTHER = "AA:BB:CC:DD:EE:01"
+
+
+def test_emergency_during_switch_keeps_original_target(tmp_path):
+    a, b = Heater(), Heater()
+    closing = asyncio.Event()
+    close = a.disconnect
+
+    async def slow_close():
+        closing.set()
+        await asyncio.sleep(0.6)
+        await close()
+
+    a.disconnect = slow_close
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: a if addr == ADDR else b,
+                         program_store=ProgramStore(tmp_path / "programme.json"))
+    try:
+        connected(c)
+        c.connect(OTHER, "Heater")
+        assert wait_for(closing.is_set)
+        c.emergency_stop()
+        assert wait_for(lambda: not a.on or b.connected, 10)
+        assert not a.on and STOP in a.writes
+        assert not b.writes and c.snapshot()["device"]["address"] == ADDR
+    finally:
+        c.shutdown()
+
+
+@pytest.mark.parametrize("kind", ["stop", "emergency", "shutdown"])
+def test_pending_stop_blocks_switch_until_original_confirms(tmp_path, kind):
+    a, b = Heater(), Heater()
+    store = ProgramStore(tmp_path / "programme.json")
+    c = HeaterController(dict(CFG, burn_off_on_stop=kind == "shutdown"),
+                         transport_factory=lambda addr: a if addr == ADDR else b,
+                         program_store=store)
+    try:
+        connected(c)
+        if kind == "emergency":
+            drop(c, a)
+            assert c.emergency_stop()["queued"]
+        else:
+            a.deaf = kind == "stop"
+            assert c.stop_heater()["ok"]
+            if kind == "shutdown":
+                assert wait_for(lambda: a.level == 10)
+                drop(c, a)
+        result = c.connect(OTHER, "Heater")
+        if result["ok"]:
+            wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+            pytest.fail(f"switch accepted, device={c.snapshot()['device']}, saved={store.load() is not None}, "
+                        f"original running={a.on}, stop sent to other={STOP in b.writes}")
+        assert not result["ok"] and "may still be running" in result["error"]
+        assert c.snapshot()["device"]["address"] == ADDR
+        assert store.load()["address"] == ADDR and not b.writes
+        a.deaf = False
+        a.fail_connect = None
+        assert up(c) and wait_for(lambda: c.snapshot()["fresh"])
+        if kind == "shutdown":
+            assert c.stop_heater(True)["ok"]
+        assert wait_for(lambda: not a.on and not c.programs.busy(), 15)
+        assert STOP in a.writes
+        assert c.connect(OTHER, "Heater")["ok"]
+        assert wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+        assert b.on and STOP not in b.writes
+    finally:
+        c.shutdown()
+
+
+def test_disconnected_stop_survives_switch_attempt_and_restart(ctrl):
+    t = Heater()
+    c = ctrl(t)
+    connected(c)
+    t.deaf = True
+    assert c.stop_heater()["ok"]
+    c.disconnect()
+    assert not c.connect(OTHER, "Heater")["ok"]
+    c.shutdown()
+    t.deaf = False
+    resumed = ctrl(t)
+    assert resumed.resume_saved()
+    assert wait_for(lambda: not t.on, 10)
+
+
 def test_shutdown_burn_off_is_still_ended_after_closing_with_the_link_down(ctrl):
     t = Heater()
     c = ctrl(t, burn_off_on_stop=True)
