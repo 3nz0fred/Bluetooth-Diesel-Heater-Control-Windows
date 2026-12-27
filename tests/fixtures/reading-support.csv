@@ -1,0 +1,15 @@
+family,exchanger,evidence,variant_checks
+AA55,true,aa.py,plain_settings_hidden
+AA66,true,aa.py,plain_settings_hidden
+AA55-enc,true,aa.py,setting_sentinels
+AA66-enc,true,aa.py,standby_missing_sample
+CBFF,true,cbff.py,mode_mask_and_timer_kind
+NEO,true,neo.py,stop_only_and_password
+ABBA,true,abba.py,toggle_and_relative_steps
+HCALORY,true,hcalory.py,fff0_legacy
+HCALORY12,true,hcalory.py,fff0_newer
+HCALORY2,true,hcalory.py,bd39_same_day
+HEATGENIE,true,heatgenie.py,fan_steps_and_interlock
+FDIK,false,fdik.py,six_relative_levels
+CRONUS,false,cronus.py,read_only
+unknown,false,unidentified,no_sensor_inference

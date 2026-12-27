@@ -247,7 +247,7 @@ class ProgramEngine:
             self._burned_this_cycle = False
         return started
 
-    def tick(self, s: HeaterState, now: float) -> List[Action]:
+    def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True) -> List[Action]:
         e = self._emergency
         if e and e["state"] == "sending":
             self._seen, self._was_running = True, s.phase == "running"
@@ -286,7 +286,7 @@ class ProgramEngine:
                     actions += self._finish(p, now)
 
         started = self._note_running(s)
-        if (started and not self._burned_this_cycle and self._settings().get("burn_off_on_start")
+        if (started and allow_burn and not self._burned_this_cycle and self._settings().get("burn_off_on_start")
                 and s.mode != "start_stop" and self.active is None and not actions and not self._finishing):
             self._burned_this_cycle = True
             actions += self.start_burn_off(s, now, reason="start")

@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [Unreleased]
+
+## [3.4.0-beta.1] - 2026-12-27
+
+Compatibility preview. Tested with simulated devices and unit tests. Physical heater verification is pending.
+
+### Fixed
+- **Turbo and burn-off** wait for the heater to report each expected level change before sending another up or down command. Automatic retries no longer repeat a restore command against the same unchanged reading. If a pre-shutdown burn stalls, the app skips the burn and requests Stop. Restoring the previous setting before Stop is limited to one second and may be incomplete.
+- **Heater-specific controls** now follow the reported heating modes and level range. Sunster V2.1 waits for device details. Automatic burns skip heaters without a usable level, and power-on commands keep the selected level within the heater's range.
+- **Readings and charts** hide unsupported exchanger readings on FDIK and Cronus. Heating charts use the device's level scale and hide during ventilation.
+- **Hcalory BD39 timers** require enabled start and stop times to end later on the same day. Existing schedules are left untouched until edited. FFF0 models keep their previous rules.
+- **Windows shutdown** closes the Bluetooth event loop to avoid an invalid handle error on exit.
+
 ## [3.3.0] - 2026-12-26
 
 ### Fixed

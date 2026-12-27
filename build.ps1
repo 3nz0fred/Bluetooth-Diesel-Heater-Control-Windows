@@ -62,7 +62,7 @@ if (-not $rev) { $rev = 'nogit' }
 elseif (git status --porcelain -- heater_app main.py 2>$null) { $rev = "$rev-modified" }
 $date = Get-Date -Format 'yyyy-MM-dd'
 Set-Content 'heater_app\_build.py' "REVISION = '$rev'`nBUILD_DATE = '$date'`n" -Encoding utf8
-$v = ($version.Split('.') + @('0', '0', '0'))[0..2] | ForEach-Object { [int]$_ }
+$v = (($version -split '[-+]')[0].Split('.') + @('0', '0', '0'))[0..2] | ForEach-Object { [int]$_ }
 $tuple = "($($v[0]), $($v[1]), $($v[2]), 0)"
 @"
 VSVersionInfo(

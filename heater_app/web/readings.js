@@ -20,6 +20,15 @@ const Readings = (() => {
   /* A part's reading, or what it is doing: "Off" says more than "0 rpm". */
   const word = (value, doing) => (value && (parseFloat(value) || doing !== 'Off') ? value : doing);
 
-  return { split, word };
+  // Keep a supported sensor's slot when standby temporarily withholds the value.
+  const exchangerFamilies = new Set(['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF', 'NEO', 'ABBA',
+    'HCALORY', 'HCALORY12', 'HCALORY2', 'HEATGENIE']);
+  const hasExchanger = (family) => exchangerFamilies.has(family);
+  function heatingLevels(c, phase) {
+    if (!c?.modes.includes('level') || phase === 'ventilation') return [];
+    const [lo, hi] = c.level_range, step = Math.max(1, c.level_step || 1);
+    return Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  }
+  return { split, word, hasExchanger, heatingLevels };
 })();
 if (typeof module !== 'undefined') module.exports = Readings;

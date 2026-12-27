@@ -7,7 +7,7 @@ Copyright (C) 2026 3nz0fred
 SPDX-License-Identifier: MIT
 """
 
-__version__ = "3.3.0"
+__version__ = "3.4.0-beta.1"
 APP_NAME = "Bluetooth Diesel Heater Control"
 LICENSE = "MIT"
 

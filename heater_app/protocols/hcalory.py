@@ -115,6 +115,8 @@ class HcaloryProtocol(Protocol):
     def cmd_timers(self, items: list) -> List[bytes]:
         body = b""
         for t in self._check_timers(items):
+            if self.family == "HCALORY2" and t.enabled and t.on > t.off:
+                raise ValueError("The stop time must be later on the same day.")
             mask = self._day_mask(t)
             body += bytes((t.on // 60, t.on % 60, t.off // 60, t.off % 60, t.enabled,
                            mask | ((t.on, t.off, mask) in self._panel_timers)))

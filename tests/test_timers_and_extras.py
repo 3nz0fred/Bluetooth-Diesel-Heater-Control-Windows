@@ -447,6 +447,23 @@ def test_hcalory_fuel_used_and_version():
     assert p.state.info["Firmware"] == "1.2.3"
 
 
+def test_bd39_timer_requires_same_day_but_fff0_keeps_its_own_rules():
+    from heater_app.protocols.hcalory import Hcalory12Protocol
+    overnight = dict(enabled=True, days=127, on=1320, off=360)
+    for cls in (HcaloryProtocol, Hcalory12Protocol, Hcalory2Protocol):
+        p = cls(clock=lambda: NOON)
+        p.state.timers = []
+        assert p.cmd_timers([dict(overnight, on=480, off=600)])
+        assert p.cmd_timers([dict(overnight, enabled=False)])
+        with pytest.raises(ValueError, match="differ"):
+            p.cmd_timers([dict(overnight, off=1320)])
+        if cls is Hcalory2Protocol:
+            with pytest.raises(ValueError, match="same day"):
+                p.cmd_timers([overnight])
+        else:
+            assert p.cmd_timers([overnight])
+
+
 def test_hcalory_timers():
     p = Hcalory2Protocol(clock=lambda: NOON)
     p.parse(_hc())

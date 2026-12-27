@@ -348,3 +348,5 @@ def test_shutdown_leaves_no_pending_tasks(ctrl, recwarn):
     c.turbo(30)
     c.shutdown()
     assert not [x for x in asyncio.all_tasks(c._loop) if not x.done()]
+    assert c._loop.is_closed()
+    c.shutdown()  # a second cleanup must not submit work to the closed loop

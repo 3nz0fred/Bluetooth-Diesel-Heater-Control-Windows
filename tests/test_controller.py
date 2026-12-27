@@ -640,6 +640,8 @@ class SteppingAbba(FakeTransport):
         super().__init__()
         self.mode, self.value, self.top, self.on = mode, value, top, on
         self.shown = (mode, value)
+        self.freeze = False
+        self.reported_before_press = []
 
     async def connect(self, address, on_frame, on_disconnect):
         await super().connect(address, on_frame, on_disconnect)
@@ -647,16 +649,19 @@ class SteppingAbba(FakeTransport):
 
     async def write(self, uuid, data):
         self.writes.append(bytes(data))
+        if data in (abba_build(0xBB, 0xA2), abba_build(0xBB, 0xA3)):
+            self.reported_before_press.append(self.shown[1])
         if data == abba_build(0xBB, 0xA2):
             self.value = min(self.top, self.value + 1)
         elif data == abba_build(0xBB, 0xA3):
             self.value = max(1, self.value - 1)
         elif data == abba_build(0xBB, 0xAC):
             self.mode, self.value = 0, 3                       # the heater picks its own level
-        elif data == abba_build(0xCC, 0):
+        elif data == abba_build(0xCC, 0) and not self.silent:
             f = bytearray(ABBA_RUNNING_L7)
             f[4], f[5], f[6] = self.on, *self.shown
-            self.shown = (self.mode, self.value)
+            if not self.freeze:
+                self.shown = (self.mode, self.value)
             asyncio.get_running_loop().call_later(0.01, self.on_frame, bytes(f))
 
     def steps(self):
@@ -668,6 +673,75 @@ def _abba(make_ctrl, **kw):
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: (s := c.snapshot(0))["family"] == "ABBA" and s["fresh"] and s["link"] == "connected", 10)
     return c, t
+
+
+@pytest.mark.parametrize("method", ["turbo", "burn_off_now"])
+def test_programme_waits_for_confirmation_instead_of_repeating_a_press(make_ctrl, method, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.freeze = True
+    result = getattr(c, method)(5)
+    assert t.steps() == [0xA2]
+    assert not result["ok"]
+    assert c.programs.active is None
+
+
+def test_programme_waits_for_missing_reply_without_repeating(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.silent = True
+    assert not c.turbo(5)["ok"]
+    assert t.steps() == [0xA2]
+    assert c.programs.active is None
+
+
+def test_programme_waits_then_stops_if_shutdown_burn_stalls(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    c.config["burn_off_on_stop"] = True
+    t.freeze = True
+    assert c.stop_heater()["ok"]
+    assert t.steps() == [0xA2, 0xA1]
+    assert c.programs.active is None
+
+
+def test_programme_restore_retry_does_not_repeat_unconfirmed_press(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    import heater_app.programs as programs
+    c, t = _abba(make_ctrl, value=9, top=10)
+    assert c.turbo(5)["ok"]
+    t.freeze = True
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    monkeypatch.setattr(programs, "FINISH_RETRY_S", 1.0)
+    assert not c.cancel_program()["ok"]
+    assert wait_for(lambda: c.programs._finishing["attempts"] >= 2, 4)
+    time.sleep(0.25)
+    assert t.steps() == [0xA2, 0xA3]
+
+
+def test_programme_confirms_each_step_and_restores(make_ctrl):
+    c, t = _abba(make_ctrl, value=7, top=10)
+    assert c.turbo(5)["ok"]
+    assert c.snapshot(0)["state"]["set_level"] == 10
+    assert c.cancel_program()["ok"]
+    assert c.snapshot(0)["state"]["set_level"] == 7
+    assert t.reported_before_press == [7, 8, 9, 10, 9, 8]
+
+
+def test_stop_interrupts_unconfirmed_programme_step(make_ctrl):
+    import threading
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.freeze = True
+    worker = threading.Thread(target=c.turbo, args=(5,))
+    worker.start()
+    assert wait_for(lambda: t.steps() == [0xA2])
+    assert c.stop_heater(skip_burn_off=True)["ok"]
+    worker.join(3)
+    assert not worker.is_alive()
+    assert t.steps() == [0xA2, 0xA1]
 
 
 def test_levels_are_stepped_one_at_a_time_and_confirmed(make_ctrl):

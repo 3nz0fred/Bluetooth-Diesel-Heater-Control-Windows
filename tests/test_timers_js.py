@@ -25,6 +25,12 @@ def test_nothing_is_made_up_before_the_heater_reports():
     assert len(week) == 7 and not any(t["enabled"] for t in week)
 
 
+def test_overnight_rule_is_specific_to_bd39():
+    args = f"{json.dumps(SPEC)}, [{{enabled:true,on:1320,off:360}}]"
+    assert "same day" in node(f"T.problem({args}, 'HCALORY2')")
+    assert node(f"T.problem({args}, 'HCALORY12')") == ""
+
+
 def test_an_unfinished_timer_cannot_be_saved():
     on = {"enabled": True, "on": 60, "off": 60, "mode": None, "value": None}
     assert "differ" in node(f"T.problem({json.dumps(SPEC)}, [{json.dumps(on)}])")

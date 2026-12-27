@@ -164,6 +164,10 @@ class CBFFProtocol(Protocol):
             return [self._out(build_feaa(0x01, 0x01 if on else 0x00, bytes((raw[11], raw[12], 0xFF, 0xFF))))]
         return self._run(on, s.mode, self._param_for(s.mode))
 
+    def supports_programmes(self) -> bool:
+        # Displaying a previously reported mode does not grant permission to select it.
+        return self._metadata and (self._modes is None or bool(self._modes & 1))
+
     def _vent_supported(self) -> bool:
         offered = self._board in FAN_BOARDS if self._modes is None else bool(self._modes & 4)
         return self.allow_ventilation or offered or self.state.mode == "ventilation"

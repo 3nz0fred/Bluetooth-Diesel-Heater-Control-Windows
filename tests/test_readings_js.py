@@ -1,4 +1,5 @@
 """Where the dashboard puts each extra reading (web/readings.js). Needs Node; skipped without it."""
+import csv
 import json
 import shutil
 import subprocess
@@ -19,6 +20,21 @@ def node(code):
 
 INFO = {"Firmware": "2.1", "Fan speed": "2450 rpm", "Fuel pump": "2.1 Hz", "Outlet temp": "80 °C",
         "Something new": "7", "Run state (raw)": "3", "Tank": "", "Clock last set": "10:19"}
+
+
+def test_heating_levels_exclude_fan_and_unsupported_power_steps():
+    spec = "{modes:['level'],level_range:[3,9],level_step:2}"
+    assert node(f"R.heatingLevels({spec}, 'running')") == [3, 5, 7, 9]
+    assert node(f"R.heatingLevels({spec}, 'ventilation')") == []
+    assert node("R.heatingLevels({modes:['temperature']}, 'running')") == []
+    assert node("R.heatingLevels(null, 'unknown')") == []
+
+
+def test_exchanger_support_follows_decoder_not_sample_availability():
+    with (ROOT / "tests/fixtures/reading-support.csv").open(encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    families = [row["family"] for row in rows] + [None]
+    assert node(f"{json.dumps(families)}.map(R.hasExchanger)") == [row["exchanger"] == "true" for row in rows] + [False]
 
 
 def test_each_reading_goes_beside_its_part_or_in_a_tile_or_in_the_facts():

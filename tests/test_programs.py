@@ -64,6 +64,16 @@ def test_burn_off_on_start_runs_once_per_heating_cycle():
     assert e.tick(st(level=5), T0 + 1000) == [("level", 10)]           # next start: again
 
 
+def test_restricted_heater_skips_both_automatic_burns_but_stops():
+    e = engine(burn_off_on_start=True, burn_off_on_stop=True)
+    s = st(mode="temperature", temp=22)
+    assert e.tick(st(phase="standby"), T0) == []
+    assert e.tick(s, T0 + 1, allow_burn=False) == []
+    assert not e.busy()
+    assert e.tick(s, T0 + 2, allow_burn=True) == []  # no delayed start
+    assert e.request_stop(s, T0 + 3, skip_burn_off=True) == [("power", False)]
+
+
 def test_stop_runs_burn_off_first_when_enabled():
     e = engine(burn_off_on_stop=True, burn_off_minutes=5)
     assert e.request_stop(st(level=3), T0) == [("level", 10)]

@@ -12,11 +12,12 @@
     return spec.reported ? null : Array.from({ length: spec.count }, () => blank(spec));
   }
   /* Why the list can't be sent yet, or ''. The app checks again before sending. */
-  function problem(spec, items) {
+  function problem(spec, items, family) {
     for (let i = 0; i < items.length; i++) {
       const t = items[i], name = spec.per_day ? DAYS[i] : `Timer ${i + 1}`;
       if (!t.enabled) continue;
       if (!spec.run_time && t.on === t.off) return `${name}: the start and stop times must differ.`;
+      if (family === 'HCALORY2' && !spec.run_time && t.on > t.off) return `${name}: the stop time must be later on the same day.`;
       if (spec.modes.length && !t.mode) return `${name}: choose what the heater should do.`;
       if (spec.modes.length && t.mode && t.value == null) return `${name}: enter a level or target.`;
     }
@@ -130,7 +131,7 @@
   function state() {
     const spec = root.caps().timers;
     root.$('timerAdd').hidden = spec.per_day || spec.fixed || T.draft.length >= spec.count;
-    const why = problem(spec, T.draft);
+    const why = problem(spec, T.draft, root.S.snap?.family);
     root.$('timerState').textContent = why || (T.dirty ? 'Not saved to the heater yet.' : '');
     root.$('timerSave').disabled = !T.dirty || !!why || !root.controllable();
     root.$('timerUndo').hidden = !T.dirty;

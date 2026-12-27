@@ -57,6 +57,7 @@ const bridge = (() => {
 
 /* ---------------- units & colour ---------------- */
 const st = () => (S.snap && S.snap.state) || null;
+const programmesSupported = () => !!S.snap?.programmes_supported && !S.snap.stop_only && !S.snap.controls_locked;
 const caps = () => (S.snap && S.snap.caps) || null;
 const shown = () => (S.snap && S.snap.shown) || {};
 const useUnits = () => Fmt.use(shown(), S.cfg && S.cfg.clock_12h);
@@ -772,7 +773,7 @@ function openTurboSheet() {
   const choices = [[15, '15 minutes'], [30, '30 minutes'], [60, '60 minutes'], [0, 'Until changed']];
   openModal({
     title: 'Turbo duration',
-    bodyHtml: '<p class="muted">Run at full power (level 10), then return to your previous setting.</p><div class="turbo-choices" id="turboChoices"></div>',
+    bodyHtml: '<p class="muted">Run at full power, then return to your previous setting.</p><div class="turbo-choices" id="turboChoices"></div>',
     buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }],
   });
   const box = $('turboChoices');
@@ -1010,7 +1011,7 @@ function renderReadings(s) {
   const age = S.snap ? S.snap.status_age : null;
   const stale = !!(S.snap && (S.snap.link === 'reconnecting' || (S.snap.link === 'connected' && age != null && age > 6)));
   if (s) {
-    primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
+    if (Readings.hasExchanger(S.snap?.family)) primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
     const pv = (s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
     if (pv != null && pv > 16.0) S.prevAlert.is24v = true;
     const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
@@ -1098,13 +1099,13 @@ function renderReadings(s) {
       const burn = prog === 'burn_off' || prog === 'shutdown' || (s && s.phase === 'cleaning');
       const due = !!(u.soot_due && !burn);
       sc.classList.toggle('is-danger', due);
-      const badgeTxt = burn ? 'Burning off' : due ? 'Burn-off due' : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
+      const badgeTxt = burn ? 'Burning off' : due ? (programmesSupported() ? 'Burn-off due' : 'High') : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
       const advice = burn
         ? 'High-heat burn-off clearing carbon deposits.'
-        : due
+        : !programmesSupported() ? 'Estimated from heating time and power.' : due
           ? 'Run a Burn-off to keep the glow-plug screen clean.'
           : 'Low levels build soot; full power or Burn-off clears it.';
-      const none = !!caps() && !caps().modes.length;
+      const none = !programmesSupported();
       const sHtml =
         `<canvas class="soot-canvas" id="sootCanvas" width="192" height="192"></canvas>` +
         `<div class="fs-col">` +
@@ -1127,11 +1128,14 @@ function renderReadings(s) {
 /* Hours the fuel would last at each level (the glass heater's fuel panel) */
 function hourBars(u, level) {
   const k = u.factor * (FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).rateFactor;
-  const n = Math.max(2, caps() ? caps().level_range[1] : 10);          // the highest level is full power, also on heaters with fewer
-  const hrs = Array.from({ length: n }, (_, i) => u.fuel_left_l / ((u.lph_min + (u.lph_max - u.lph_min) * i / (n - 1)) * k));
+  const levels = programmesSupported() ? Readings.heatingLevels(caps(), st()?.phase) : [];
+  if (!levels.length) return '';
+  const span = Math.max(1, caps().level_range[1] - 1);
+  const hrs = levels.map(l => u.fuel_left_l / ((u.lph_min + (u.lph_max - u.lph_min) * (l - 1) / span) * k));
   const top = Math.max(...hrs, 0.1);
-  return `<div class="bars" role="img" aria-label="Hours left at each level, from ${Math.round(hrs[0])} at level 1 to ${Math.round(hrs[n - 1])} at level ${n}">` + hrs.map((h, i) =>
-    `<div class="${i + 1 === level ? 'is-now' : ''}"><i style="height:${Math.max(3, h / top * 52).toFixed(0)}px"></i>${Math.round(h)} h<br>L${i + 1}</div>`).join('') + '</div>';
+  const description = levels.map((l, i) => `L${l}: ${Math.round(hrs[i])} h`).join(', ');
+  return `<div class="bars" role="img" aria-label="Estimated hours, ${description}">` + hrs.map((h, i) =>
+    `<div class="${levels[i] === level ? 'is-now' : ''}"><i style="height:${Math.max(3, h / top * 52).toFixed(0)}px"></i>${Math.round(h)} h<br>L${levels[i]}</div>`).join('') + '</div>';
 }
 $('fuelCard').addEventListener('click', (e) => {
   if (e.target.closest('#dashRefillBtn')) openRefillModal();
@@ -1522,6 +1526,8 @@ function renderQuick(s) {
     || Date.now() < (S.powerHoldUntil || 0) || Date.now() < (S.quickHoldUntil || 0)
     || ['cooldown', 'ventilation', 'priming', 'shutting_down', 'cleaning', 'waiting'].includes(phase)
     || (s && s.mode === 'start_stop');
+  $('turboBtn').hidden = !turboOn && !programmesSupported();
+  $('burnBtn').hidden = !burnOn && !programmesSupported();
   $('turboBtn').disabled = !ok || (blocked && !turboOn);
   $('burnBtn').disabled = !ok || (blocked && !burnOn);
   const pump = c && live() && Sections.find(c.settings, 'fuel_pump');
@@ -1530,6 +1536,7 @@ function renderQuick(s) {
   const pb = $('primeBtn');
   const showPrime = !!(c && c.supports_priming);
   pb.hidden = !showPrime;
+  $('quick').hidden = !showPrime && !pump && !turboOn && !burnOn && !programmesSupported();
   if (showPrime) {
     pb.classList.toggle('is-active', priming);
     $('primeTitle').textContent = S.pending.prime ? (priming ? 'Starting pump…' : 'Stopping pump…')
@@ -1683,8 +1690,8 @@ function miniPanes() {
 function bigPanes() {
   return [
     { title: 'Room and target', frac: 3, minSpan: 4, empty: [10, 25], tickUnit: '°', series: miniPanes()[0].series },
-    { title: 'Heat exchanger', frac: 1.4, minSpan: 20, empty: [0, 100], tickUnit: '°',
-      series: [{ name: 'Heat exchanger', get: tempSeries('case'), color: S.colors.ember, unit: unit(), digits: 0 }] },
+    ...(Readings.hasExchanger(S.snap?.family) ? [{ title: 'Heat exchanger', frac: 1.4, minSpan: 20, empty: [0, 100], tickUnit: '°',
+      series: [{ name: 'Heat exchanger', get: tempSeries('case'), color: S.colors.ember, unit: unit(), digits: 0 }] }] : []),
     { title: 'Supply voltage', frac: 1, minSpan: 1, empty: [11, 14],
       series: [{ name: 'Supply', get: (p) => p.voltage, color: S.colors.steel, unit: 'V' }] },
   ];
@@ -1699,7 +1706,7 @@ function renderLegend(box, entries) {
 let _chartSig = '';
 function renderCharts(force = false) {
   const lastH = S.history.length ? S.history[S.history.length - 1].seq : 0;
-  const sig = `${S.view}|${S.panelShown}|${S.scene}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${lookKey()}|${Fmt.key()}`;
+  const sig = `${S.snap?.family}|${S.view}|${S.panelShown}|${S.scene}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${lookKey()}|${Fmt.key()}`;
   if (!force && sig === _chartSig) return;
   _chartSig = sig;
   const heatGrad = `background:linear-gradient(90deg, ${heatColor(10)}, ${heatColor(22)}, ${heatColor(32)})`;
@@ -1710,7 +1717,7 @@ function renderCharts(force = false) {
   if (S.view === 'history') {
     const tip = drawChart($('bigChart'), bigPanes(), S.range, S.hoverX);
     renderLegend($('seriesToggles'), [['Room', heatGrad], ['Target', `color:${S.colors.amber}`, true],
-      ['Heat exchanger', `background:${S.colors.ember}`], ['Supply voltage', `background:${S.colors.steel}`]]);
+      ...(Readings.hasExchanger(S.snap?.family) ? [['Heat exchanger', `background:${S.colors.ember}`]] : []), ['Supply voltage', `background:${S.colors.steel}`]]);
     const box = $('chartTip');
     if (tip && tip.rows.length) {
       const d = new Date(tip.t * 1000);
@@ -1967,7 +1974,7 @@ async function saveConfig(patch) {
 const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
 /* App settings that only make sense for some heaters: while one is connected, only its own are shown. */
 function updateFanOptInUi() {
-  const c = live() ? caps() : null; $('programSheet').hidden = !!c && !c.modes.length;
+  const c = live() ? caps() : null; $('programSheet').hidden = !!c && !programmesSupported();
   const row = (id) => $(id).closest('.row');
   const locked = !!(S.snap && S.snap.controls_locked);          // a refused PIN: show where to enter the right one
   if (locked && !S.pinShown) row('cfgPin').closest('details').open = true;
@@ -2498,7 +2505,7 @@ function partWords(s, p, u) {
   return { fan: Readings.word(sent.fan, p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
     pump: Readings.word(sent.pump, unsaid(s && s.pump_on, 'ignition') || (p.pump ? 'Running' : 'Off')),
     burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : 'Off',
-    exchanger: s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--',
+    exchanger: !Readings.hasExchanger(S.snap?.family) ? '' : s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--',
     tank: S.cfg && S.cfg.label_fuel === false ? '' : Fmt.fuelTag(u), soot: S.cfg && S.cfg.label_soot === false ? '' : Fmt.sootTag(u) };
 }
 function renderScene() {
@@ -2509,7 +2516,7 @@ function renderScene() {
   const s = S.panelShown ? st() : null, u = S.panelShown && S.snap ? S.snap.usage : null, p = heaterParts(s);
   if (live) {
     const words = partWords(s, p, u);
-    for (const t of TAGS) if (t.lastChild.textContent !== words[t.dataset.part]) {
+    for (const t of TAGS) if (t.lastChild.textContent !== words[t.dataset.part] || t.hidden !== !words[t.dataset.part]) {
       t.lastChild.textContent = words[t.dataset.part];
       t.hidden = !words[t.dataset.part];
       Scene.poke();
@@ -2545,7 +2552,7 @@ function renderStill(s, u, p) {
     <clipPath id="stillTank"><rect x="690" y="22" width="186" height="110" rx="20"/></clipPath>
     <rect x="690" y="${132 - 110 * tank}" width="186" height="${110 * tank}" fill="${u && u.low ? 'var(--h5)' : fuel}" clip-path="url(#stillTank)"/>
     <rect x="690" y="22" width="186" height="110" rx="20" fill="none" stroke="${line}" stroke-width="2"/><rect x="820" y="10" width="34" height="12" rx="4" fill="${line}"/>
-    ${label(40, 'Fan', w.fan)}${label(222, 'Burner', w.burner)}${label(548, 'Exchanger', w.exchanger)}${label(366, 'Fuel pump', w.pump)}${label(180, 'Glow plug', w.plug, 2)}${w.tank ? label(690, 'Fuel', w.tank) : ''}${w.soot ? label(366, 'Soot', w.soot, 2) : ''}`;
+    ${label(40, 'Fan', w.fan)}${label(222, 'Burner', w.burner)}${w.exchanger ? label(548, 'Exchanger', w.exchanger) : ''}${label(366, 'Fuel pump', w.pump)}${label(180, 'Glow plug', w.plug, 2)}${w.tank ? label(690, 'Fuel', w.tank) : ''}${w.soot ? label(366, 'Soot', w.soot, 2) : ''}`;
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-to]');

@@ -185,6 +185,14 @@ class Protocol(ABC):
         """Why nothing but Stop can be used: a fault to clear first, a password to enter."""
         return None
 
+    def supports_programmes(self) -> bool:
+        return "level" in self.capabilities().modes
+
+    def can_auto_burn(self) -> bool:
+        # A relative command needs a known starting step. Never delay Stop to find it.
+        return (not self.stop_only and not self.controls_locked and self.supports_programmes()
+                and (self.capabilities().absolute_level or self.step_value("level") is not None))
+
     def open_modes(self) -> List[str]:
         """The modes that can be chosen right now: the rest are shown, but can't be pressed."""
         if self.stop_only:

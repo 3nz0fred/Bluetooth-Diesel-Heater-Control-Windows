@@ -27,6 +27,23 @@ def test_captured_replies():
     assert not p.parse(report(0xDD, 0, 9, 3))              # no such level
 
 
+def test_automatic_burn_waits_for_a_usable_level_on_stepped_heaters():
+    p = FDIKProtocol()
+    assert p.parse(report(0xBD, 1, 50, 12))
+    assert p.parse(report(0xDD, 1, 22, 4))
+    assert p.supports_programmes() and not p.can_auto_burn()
+    assert p.parse(ECHO) and p.can_auto_burn()
+
+
+def test_turbo_reaches_six_from_three_with_three_steps():
+    from heater_app.controller import HeaterController
+    from heater_app.programs import ProgramEngine
+    p = FDIKProtocol()
+    assert p.parse(report(0xBD, 1, 50, 12)) and p.parse(ECHO)
+    actions = ProgramEngine(dict).start_turbo(p.state, 1, 5)
+    assert HeaterController._frames_for(p, actions) == [H("aa5503bb02bf")] * 3
+
+
 def test_modes_steps_and_target():
     p = FDIKProtocol()
     p.parse(report(0xBD, 1, 50, 12))
