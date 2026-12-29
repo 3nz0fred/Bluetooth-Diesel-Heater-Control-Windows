@@ -31,6 +31,11 @@
     const litres = (n) => { const o = spec.options.find((x) => x[0] === n); return (o && parseFloat(o[1])) || null; };
     return { sizes: spec.options.map((x) => litres(x[0])).filter(Boolean), now: litres((settings || {})[spec.key]) };
   }
-  const api = { of, find, tank };
+  function canPickTurbo(snap, owner) {
+    return !!owner && owner === snap?.device?.address && snap.link === 'connected'
+      && !!snap.fresh && snap.status_age != null && !!snap.state && !!snap.programmes_supported
+      && !snap.stop_only && !snap.controls_locked;
+  }
+  const api = { of, find, tank, canPickTurbo };
   if (typeof module !== 'undefined') module.exports = api; else window.Sections = api;
 })();

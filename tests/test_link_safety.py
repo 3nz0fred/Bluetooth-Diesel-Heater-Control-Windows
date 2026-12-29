@@ -86,6 +86,32 @@ def drop(c, t, stay_down=True):
 OTHER = "AA:BB:CC:DD:EE:01"
 
 
+def test_automatic_burn_settings_do_not_follow_same_name_heater():
+    a, b = Heater(), Heater()
+    b.on = False
+    cfg = dict(CFG, last_device=ADDR, burn_off_on_start=True, burn_off_on_stop=True)
+    saved = {}
+    c = HeaterController(cfg, transport_factory=lambda addr: a if addr == ADDR else b,
+                         save_config=saved.update)
+    try:
+        connected(c)
+        assert cfg["burn_off_on_start"] and cfg["burn_off_on_stop"]
+        assert c.connect(OTHER, "Heater")["ok"]
+        assert wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+        assert wait_for(lambda: c.snapshot()["state"]["phase"] == "standby")
+        time.sleep(1.3)
+        b.on = True
+        assert wait_for(lambda: c.snapshot()["state"]["phase"] == "running")
+        time.sleep(0.5)
+        assert build(4, 10) not in b.writes
+        assert c.stop_heater()["ok"]
+        assert STOP in b.writes and build(4, 10) not in b.writes
+        assert saved["last_device"] == OTHER
+        assert not saved["burn_off_on_start"] and not saved["burn_off_on_stop"]
+    finally:
+        c.shutdown()
+
+
 def test_pending_restore_survives_disconnect_until_original_confirms(tmp_path):
     a, b = Heater(), Heater()
     store = ProgramStore(tmp_path / "programme.json")

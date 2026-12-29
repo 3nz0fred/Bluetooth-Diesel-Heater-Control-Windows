@@ -127,6 +127,7 @@ class HeaterController:
         self._devices: list = []
         self._scanning = False
         self._device: Optional[dict] = None
+        self._burn_device = config.get("last_device")
         self._demo = False
         self._proto: Optional[Protocol] = None
         self._transport = None
@@ -196,6 +197,8 @@ class HeaterController:
                 "notice": self._notice,
                 "last_device": self.config.get("last_device", ""),
                 "last_device_name": self.config.get("last_device_name", ""),
+                "burn_off_on_start": bool(self.config.get("burn_off_on_start")),
+                "burn_off_on_stop": bool(self.config.get("burn_off_on_stop")),
             }
 
     def _note_visible_changes(self) -> None:
@@ -1121,6 +1124,13 @@ class HeaterController:
                     for f in backlog:
                         if proto.parse(f):
                             self._status_at, self._fresh = time.monotonic(), True
+                    # Bind automatic burns before the first live status can start a programme.
+                    if self._device and not self._demo:
+                        address = self._device["address"]
+                        if self._burn_device and self._burn_device != address:
+                            self.config["burn_off_on_start"] = False
+                            self.config["burn_off_on_stop"] = False
+                        self._burn_device = address
                     self._proto = proto
                 for f in proto.take_pending():
                     await self._write(write_uuid, f, "handshake")

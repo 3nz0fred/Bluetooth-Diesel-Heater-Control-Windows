@@ -1,12 +1,14 @@
 # Resume here — manufacturer compatibility
 
-**3.4.0-beta.6** (Android build 32). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
+**3.4.0-beta.7** (Android build 33). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
 
 The P02 checks passed 623 Windows and 9,358 Android tests. P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
 ## Verified changes
+
+- Beta.6 release notes warn that automatic burn switches carry over to another heater. Beta.7 P03 changes reset both on a change of heater, hide programme settings during reconnect and bind an open Turbo choice to the current device.
 
 - P02 controller simulations complete for beta.6. Both platforms reject a queued V2.1 burn after capability withdrawal, keep Stop available, wait for a delayed FDIK level change on cancellation and keep a pending restore with its original address. See the checklist for wire traces and test names. The published beta.5 binaries predate these fixes.
 

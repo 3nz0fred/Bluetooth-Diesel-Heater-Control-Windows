@@ -17,6 +17,15 @@ def js(expression, *args):
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 
 
+def test_turbo_choice_belongs_to_one_live_heater():
+    live = dict(device={"address": "A"}, link="connected", fresh=True, status_age=0,
+                state={"phase": "running"}, programmes_supported=True)
+    cases = [live] + [dict(live, **change) for change in (
+        {"device": {"address": "B"}}, {"fresh": False}, {"link": "reconnecting"},
+        {"stop_only": "restricted"}, {"controls_locked": "locked"}, {"programmes_supported": False})]
+    assert js("a.map(s => S.canPickTurbo(s, 'A'))", *cases) == [True] + [False] * 6
+
+
 def specs(*keys):
     return [{"key": k, "group": "installer" if k == "pump_type" else ""} for k in keys]
 

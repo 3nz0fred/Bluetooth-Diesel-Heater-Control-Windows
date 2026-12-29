@@ -786,6 +786,8 @@ function bindHoldButton(btn, needsHold, onFire) {
 }
 
 function openTurboSheet() {
+  const owner = S.snap?.device?.address;
+  if (!Sections.canPickTurbo(S.snap, owner)) return;
   const choices = [[15, '15 minutes'], [30, '30 minutes'], [60, '60 minutes'], [0, 'Until changed']];
   openModal({
     title: 'Turbo duration',
@@ -793,11 +795,17 @@ function openTurboSheet() {
     buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }],
   });
   const box = $('turboChoices');
+  box.dataset.owner = owner;
   for (const [m, label] of choices) {
     const b = document.createElement('button');
     b.className = 'btn btn-quiet';
     b.textContent = label;
-    b.addEventListener('click', () => { closeModal(); holdQuick(); runAction('turbo', [m], 'start turbo'); });
+    b.addEventListener('click', () => {
+      closeModal();
+      if (!Sections.canPickTurbo(S.snap, owner) || !isOn(st()) || $('turboBtn').disabled || prog().program === 'turbo') return;
+      holdQuick();
+      runAction('turbo', [m], 'start turbo');
+    });
     box.append(b);
   }
 }
@@ -1989,7 +1997,8 @@ async function saveConfig(patch) {
 const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
 /* App settings that only make sense for some heaters: while one is connected, only its own are shown. */
 function updateFanOptInUi() {
-  const c = live() ? caps() : null; $('programSheet').hidden = !!c && !programmesSupported();
+  const c = live() ? caps() : null;
+  $('programSheet').hidden = !!S.snap && S.snap.link !== 'idle' && (!c || !programmesSupported());
   const row = (id) => $(id).closest('.row');
   const locked = !!(S.snap && S.snap.controls_locked);          // a refused PIN: show where to enter the right one
   if (locked && !S.pinShown) row('cfgPin').closest('details').open = true;
@@ -2617,8 +2626,14 @@ function apply(snap) {
   }
   S.seq = snap.seq;
   S.snap = snap;
+  const choices = $('turboChoices');
+  if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) closeModal();
   useUnits();
   if (S.cfg && snap.last_device != null) {
+    if (snap.last_device !== S.cfg.last_device) {
+      S.cfg.burn_off_on_start = $('cfgBoStart').checked = !!snap.burn_off_on_start;
+      S.cfg.burn_off_on_stop = $('cfgBoStop').checked = !!snap.burn_off_on_stop;
+    }
     S.cfg.last_device = snap.last_device;
     S.cfg.last_device_name = snap.last_device_name || '';
   }
