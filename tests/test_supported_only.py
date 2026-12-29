@@ -237,6 +237,25 @@ def test_programme_rechecks_support_before_power_on(connected):
     assert [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1] == [0]
 
 
+def test_emergency_after_level_cancels_pending_power_on(connected):
+    from concurrent.futures import ThreadPoolExecutor
+    c, t = connected(v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
+    before = len(t.writes)
+
+    def powers():
+        return [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        start = pool.submit(c.turbo, 5)
+        assert wait_for(lambda: bool(powers()))
+        assert powers() == [0]
+        assert c.emergency_stop()["ok"]
+        assert not start.result(timeout=5)["ok"]
+    time.sleep(0.6)
+    assert len(powers()) >= 2 and all(power == 0 for power in powers())
+
+
 def test_manual_refusal_preserves_existing_programme(connected):
     c, t = connected(v21=True, mode_mask=1)
     assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
@@ -248,6 +267,38 @@ def test_manual_refusal_preserves_existing_programme(connected):
     assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["temperature"])
     assert not c.burn_off_now(5)["ok"]
     assert c.programs.save_state() == before
+
+
+@pytest.mark.parametrize("after_send", [False, True])
+def test_auto_burn_rechecks_mask(connected, after_send):
+    c, t = connected({"burn_off_on_start": True}, v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot()["programmes_supported"])
+    before = len(t.writes)
+    running = bytearray(IDLE)
+    running[10:13] = bytes((2, 1, 3))
+    running[-1] = sum(running[:-1]) & 255
+    details = bytearray(21)
+    details[18] = 0x82
+    t.status = bytes(running)
+
+    def powers():
+        return [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+
+    def reports():
+        if not after_send:
+            t.on_frame(t.status)
+        t.on_frame(build_feaa(0x80, 3, bytes(details)))
+
+    if after_send:
+        c._loop.call_soon_threadsafe(t.on_frame, t.status)
+        assert wait_for(lambda: powers() == [1])
+    c._loop.call_soon_threadsafe(reports)
+    assert wait_for(lambda: c.snapshot()["state"]["phase"] == "running" and not c.snapshot()["programmes_supported"])
+    time.sleep(0.6)
+    assert powers() == ([1] if after_send else [])
+    assert c.programs.busy() == after_send
+    assert c.stop_heater(True)["ok"]
+    assert powers() == ([1, 0] if after_send else [0])
 
 
 def test_v21_automatic_burns_never_replace_stop_on_restricted_heater(connected):

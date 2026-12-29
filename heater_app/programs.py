@@ -184,6 +184,9 @@ class ProgramEngine:
                 or bool(f and f["kind"] == "stop" and f["state"] == "running")
                 or bool(self.active and self.active.then == "stop"))
 
+    def restore_owed(self) -> bool:
+        return self._pending_restore() is not None
+
     def retry_owed(self, now: float) -> None:
         """Resumed in a new session: an unconfirmed or failed ending gets its full number of tries again."""
         if self.emergency_active():
@@ -215,7 +218,7 @@ class ProgramEngine:
             self._start_at = None
         return self._start_at is not None
 
-    def _finish_tick(self, s: HeaterState, now: float) -> List[Action]:
+    def _finish_tick(self, s: HeaterState, now: float, confirm_restore: bool = True) -> List[Action]:
         f = self._finishing
         if not f or f["state"] == "failed":
             return []
@@ -224,7 +227,7 @@ class ProgramEngine:
         elif not is_heating(s):
             done = True  # stopped elsewhere: a restore now could restart some heaters
         else:
-            done = _matches(s, f["action"])
+            done = confirm_restore and _matches(s, f["action"])
         if done:
             self._finishing = None
             return []
@@ -247,7 +250,8 @@ class ProgramEngine:
             self._burned_this_cycle = False
         return started
 
-    def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True) -> List[Action]:
+    def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True,
+             confirm_restore: bool = True) -> List[Action]:
         e = self._emergency
         if e and e["state"] == "sending":
             self._seen, self._was_running = True, s.phase == "running"
@@ -265,7 +269,7 @@ class ProgramEngine:
             return []
 
         self._start_pending(s, now)
-        actions = self._finish_tick(s, now)
+        actions = self._finish_tick(s, now, confirm_restore)
         self._cool_from = (self._cool_from if self._cool_from is not None else s.case_temp) \
             if s.phase == "cooldown" else None
 

@@ -86,6 +86,37 @@ def drop(c, t, stay_down=True):
 OTHER = "AA:BB:CC:DD:EE:01"
 
 
+def test_pending_restore_survives_disconnect_until_original_confirms(tmp_path):
+    a, b = Heater(), Heater()
+    store = ProgramStore(tmp_path / "programme.json")
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: a if addr == ADDR else b,
+                         program_store=store)
+    try:
+        connected(c)
+        assert c.turbo(5)["ok"]
+        assert wait_for(lambda: c.snapshot()["state"]["set_level"] == 10)
+        drop(c, a)
+        assert not c.connect(OTHER, "Heater")["ok"]
+        assert not b.writes
+        a.fail_connect = None
+        assert up(c) and wait_for(lambda: c.snapshot()["fresh"])
+        a.deaf = True
+        assert c.cancel_program()["ok"]
+        assert build(4, 5) in a.writes
+        assert not c.connect(OTHER, "Heater")["ok"]
+        assert c.disconnect()["ok"]
+        assert not c.connect(OTHER, "Heater")["ok"]
+        assert store.load()["address"] == ADDR and not b.writes
+        a.deaf = False
+        connected(c)
+        assert wait_for(lambda: a.level == 5 and not c.programs.busy(), 12)
+        assert c.connect(OTHER, "Heater")["ok"]
+        assert wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+        assert build(4, 5) not in b.writes
+    finally:
+        c.shutdown()
+
+
 def test_emergency_during_switch_keeps_original_target(tmp_path):
     a, b = Heater(), Heater()
     closing = asyncio.Event()

@@ -1,12 +1,16 @@
 # Resume here — manufacturer compatibility
 
-**3.4.0-beta.4 published** (Windows f565751, Android 52d2509, build 30). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. FDIK programme retries now count valid setting reports separately. Both repositories use feature/beta.
+**3.4.0-beta.6** (Android build 32). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
 
-The release suites passed 602 Windows and 9,345 Android tests. Post-release P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
+The P02 checks passed 623 Windows and 9,358 Android tests. P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
 ## Verified changes
+
+- P02 controller simulations complete for beta.6. Both platforms reject a queued V2.1 burn after capability withdrawal, keep Stop available, wait for a delayed FDIK level change on cancellation and keep a pending restore with its original address. See the checklist for wire traces and test names. The published beta.5 binaries predate these fixes.
+
+- P02 after beta.5. On both simulated V2.1 controllers, an emergency stop after the first Turbo level frame cancelled the request. The trace contained at least two run frames, all with power off, through 600 ms after cancellation. See emergency_after_level_cancels_pending_power_on.
 
 - Windows and Android block manual Turbo and burn-off if manual heating is unavailable. V2.1 waits for metadata and honours an explicit mask even if the previously reported mode is still displayed. Without an explicit mask, a completed metadata reply retains the board fallback.
 - Automatic startup and pre-stop burns skip restricted profiles and stepped controllers without a usable level. The supported stop still goes out. Synthetic V2.1 tests check outgoing run commands.
@@ -38,8 +42,8 @@ Pop-Location
 
 ## Next work in order
 
-1. P02. Test automatic batches changing eligibility mid-dispatch, cancellation after partial sends and switching with a pending restore. Local post-beta.4 simulations cover interrupted shutdown, switching with a pending stop and emergencies during teardown. Both platforms now require fresh power status before a reconnect toggle. Windows also rejects late callbacks from old subscriptions. Verify on hardware before claiming device support.
-2. Finish P03 and M04–06 with isolated demo screens. Check stale dialogs, cancellation access, unsupported rows, chart layout, tracking off and reconnect. Check legacy V2.1 units that might never answer the details request.
+1. P03. Check all programme entry points, especially reconnect, stop-only devices and cancellation while a restore is waiting. Physical validation of P02 remains open.
+2. Finish M04–06 with isolated demo screens. Check stale dialogs, cancellation access, unsupported rows, chart layout, tracking off and reconnect. Check legacy V2.1 units that might never answer the details request.
 3. Extend M01–03. Windows tests/fixtures/reading-support.csv and Android app/src/test/resources/reading-support.csv are identical independent expectations for exchanger support only. Compare hashes after edits. Complete feature evidence per model.
 4. T01. Verify V2.1 timer creation rights independently of live modes. Preserve timer-only Smart and unknown schedules. Then follow the checklist's release gates.
 

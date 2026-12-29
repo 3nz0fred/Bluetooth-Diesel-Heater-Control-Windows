@@ -7,6 +7,13 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.6] - 2026-12-29
+
+### Fixed
+- Automatic burn-off rechecks heating controls before sending. If the heater withdraws level control, Stop skips the optional level restore.
+- Cancelling a stepped programme waits for an outstanding level change before treating the old setting as restored.
+- Switching heaters waits for an unconfirmed restore on the original heater. Reconnect to that heater to finish the restore, even if another heater has the same name.
+
 ## [3.4.0-beta.5] - 2026-12-27
 
 ### Fixed

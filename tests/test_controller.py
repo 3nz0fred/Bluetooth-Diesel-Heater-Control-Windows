@@ -644,6 +644,7 @@ class SixLevelTransport(FakeTransport):
         self.withhold_power = False
         self.drop_on_down = False
         self.drop_on_up = False
+        self.change_mode = False
         self.off = False
         self.stops = 0
 
@@ -676,10 +677,35 @@ class SixLevelTransport(FakeTransport):
                 if not self.withhold_power:
                     later(0.01, self.on_frame, report(0xBD, 0 if self.off else 1, 50, 12))
                 if not self.withhold_level:
-                    later(0.02, self.on_frame, report(0xDD, 0, self.shown, 3))
+                    setting = (1, 21) if self.change_mode and self.presses else (0, self.shown)
+                    later(0.02, self.on_frame, report(0xDD, *setting, 3))
             else:
                 later(0.01, self.on_frame, _status(state=0 if self.off else 0x85, setting=self.shown))
             self.shown = self.level
+
+
+@pytest.mark.parametrize("interrupt", ["mode", "emergency", "cancel"])
+def test_automatic_ramp_interruption(make_ctrl, interrupt):
+    c, t = make_ctrl(SixLevelTransport("FDIK"), {"burn_off_on_start": True})
+    t.off = True
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: (c.snapshot()["state"] or {}).get("set_level") == 3, 12)
+    t.change_mode = interrupt == "mode"
+    time.sleep(2)
+    t.off = False
+    assert wait_for(lambda: t.presses == [3])
+    if interrupt == "emergency":
+        assert c.emergency_stop()["ok"]
+        assert wait_for(lambda: t.off)
+    elif interrupt == "cancel":
+        result = c.cancel_program()
+        assert result["ok"], (result, t.presses)
+        assert wait_for(lambda: t.level == 3 and not c.programs.busy(), 18)
+    else:
+        assert wait_for(lambda: c.snapshot()["state"]["mode"] == "temperature")
+    time.sleep(1.5)
+    assert t.presses == ([3, 4] if interrupt == "cancel" else [3])
+    assert t.stops == int(interrupt == "emergency")
 
 
 @pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
@@ -703,6 +729,7 @@ def test_restore_reconnect_after_first_decrement(make_ctrl, family):
     assert not c.cancel_program()["ok"]
     assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
     assert t.level == 5 and t.presses == [3, 4, 5, 6]
+    assert not c.connect("AA:BB:CC:DD:EE:01", "Other heater")["ok"]
     t.fail_connect = None
     assert wait_for(lambda: c.snapshot()["fresh"] and t.level == 3 and not c.programs.busy(), 25)
     assert t.presses == [3, 4, 5, 6, 5, 4]
@@ -809,15 +836,13 @@ def test_saved_restore_matches_address_not_display_name(tmp_path, same_address):
     t = SteppingAbba(value=10, top=10)
     c = HeaterController(dict(CFG), transport_factory=lambda _: t, program_store=ProgramStore(path))
     try:
-        c.connect(address if same_address else "AA:BB:CC:DD:EE:01", "Test heater")
+        if not same_address:
+            assert not c.connect("AA:BB:CC:DD:EE:01", "Test heater")["ok"]
+            assert ProgramStore(path).load()["address"] == address and not t.writes
+        assert c.connect(address, "Test heater")["ok"]
         assert wait_for(lambda: c.snapshot()["fresh"], 10)
-        if same_address:
-            assert wait_for(lambda: t.value == 8 and not c.programs.busy(), 12)
-            assert t.steps() == [0xA3, 0xA3]
-        else:
-            assert not c.programs.busy()
-            assert not wait_for(lambda: bool(t.steps()), 5.5)
-            assert t.value == 10
+        assert wait_for(lambda: t.value == 8 and not c.programs.busy(), 12)
+        assert t.steps() == [0xA3, 0xA3]
     finally:
         c.shutdown()
 
