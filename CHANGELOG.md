@@ -7,6 +7,12 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.8] - 2026-12-29
+
+### Fixed
+- Power, programme and temperature controls now check the selected heater before dispatch. Switching heaters discards pending dial edits and delayed holds. Holding a keyboard key no longer repeats the command.
+- Reinstalling refreshes the launch arguments on the app's Desktop and Start menu shortcuts so old demo or development options do not carry over.
+
 ## [3.4.0-beta.7] - 2026-12-29
 
 ### Fixed

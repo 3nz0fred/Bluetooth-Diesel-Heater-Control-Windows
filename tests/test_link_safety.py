@@ -86,6 +86,33 @@ def drop(c, t, stay_down=True):
 OTHER = "AA:BB:CC:DD:EE:01"
 
 
+def test_old_bridge_commands_cannot_target_the_next_heater():
+    from heater_app.api import Api
+    a, b = Heater(), Heater()
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: a if addr == ADDR else b)
+    api = Api(c, c.config)
+    try:
+        connected(c)
+        def switch_then_start():
+            assert c.connect(OTHER, "Heater")["ok"]
+            assert wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+            return c.turbo(5)
+
+        assert not c.for_heater(ADDR, switch_then_start)["ok"]
+        for method, args in (("turbo", [5]), ("burn_off_now", []), ("power", [True]),
+                             ("stop_heater", []), ("cancel_program", []), ("emergency_stop", []),
+                             ("set_level", [10]), ("set_temp", [21]), ("prime_pump", [True])):
+            assert not api.heater_action(ADDR, method, args)["ok"]
+        assert not api.heater_action(None, "emergency_stop", [])["ok"]
+        assert not api.heater_action(OTHER, "disconnect", [])["ok"]
+        assert not c.programs.busy() and b.on and b.level == 5
+        assert STOP not in b.writes and build(4, 10) not in b.writes
+        assert api.heater_action(OTHER, "stop_heater", [])["ok"]
+        assert STOP in b.writes and not b.on
+    finally:
+        c.shutdown()
+
+
 def test_automatic_burn_settings_do_not_follow_same_name_heater():
     a, b = Heater(), Heater()
     b.on = False

@@ -26,6 +26,38 @@ def test_turbo_choice_belongs_to_one_live_heater():
     assert js("a.map(s => S.canPickTurbo(s, 'A'))", *cases) == [True] + [False] * 6
 
 
+def test_held_shortcut_and_delayed_target_cannot_follow_a_switch():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    hold = source[source.index("function bindHoldButton"):source.index("function openTurboSheet")]
+    nudge = source[source.index("function nudgeTarget"):source.index("$('tMinus').addEventListener")]
+    code = """
+    const events = {}, sent = [], timers = [];
+    const S = {snap:{device:{address:'A'}}, pending:{}, targetDraft:null};
+    const st=()=>({set_temp:20}), countsF=()=>false, dialRange=()=>[5,35], safeRender=()=>{};
+    const free=()=>true, sendTarget=v=>sent.push(v);
+    const setTimeout=f=>timers.push(f), clearTimeout=()=>{}, requestAnimationFrame=()=>0;
+    const btn={style:{setProperty(){}},classList:{add(){},remove(){}},setPointerCapture(){},
+        addEventListener(k,f){events[k]=f}};
+    """ + hold + nudge + """
+    bindHoldButton(btn,()=>true,()=>sent.push('hold'));
+    events.pointerdown({button:0});
+    nudgeTarget(1);
+    S.snap.device.address='B';
+    timers.splice(0).forEach(f=>f());
+    const stale=sent.splice(0);
+    events.pointerdown({button:0});
+    nudgeTarget(1);
+    timers.splice(0).forEach(f=>f());
+    events.keydown({key:'Enter',preventDefault(){}});
+    events.keydown({key:'Enter',repeat:true,preventDefault(){}});
+    console.log(JSON.stringify([stale,sent]));
+    """
+    result = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True)
+    stale, current = json.loads(result.stdout)
+    assert stale == []
+    assert current == ["hold", 21, "hold"]
+
+
 def specs(*keys):
     return [{"key": k, "group": "installer" if k == "pump_type" else ""} for k in keys]
 

@@ -225,11 +225,11 @@ function toast(msg, kind = 'info') {
 function safeRender() {
   try { render(); } catch (e) { console.error('render failed', e); }
 }
-async function cmd(method, args, pendKey, pendValue, label) {
+async function cmd(method, args, pendKey, pendValue, label, owner = S.snap?.device?.address) {
   if (pendKey) S.pending[pendKey] = { value: pendValue, at: Date.now(), label };
   safeRender(); // a drawing bug must never stop a command being sent
   let res;
-  try { res = await bridge.call(method, ...args); } catch (e) { res = { ok: false, error: String(e) }; }
+  try { res = await bridge.call('heater_action', owner, method, args); } catch (e) { res = { ok: false, error: String(e) }; }
   if (!res || !res.ok) {
     if (pendKey) delete S.pending[pendKey];
     toast(`Couldn't ${label}: ${(res && res.error) || 'no response'}`, 'error');
@@ -776,12 +776,19 @@ function bindHoldButton(btn, needsHold, onFire) {
       if (p < 100 && timer) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    timer = setTimeout(() => { cancel(); onFire(); }, HOLD_MS);
+    const owner = S.snap?.device?.address;
+    timer = setTimeout(() => {
+      cancel();
+      if (owner && owner === S.snap?.device?.address && !btn.disabled && !btn.hidden && needsHold()) onFire();
+    }, HOLD_MS);
   });
   btn.addEventListener('pointerup', cancel);
   btn.addEventListener('pointercancel', cancel);
   btn.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && !btn.disabled) { e.preventDefault(); onFire(); }
+    if ((e.key === 'Enter' || e.key === ' ') && !btn.disabled && !btn.hidden) {
+      e.preventDefault();
+      if (!e.repeat) onFire();
+    }
   });
 }
 
@@ -844,7 +851,11 @@ bindHoldButton($('powerBtn'), () => { const s = st(); return !!s && !isOn(s); },
 });
 async function runAction(method, args, label) {
   let res;
-  try { res = await bridge.call(method, ...args); } catch (e) { res = { ok: false, error: String(e) }; }
+  try {
+    const targeted = ['turbo', 'burn_off_now', 'stop_heater', 'cancel_program', 'emergency_stop', 'set_setting'];
+    res = targeted.includes(method) ? await bridge.call('heater_action', S.snap?.device?.address, method, args)
+      : await bridge.call(method, ...args);
+  } catch (e) { res = { ok: false, error: String(e) }; }
   if (!res || !res.ok) toast(`Couldn't ${label}: ${(res && res.error) || 'no response'}`, 'error');
   safeRender();
   return res;
@@ -901,7 +912,11 @@ function nudgeTarget(dir) {
   const [lo, hi] = dialRange();
   S.targetDraft = Math.max(lo, Math.min(hi, next));
   clearTimeout(S.targetTimer);
-  S.targetTimer = setTimeout(() => sendTarget(S.targetDraft), 600);
+  const owner = S.snap?.device?.address;
+  S.targetTimer = setTimeout(() => {
+    if (owner && owner === S.snap?.device?.address && free()) sendTarget(S.targetDraft);
+    else S.targetDraft = null;
+  }, 600);
   safeRender();
 }
 $('tMinus').addEventListener('click', () => nudgeTarget(-1));
@@ -1775,7 +1790,7 @@ function renderHeaterSettings() {
   const daily = $('dailyRows');
   if (!usable) { box.innerHTML = daily.innerHTML = ''; $('dailyCard').hidden = true; S.settingsSig = ''; return; }
   const specs = c.settings, parts = Sections.of(specs, st().settings);
-  const sig = JSON.stringify(parts) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
+  const sig = JSON.stringify([S.deviceKey, parts]) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
   if (sig !== S.settingsSig) {
     S.settingsSig = sig;
     box.innerHTML = '';
@@ -1905,7 +1920,8 @@ function settingRow(spec) {
   pending.textContent = 'Saving';
   pending.hidden = true;
   const label = spec.label.toLowerCase();
-  const now = (value) => cmd('set_setting', [spec.key, value], 'set:' + spec.key, value, label);
+  const owner = S.snap?.device?.address;
+  const now = (value) => cmd('set_setting', [spec.key, value], 'set:' + spec.key, value, label, owner);
   const send = (value) => (spec.confirm ? askFirst(spec.label, spec.confirm, 'Change it', () => now(value)) : now(value));
   if (spec.kind === 'choice') {
     const sel = document.createElement('select');
@@ -2612,6 +2628,12 @@ function notifyEnabled(cat) {
 function apply(snap) {
   if (snap.seq < S.seq) { S.history = []; S.log = []; S.logRendered = 0; $('logBody').innerHTML = ''; }
   const key = snap.device ? snap.device.address : null;
+  if (S.deviceKey && key !== S.deviceKey && !$('modalBackdrop').hidden) closeModal();
+  if (key !== S.deviceKey || snap.link !== 'connected' || !snap.fresh) {
+    clearTimeout(S.targetTimer);
+    S.targetDraft = null;
+    S.drag = null;
+  }
   if (key && key !== S.deviceKey) { S.history = []; S.pending = {}; S.prevAlert = { fault: null, lowV: false, is24v: false, coHigh: false, lowFuel: false, prog: null, link: 'idle' }; }
   if (snap.notice && snap.notice !== S.notice) toast(snap.notice);
   S.notice = snap.notice;

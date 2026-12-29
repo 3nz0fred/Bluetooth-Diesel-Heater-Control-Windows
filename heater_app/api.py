@@ -77,6 +77,12 @@ class Api:
         self._window = None  # set by main for title-bar theming
 
     # -- heater -------------------------------------------------------------
+    def heater_action(self, address, method, args):
+        if method not in ("power", "set_mode", "set_level", "set_temp", "set_setting", "prime_pump",
+                          "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop"):
+            return {"ok": False, "error": "Unknown heater action."}
+        return self._c.for_heater(address, lambda: getattr(self, method)(*args))
+
     def get_snapshot(self, since=0):
         return self._c.snapshot(since)
 

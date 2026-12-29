@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections import deque
+from contextvars import ContextVar
 from typing import Callable, Optional
 
 from .program_store import ProgramStore, deserialize_engine
@@ -127,6 +128,7 @@ class HeaterController:
         self._devices: list = []
         self._scanning = False
         self._device: Optional[dict] = None
+        self._action_owner = ContextVar("heater_action_owner", default=None)
         self._burn_device = config.get("last_device")
         self._demo = False
         self._proto: Optional[Protocol] = None
@@ -346,6 +348,21 @@ class HeaterController:
         with self._lock:
             return list(self._log)
 
+    def for_heater(self, address, action):
+        """Keep each concurrent bridge call bound to its original connection."""
+        with self._lock:
+            if not address or not self._device or self._device["address"] != address:
+                return {"ok": False, "error": "The heater changed. Check the current heater and try again."}
+            token = self._action_owner.set(self._device)
+        try:
+            return action()
+        finally:
+            self._action_owner.reset(token)
+
+    def _target_changed(self):
+        owner = self._action_owner.get()
+        return owner is not None and owner is not self._device
+
     def power(self, on: bool) -> dict:
         on = bool(on)
         if on and self._emergency_busy():  # the real reason comes first
@@ -374,6 +391,8 @@ class HeaterController:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
             epoch = self._emergency_epoch
@@ -488,6 +507,8 @@ class HeaterController:
         with self._lock:
             p, link = self._proto, self._link
             known = self._device is not None
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             waiting = known and (link in ("connecting", "detecting", "reconnecting")
                                  or (link == "connected" and self._user_disconnect))
         if not waiting and (p is None or link != "connected"):
@@ -497,7 +518,7 @@ class HeaterController:
         if waiting:
             # can't send now: arm it so the stop goes out with the first reading after reconnect
             with self._lock:
-                if self._proto is not p:
+                if self._proto is not p or self._target_changed():
                     return {"ok": False, "error": "The heater connection changed."}
                 self.programs.emergency_stop(time.monotonic())
                 self._emergency_epoch += 1
@@ -1409,6 +1430,8 @@ class HeaterController:
                  run=None, timeout_s: float = 0.0) -> dict:
         replaces = override or epoch is not None     # a user or programme change, not a heater setting
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link = self._proto, self._link
             if epoch is None:
                 epoch = self._emergency_epoch
@@ -1423,7 +1446,10 @@ class HeaterController:
         if not fresh:  # never build a command from unknown or stale heater state
             return {"ok": False, "error": NOT_FRESH}
         if override:
-            self._override()
+            with self._lock:
+                if self._proto is not p or self._target_changed():
+                    return {"ok": False, "error": "The heater connection changed."}
+                self._override()
         if replaces:
             self._loop.call_soon_threadsafe(self._cancel_steps)
         fut = self._submit(run(p, epoch) if run else self._run_command(p, builder, label, epoch))
@@ -1842,6 +1868,8 @@ class HeaterController:
 
     def _program_call(self, fn, label: str, *, requires_level: bool = False) -> dict:
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link, fresh = self._proto, self._link, self._fresh
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
