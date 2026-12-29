@@ -1,8 +1,8 @@
 # Resume here — manufacturer compatibility
 
-**3.4.0-beta.8** (Android build 34). Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
+Published [Windows beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.8) (6013722) and [Android beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.8) (e31dbba, build 34) on 2026-12-29. Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
 
-The P02 checks passed 623 Windows and 9,358 Android tests. P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
+P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
@@ -28,7 +28,15 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 
 ## Results and exact commands
 
-Historical pre-release baseline. Windows full run 590 passed, exit 0. Android 9,149 core and 184 app unit tests passed with no skips. Both Git diff checks passed. No device instrumentation, physical heater, app install, signed build or release in this pass.
+Beta.8 passed 627 Windows tests across seven pytest groups and 9,362 Android unit tests with zero skips on Android. Two earlier Android emulator tests used demo sessions. No physical heater was exercised. The commands below are for rerunning the suites.
+
+GitHub SHA-256 digests matched the local builds. Both Windows files are unsigned. The APK passed apksigner verification.
+
+| Asset | SHA-256 |
+| --- | --- |
+| Windows installer | `449a1d4edc9f5827945e49fee0da4a0d0d9d973b9774b19770b39c0a92ceaa0e` |
+| Windows portable | `2a7bf372ae4687739f81a7bbfb639bef43325a7ad9950714341dde440ca4dd5a` |
+| Android APK | `14aa05b4a98d8220a2f05a9b70726f08e4e19380f740e57f7d4dd1967311f493` |
 
 ~~~powershell
 git -c core.fsmonitor=false status -sb
@@ -46,7 +54,7 @@ Pop-Location
 
 ## Next work in order
 
-1. P03. Check all programme entry points, especially reconnect, stop-only devices and cancellation while a restore is waiting. Physical validation of P02 remains open.
+1. P03. Check the dashboard, soot controls, open dialogs and keyboard or accessibility actions after switching heaters. Repeat during reconnect and in read-only and stop-only states. Verify cancellation remains reachable with a pending restore. Android Abandon still needs a notification test beyond the model. Physical validation of P02 remains open.
 2. Finish M04–06 with isolated demo screens. Check stale dialogs, cancellation access, unsupported rows, chart layout, tracking off and reconnect. Check legacy V2.1 units that might never answer the details request.
 3. Extend M01–03. Windows tests/fixtures/reading-support.csv and Android app/src/test/resources/reading-support.csv are identical independent expectations for exchanger support only. Compare hashes after edits. Complete feature evidence per model.
 4. T01. Verify V2.1 timer creation rights independently of live modes. Preserve timer-only Smart and unknown schedules. Then follow the checklist's release gates.
