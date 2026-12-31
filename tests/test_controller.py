@@ -258,7 +258,11 @@ def test_timed_out_command_is_never_sent_later(make_ctrl):
 
 
 class NeoTransport(FakeTransport):
-    """Sunster Neo GATT layout: answers the startup handshake and polls."""
+    """Sunster Neo GATT layout: answers the startup handshake and polls. reply_5c: its settings, 20 bytes."""
+
+    def __init__(self, reply_5c=bytes([0, 0, 8, 36]) + bytes(16), state=160, **kw):
+        super().__init__(**kw)
+        self.reply_5c, self.state = reply_5c, state
 
     async def connect(self, address, on_frame, on_disconnect):
         await super().connect(address, on_frame, on_disconnect)
@@ -275,12 +279,12 @@ class NeoTransport(FakeTransport):
         loop = asyncio.get_running_loop()
         reply = None
         if data[0] == 0x29 and data[2] == 0x5C:
-            reply = self._framed(0x5C, bytes([0, 0, 8, 36]) + bytes(16))
+            reply = self._framed(0x5C, self.reply_5c)
         elif data[0] == 0x29 and data[2] == 0xFF:
             reply = self._framed(0xA5, bytes([1, 0, 2, 22, 0x05, 0xDC]))
         elif data[0] == 0xA5:
             st = bytearray(39)
-            st[0], st[1], st[3], st[6], st[15] = 0x5A, 0x25, 160, 126, 22
+            st[0], st[1], st[3], st[6], st[15] = 0x5A, 0x25, self.state, 126, 22
             st[32:34], st[34], st[35] = (1500).to_bytes(2, "big"), 2, 18
             reply = bytes(st)
         if reply:
@@ -294,6 +298,45 @@ def test_neo_polls_with_altitude_from_settings_reply(make_ctrl):
     assert c.snapshot(0)["family"] == "NEO"
     polls = [w for w in t.writes if w[0] == 0xA5]
     assert polls and all(p[6:8] == b"\x05\xdc" for p in polls)   # never altitude 0
+
+
+def neo_settings_reply(kind=1, own=100000000):
+    return bytes((kind, 1, 8, 36, 10, 55, 5, 220, 17, 148, 3, 1, 0, 1, 1)) + own.to_bytes(4, "big") + b"\0"
+
+
+def neo_orders(t):
+    """What went to the heater beyond asking it things."""
+    return [w for w in t.writes if w[0] != 0x29 and not (w[0] == 0xA5 and w[3] == 0)]
+
+
+@pytest.mark.parametrize("reply,why", [(neo_settings_reply(kind=2), "air heater"), (neo_settings_reply(own=12345678), "password")])
+def test_only_stop_reaches_a_heater_that_can_only_be_stopped(make_ctrl, reply, why):
+    c, t = make_ctrl(NeoTransport(reply, state=5))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and c.snapshot(0)["stop_only"], 8)
+    week = [dict(enabled=False, on=390, off=450)] * 7
+    for press in (lambda: c.power(True), lambda: c.set_mode("level"), lambda: c.set_level(5), lambda: c.set_temp(21),
+                  lambda: c.set_setting("max_heat", 1), lambda: c.set_setting("reset_fuel", 0), lambda: c.set_timers(week),
+                  lambda: c.turbo(5), lambda: c.burn_off_now(5)):
+        r = press()
+        assert not r["ok"] and why in r["error"], r
+    for keep in (c.refill(None), c.set_tank(20)):         # the app's own records still work, and claim nothing about the heater
+        assert keep["ok"] and "notice" not in keep
+    assert neo_orders(t) == []
+    assert c.stop_heater()["ok"] and [w[3] for w in neo_orders(t)][:1] == [0x5C]
+
+
+def test_the_right_neo_password_gives_the_controls_back(make_ctrl):
+    c, t = make_ctrl(NeoTransport(neo_settings_reply(own=12345678), state=0))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and "password" in (c.snapshot(0)["error"] or ""), 8)
+    c.config["neo_password"] = 12345678
+    c.disconnect()
+    assert wait_for(lambda: c.snapshot(0)["link"] == "idle")
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and c.snapshot(0)["open_modes"], 8)
+    s = c.snapshot(0)
+    assert s["stop_only"] is None and s["error"] is None and c.set_level(5)["ok"]
 
 
 @pytest.mark.parametrize("exc,expected", [

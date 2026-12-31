@@ -61,7 +61,7 @@ Pop-Location
 1. Try beta.10 on a phone and a heater. First check: close the app during a burn and reopen it; heating time should carry on, marked (est.) for the time the app did not see.
 2. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone. The air winding into the burner is hard to see from the phone's viewing angle; turning that view is an open idea.
 3. P03 and M04. The phone screens and the reconnect sweep are done, and their fixes are under Unreleased in both changelogs. Left in M04: Glass and Calm reflow. The checklist has the details.
-4. M05 and M06. Finish the remaining states in the checklist, with isolated samples only.
+4. M05 and M06 are done with isolated samples; the fixes are under Unreleased. Open: what a Neo that never reports its type should allow. BackgroundTest disconnect_at_once_leaves_without_waiting_for_an_owed_ending timed out once in a full emulator run (still reconnecting 15 s after Home) and passed 12 of 12 repeats; cause not found.
 5. R01-R03 release gates. Physical validation of P02, T01, Neo and the stepped heaters remains open.
 
 Never use the owner's auto-connect profile for testing. Keep manufacturer apps, binary extracts, logs, real identifiers and signing material private. No real heater commands. Stable release checks remain open.

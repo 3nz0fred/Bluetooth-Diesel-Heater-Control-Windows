@@ -9,6 +9,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - The emergency stop no longer says the fuel is off before the heater confirms it. Out of range, it says the heater may still be heating and that the stop goes out as soon as it reconnects.
+- A heater that can only be stopped (a Neo with another password or of another type, or a HeatGenie with a fault to clear) no longer gets any other command. Filling the tank or changing its size in the app used to send one to these Neos. The app's own fuel records still work.
 - End turbo, End burn-off and Stop now on the programme card are greyed out while the heater is out of range, when pressing them could only fail.
 - After a reconnect, the message about an ended programme no longer says your setting was restored when an emergency stop or a normal stop ended it.
 

@@ -2177,7 +2177,7 @@ function renderUsageSettings() {
   $('usageRows').hidden = !u;
   $('rateRow').hidden = !u || !u.tracking;
   if (!u) return;
-  const c = live() ? caps() : null, own = c && Sections.tank(c.settings, st().settings);
+  const c = free() ? caps() : null, own = c && Sections.tank(c.settings, st().settings);
   $('gaugeRow').hidden = u.tracking || !(c && Sections.find(c.settings, 'reset_fuel'));
   $('fuelBig').innerHTML = `${Fmt.volume(u.fuel_left_l)}<small>${Math.round(u.fuel_pct)} % of ${Fmt.size(u.tank_l)}` +
     `${u.rate_lph ? `, using about ${Fmt.rate(u.rate_lph)}` : ''}</small>`;

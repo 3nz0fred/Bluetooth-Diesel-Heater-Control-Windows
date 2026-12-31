@@ -45,8 +45,8 @@ M06 progress. The fuel charts and usage trackers now use the heating range minim
 - [x] M02 B. Create independent expected visibility and write-permission fixtures. Include unknown devices, disabled sensor sentinels and mode-only timer variants. Lead reconciles both sets before generating shared test vectors.
 - [x] M03 Lead. Extend existing capability types in both cores. Separate observed readings, selectable modes, supported heating steps, timers and app programmes. A cached layout never authorises a write.
 - [ ] M04 A/B. Remove unsupported tiles, chart panes, labels and sensor alerts for FDIK and Cronus. Keep valid zero readings, standby placeholders and stale indicators distinct. Verify Glass and Calm reflow.
-- [ ] M05 A/B. Test Neo non-air type with readings and supported Stop only. Check fan experimental opt-in, first pairing, incorrect PIN recovery and switching between same-name heaters.
-- [ ] M06 A/B. Fix predictions for sparse levels and non-one minima. Do not use ventilation steps as heating levels. With tracking disabled retain decorative full tank and clean burner, pause estimates and preserve runtime.
+- [x] M05 A/B. Test Neo non-air type with readings and supported Stop only. Check fan experimental opt-in, first pairing, incorrect PIN recovery and switching between same-name heaters.
+- [x] M06 A/B. Fix predictions for sparse levels and non-one minima. Do not use ventilation steps as heating levels. With tracking disabled retain decorative full tank and clean burner, pause estimates and preserve runtime.
 
 ### Partial progress and evidence
 - M01–M04. First shared reading matrix in Windows tests/fixtures/reading-support.csv and Android app/src/test/resources/reading-support.csv. These are matching standalone test inputs, not copies of maker apps. Extend beyond exchanger eligibility. Compare both files after edits.
@@ -55,6 +55,8 @@ M06 progress. The fuel charts and usage trackers now use the heating range minim
 - M01-M03, beta.10. reading-support.csv now covers every heater type and records readings, modes, levels, timers, programmes and control rights. tests/test_model_support.py checks 12 sample heaters against it; Android checks the same samples in each_heater_offers_what_the_shared_table_says. The table comes from the audit of reports and makers' apps, not from physical heaters.
 - M04, beta.10. Cronus never reports its phase, so the picture says Not reported instead of Off and the run times show --. FDIK, Cronus and Neo with another password were rendered on the Windows page with tracking off. Android phone pictures of the main page, near and out of range, have since been looked at: no unsupported tiles, and stale marks show.
 - M05. Stop-only profiles cannot start a programme. Audit other configuration groups and reconnect behaviour separately.
+- M05, after beta.10. Only the screens held back a Stop-only heater: both cores accepted power on, mode, level, target, settings and timers, and Refill and the tank size sent Neo a command by themselves. Both cores now refuse everything but a stop, an ending programme and stop priming, and hold the automatic clock sync until the fault is cleared. See only_stop_reaches_a_heater_that_can_only_be_stopped and the_right_neo_password_gives_the_controls_back on each platform, over a simulated link. The fan opt-in is offered on AA and CBFF boards only. Open: a Neo that never sends its settings reply has an unknown type and keeps its controls, because older boards may not send one; there is no evidence either way.
+- M06, after beta.10. All 12 samples were rendered on the Windows page with tracking on and off: off shows a full tank and clean burner, no estimates, and the run times stay. The hours chart and the time left agree at every level of every sample, six-level heaters included. Android has the same rules in TrackingSwitchTest and turning_tracking_off_shows_a_full_tank_and_hides_its_settings.
 
 ## Batch 3 — timers and release
 

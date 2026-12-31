@@ -383,7 +383,7 @@ class HeaterController:
         if last and last[0] != on and time.monotonic() - last[1] < POWER_REVERSAL_S:
             # e.g. a double-clicked Stop: never flip a combustion heater straight back
             return {"ok": False, "error": STILL_RESPONDING}
-        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off", override=True)
+        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off", override=True, stop=not on)
         if res["ok"]:
             self._last_power = (on, time.monotonic())
             if on:
@@ -408,6 +408,8 @@ class HeaterController:
         if not p.capabilities().supports_priming:
             return {"ok": False, "error": "Fuel pump priming is not supported by this heater."}
         if start:
+            if p.stop_only:
+                return {"ok": False, "error": p.stop_only}
             if busy:
                 return {"ok": False, "error": "Wait for the active programme to finish before priming."}
             if (p.state.error_code or 0) not in (0, *p.capabilities().prime_faults) or p.state.phase == "fault":
@@ -430,7 +432,7 @@ class HeaterController:
                 self._add_log("error", b"", f"{'prime pump' if start else 'stop priming'} failed: {msg}")
                 return {"ok": False, "error": msg}
             return {"ok": True}
-        return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming")
+        return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming", stop=not start)
 
     # user changes win over any running programme (turbo, burn-off, shutdown)
     def set_mode(self, mode: str) -> dict:
@@ -572,7 +574,7 @@ class HeaterController:
     def _offers(self, key: str) -> bool:
         with self._lock:
             p = self._proto
-            return (self._link == "connected" and p is not None and self._fresh and not p.controls_locked
+            return (self._link == "connected" and p is not None and self._fresh and not p.controls_locked and not p.stop_only
                     and any(s.key == key for s in p.capabilities().settings))
 
     def _tell_heater(self, res: dict, key: str, value: int, what: str) -> None:
@@ -697,6 +699,8 @@ class HeaterController:
             return {"ok": False, "error": "Not connected to a heater."}
         if not fresh:
             return {"ok": False, "error": NOT_FRESH}
+        if p.stop_only:
+            return {"ok": False, "error": p.stop_only}
         if not getattr(p.capabilities(), cap):
             return {"ok": False, "error": "This heater doesn't support that over Bluetooth."}
         if busy:
@@ -1271,7 +1275,7 @@ class HeaterController:
         controls the heater goes first: this waits for a reading with nothing else to do."""
         with self._lock:
             if (time.monotonic() < self._clock_due or self._link != "connected" or not self.config.get("auto_sync_clock")
-                    or p.controls_locked or self.programs.emergency_active() or p.state.phase == "priming"):
+                    or p.controls_locked or p.stop_only or self.programs.emergency_active() or p.state.phase == "priming"):
                 return
             self._clock_due = time.monotonic() + CLOCK_SYNC_EVERY_S
             if not any(s.key == "sync_clock" for s in p.capabilities().settings):
@@ -1437,7 +1441,8 @@ class HeaterController:
 
     # commands -------------------------------------------------------------
     def _command(self, builder, label: str, epoch: Optional[int] = None, override: bool = False,
-                 run=None, timeout_s: float = 0.0) -> dict:
+                 run=None, timeout_s: float = 0.0, stop: bool = False) -> dict:
+        """stop: it ends something, so a heater that can only be stopped takes it too."""
         replaces = override or epoch is not None     # a user or programme change, not a heater setting
         with self._lock:
             if self._target_changed():
@@ -1455,6 +1460,8 @@ class HeaterController:
             fresh = self._fresh
         if not fresh:  # never build a command from unknown or stale heater state
             return {"ok": False, "error": NOT_FRESH}
+        if p.stop_only and not stop:
+            return {"ok": False, "error": p.stop_only}
         if override:
             with self._lock:
                 if self._proto is not p or self._target_changed():
@@ -1894,7 +1901,7 @@ class HeaterController:
                 return {"ok": False, "error": "The heater connection changed."}
             # Check before starting a programme. Stop and cancellation must remain available.
             if requires_level and (p.stop_only or not p.supports_programmes()):
-                return {"ok": False, "error": "This programme requires manual heating levels."}
+                return {"ok": False, "error": p.stop_only or "This programme requires manual heating levels."}
             saved = self.programs.save_state()
             try:
                 actions = fn(p, time.monotonic())
@@ -1922,7 +1929,7 @@ class HeaterController:
                 raise RuntimeError("The heater connection changed.")
             await self._run_command(p, lambda _: frames, label, command_epoch, programme_range, actions)
 
-        res = self._command(None, label, epoch, run=dispatch, timeout_s=STEP_TIMEOUT_S if relative else 0)
+        res = self._command(None, label, epoch, run=dispatch, timeout_s=STEP_TIMEOUT_S if relative else 0, stop=True)
         if res["ok"] and powers:
             self._last_power = (powers[-1], time.monotonic())
         self._persist_program()
