@@ -241,7 +241,8 @@ def test_two_stage_priming_waits_for_state7_before_pump_on():
         c.connect("C1:00:A9:67:FE:67", "HeatGenie")
         deadline = time.time() + 5.0
         while time.time() < deadline:
-            if c.snapshot(0)["fresh"]:
+            snap = c.snapshot(0)           # the first reading arrives while the heater is still being identified
+            if snap["fresh"] and snap["link"] == "connected":
                 break
             time.sleep(0.02)
         assert c.snapshot(0)["family"] == "HEATGENIE"
