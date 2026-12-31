@@ -1,12 +1,14 @@
 # Resume here — manufacturer compatibility
 
-Published [Windows beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.8) (6013722) and [Android beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.8) (e31dbba, build 34) on 2026-12-29. Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
+Published [Windows beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.10) (3be2bff) and [Android beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.10) (391c5d0, build 35) on 2026-12-31. Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
 
 P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
 ## Verified changes
+
+- Beta.10. 685 Windows tests, 9,473 Android unit tests and 76 emulator tests passed. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds. No physical heater was used.
 
 - Beta.8 binds Android notification buttons to the displayed heater, checks direct command ownership on both platforms and discards delayed inputs during a switch. The Windows installer clears old shortcut arguments. See the checklist for tests.
 

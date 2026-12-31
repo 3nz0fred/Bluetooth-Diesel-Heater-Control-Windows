@@ -6,7 +6,7 @@ Windows and Android, from the 3.3.0 baseline. These are proposals in priority or
 
 **Make the app fit the connected heater.** Start with programme eligibility and stop handling. Finish with model-specific menus, readings, history, timer rules, accurate alerts and a versioned compatibility matrix. Ship when both platforms meet the acceptance checks. Defer speculative commands independently of UI fixes.
 
-Published [Windows beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.8) (6013722) and [Android beta.8](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.8) (e31dbba, build 34). P03 now rejects stale direct actions on both platforms. Android binds notification buttons to the heater session. Windows clears obsolete shortcut arguments and drops delayed input on a switch.
+Published [Windows beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.10) (3be2bff) and [Android beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.10) (391c5d0, build 35). There was no beta.9. It adds the picture of a real burner, heating time that carries on across reconnects, ownership checks on saved figures, timers, PIN and reset, and one shared table of what each heater type reports.
 
 **P03 remains open.** Check the dashboard, soot controls, open dialogs and keyboard or accessibility actions after switching heaters. Repeat during reconnect and in read-only and stop-only states. Verify cancellation remains reachable with a pending restore. Android Abandon still needs a notification test beyond the model. See the [handover](docs/compatibility-handoff.md).
 
