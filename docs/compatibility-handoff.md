@@ -8,7 +8,7 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 
 ## Verified changes
 
-- Beta.10. 685 Windows tests, 9,473 Android unit tests and 76 emulator tests passed. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds. No physical heater was used.
+- Beta.10. 9,473 Android unit tests and 76 emulator tests passed. 684 of 685 Windows tests passed on the release version; the other, two-stage priming, asked for Prime before the link was up and the app refused. The test now waits for the link (0dd86f0, after the release tag) and passes under the load that broke it. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds. No physical heater was used.
 
 - Beta.8 binds Android notification buttons to the displayed heater, checks direct command ownership on both platforms and discards delayed inputs during a switch. The Windows installer clears old shortcut arguments. See the checklist for tests.
 
@@ -58,9 +58,10 @@ Pop-Location
 
 3.4.0-beta.10 holds the work since beta.8; there was no beta.9: heating time across reconnects, P03 ownership, the heater picture with its ports and housed burner fan, the air in it, M01-M04 table and Webasto wording, T01 and the Hcalory run figures. See both changelogs.
 
-1. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone.
-2. P03 and M04. Look at the phone screens for FDIK, Cronus and Neo with another password, and both dashboards during reconnect. Verify cancellation remains reachable with a pending restore.
-3. M05 and M06. Finish the remaining states in the checklist, with isolated samples only.
-4. R01-R03 release gates. Physical validation of P02, T01, Neo and the stepped heaters remains open.
+1. Try beta.10 on a phone and a heater. First check: close the app during a burn and reopen it; heating time should carry on, marked (est.) for the time the app did not see.
+2. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone. The air winding into the burner is hard to see from the phone's viewing angle; turning that view is an open idea.
+3. P03 and M04. Look at the phone screens for FDIK, Cronus and Neo with another password, and both dashboards during reconnect. Verify cancellation remains reachable with a pending restore.
+4. M05 and M06. Finish the remaining states in the checklist, with isolated samples only.
+5. R01-R03 release gates. Physical validation of P02, T01, Neo and the stepped heaters remains open.
 
 Never use the owner's auto-connect profile for testing. Keep manufacturer apps, binary extracts, logs, real identifiers and signing material private. No real heater commands. Stable release checks remain open.
