@@ -54,7 +54,7 @@ Pop-Location
 
 ## Next work in order
 
-Unreleased work for the next beta is on feature/beta in both repositories, not pushed or given a version yet: heating time across reconnects, P03 ownership, the heater picture with its ports and housed burner fan, the air in it, M01-M04 table and Webasto wording, T01 and the Hcalory run figures. See both changelogs.
+3.4.0-beta.10 holds the work since beta.8; there was no beta.9: heating time across reconnects, P03 ownership, the heater picture with its ports and housed burner fan, the air in it, M01-M04 table and Webasto wording, T01 and the Hcalory run figures. See both changelogs.
 
 1. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone.
 2. P03 and M04. Look at the phone screens for FDIK, Cronus and Neo with another password, and both dashboards during reconnect. Verify cancellation remains reachable with a pending restore.
