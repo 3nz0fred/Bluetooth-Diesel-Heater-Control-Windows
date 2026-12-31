@@ -849,12 +849,11 @@ bindHoldButton($('powerBtn'), () => { const s = st(); return !!s && !isOn(s); },
   if (S.cfg && S.cfg.burn_off_on_stop && s.phase === 'running') runAction('stop_heater', [false], 'stop the heater');
   else cmd('stop_heater', [false], 'power', false, 'stop the heater');
 });
-async function runAction(method, args, label) {
+async function runAction(method, args, label, owner = S.snap?.device?.address) {
   let res;
   try {
-    const targeted = ['turbo', 'burn_off_now', 'stop_heater', 'cancel_program', 'emergency_stop', 'set_setting'];
-    res = targeted.includes(method) ? await bridge.call('heater_action', S.snap?.device?.address, method, args)
-      : await bridge.call(method, ...args);
+    res = method === 'set_fuel_type' ? await bridge.call(method, ...args)      // this app's own setting
+      : await bridge.call('heater_action', owner, method, args);
   } catch (e) { res = { ok: false, error: String(e) }; }
   if (!res || !res.ok) toast(`Couldn't ${label}: ${(res && res.error) || 'no response'}`, 'error');
   safeRender();
@@ -1057,13 +1056,14 @@ function renderReadings(s) {
     const vWarn = pv != null && pv < vThresh;
     primary.push([S.scene ? 'Supply' : 'Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
     const track = !u || u.tracking;
+    const untimed = u && s.phase === 'unknown' && !u.total_run_s;       // a heater that never says when it heats can't be timed
     if (track) primary.push(['Fuel est.', u ? Fmt.left(u.fuel_left_l) : '--', u ? Fmt.volumeUnit() : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
     if (S.scene && u) {
       if (track) {
         primary.push(['Soot est.', String(Math.round(u.soot_pct ?? 0)), '%', 'i-burn', 'var(--steel)', u.soot_due ? 'is-warn' : '']);
         primary.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
       }
-      primary.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      primary.push([u.session_est ? 'Heating time (est.)' : 'Heating time', untimed ? '--' : fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
     }
 
     if (s.co_ppm != null) more.push(['CO level', String(Math.round(s.co_ppm)), 'ppm', 'i-cloud', 'var(--hot)', s.co_ppm >= 50 ? 'is-warn' : '']);
@@ -1072,8 +1072,8 @@ function renderReadings(s) {
       more.push(['Run time left', `${Math.floor(s.remaining_min / 60)}:${String(s.remaining_min % 60).padStart(2, '0')}`, 'h', 'i-hourglass', 'var(--amber)']);
     }
     if (u) {
-      if (!S.scene) more.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
-      more.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
+      if (!S.scene) more.push([u.session_est ? 'Heating time (est.)' : 'Heating time', untimed ? '--' : fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      more.push(['Total run time', untimed ? '--' : `${(u.total_run_s / 3600).toFixed(1)}`, untimed ? '' : 'h', 'i-clock', 'var(--steel)']);
       if (u.tracking && !S.scene) more.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
     }
     const extra = Readings.split(s.info, !S.scene || !$('tags').hidden);
@@ -1863,6 +1863,7 @@ function rowButton(row, label, onClick) {
 }
 function pinRow(c) {
   return rowButton(plainRow('Heater PIN', 'Gives the heater a new PIN. Phones and other apps will need it too.'), 'Change PIN', () => {
+    const owner = S.snap?.device?.address;
     openModal({
       title: 'Change the heater’s PIN',
       bodyHtml: '<p class="muted" id="pinHow"></p>'
@@ -1877,7 +1878,7 @@ function pinRow(c) {
           if (pin !== $('pinAgain').value.trim()) { $('pinError').textContent = 'The two PINs are not the same.'; return; }
           e.target.disabled = true;
           $('pinError').textContent = 'Asking the heater…';
-          const res = await bridge.call('change_pin', pin);
+          const res = await bridge.call('heater_action', owner, 'change_pin', [pin]);
           e.target.disabled = false;
           if (!res || !res.ok) { S.cfg = await bridge.call('get_config'); fillAppSettings(); if ($('pinError')) $('pinError').textContent = (res && res.error) || 'No response.'; return; }
           closeModal();
@@ -1890,8 +1891,9 @@ function pinRow(c) {
 }
 function resetRow() {
   return rowButton(plainRow('Factory reset', 'Puts every setting of the heater back, the PIN included.'), 'Reset', () => {
+    const owner = S.snap?.device?.address;
     askFirst('Reset the heater?', 'All its settings and timers go back to how it left the factory, and its PIN to 1234. This can’t be undone.', 'Reset the heater', async () => {
-      const res = await runAction('factory_reset', [], 'reset the heater');
+      const res = await runAction('factory_reset', [], 'reset the heater', owner);
       if (res && res.ok) await pinSaved(res, 'The heater has been reset.');
     });
   });
@@ -2541,10 +2543,11 @@ function heaterParts(s) {
 }
 function partWords(s, p, u) {
   const fuel = p.flame > 0.2, sent = Readings.split(s && s.info, true).parts;
-  const unsaid = (on, phase) => s && s.phase === phase && on == null && 'Not reported';
-  return { fan: Readings.word(sent.fan, p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
+  const mute = s && s.phase === 'unknown';                 // it doesn't say what it is doing, so nothing is "off"
+  const unsaid = (on, phase) => (mute || (s && s.phase === phase)) && on == null && 'Not reported';
+  return { fan: Readings.word(sent.fan, mute ? 'Not reported' : p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
     pump: Readings.word(sent.pump, unsaid(s && s.pump_on, 'ignition') || (p.pump ? 'Running' : 'Off')),
-    burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : 'Off',
+    burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : mute ? 'Not reported' : 'Off',
     exchanger: !Readings.hasExchanger(S.snap?.family) ? '' : s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--',
     tank: S.cfg && S.cfg.label_fuel === false ? '' : Fmt.fuelTag(u), soot: S.cfg && S.cfg.label_soot === false ? '' : Fmt.sootTag(u) };
 }
@@ -2578,17 +2581,22 @@ function renderStill(s, u, p) {
   if ($('still').dataset.sig === sig) return;
   $('still').dataset.sig = sig;
   const fuel = (FUEL_PROFILES[u && u.fuel_type] || FUEL_PROFILES.diesel).mid, line = 'var(--muted)', off = 'var(--track)', heat = p.heat > 0.05 ? heatColor(8 + p.heat * 28) : off;
-  const L = 60 + 190 * p.flame, wheel = `<path d="M84 42V110${[-30, -18, -6, 6, 18, 30].map((y) => `M84 ${76 + y}Q66 ${76 + y} 54 ${68 + y * 0.6}`).join('')}"/>`;
+  const L = 60 + 180 * p.flame, wheel = `<path d="M84 42V110${[-30, -18, -6, 6, 18, 30].map((y) => `M84 ${76 + y}Q66 ${76 + y} 54 ${68 + y * 0.6}`).join('')}"/>`;
   const label = (x, name, v, y = 172) => `<text x="${x}" y="${y}">${name} <tspan class="v">${esc(v)}</tspan></text>`;
   $('still').innerHTML = `<rect x="24" y="16" width="616" height="116" rx="54" fill="color-mix(in srgb, var(--text) 5%, transparent)" stroke="${line}" stroke-width="2"/>
     <path d="M70 26H520" stroke="var(--text)" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
-    <g fill="none" stroke="${p.fan ? 'var(--frost)' : off}" stroke-width="4" stroke-linecap="round">${wheel}<g transform="matrix(-1 0 0 1 208 0)">${wheel}</g></g><rect x="90" y="58" width="28" height="36" rx="5" fill="${line}"/>
-    <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/>
+    <g fill="none" stroke="${p.fan ? 'var(--frost)' : off}" stroke-width="4" stroke-linecap="round">${wheel}<g transform="translate(64 0)">${wheel}</g></g><rect x="90" y="58" width="16" height="36" rx="5" fill="${line}"/><path d="M104 76H146" stroke="${line}" stroke-width="5"/>
+    <path data-p="housing" d="M110 36H150L186 48V104L150 116H110Z" fill="color-mix(in srgb, var(--text) 6%, transparent)" stroke="${line}" stroke-width="2.5" stroke-linejoin="round"/>
+    <path data-p="intake" d="M150 140V124H118V116" fill="none" stroke="${p.fan ? 'var(--frost)' : line}" stroke-width="7" stroke-linejoin="round"/>
+    <path data-p="exhaust" d="M456 122H232V140" fill="none" stroke="${heat}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M134 131H248M150 136V152M232 136V152" stroke="${line}" stroke-width="7" stroke-linecap="round"/>
+    ${p.fan ? '<path data-p="air" d="M154 47C178 50 178 60 160 63S180 76 163 80S180 92 166 99" fill="none" stroke="var(--frost)" stroke-width="3.5" stroke-linecap="round"/>' : ''}
+    <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/><path data-p="plate" d="M198 48V104" stroke="${line}" stroke-width="5" stroke-dasharray="8 4"/>
     ${soot > 0.02 ? `<path d="M190 ${44 + soot * 5}H436M190 ${108 - soot * 5}H436" stroke="#0d0a09" stroke-width="${(soot * 11).toFixed(1)}"/>` : ''}
-    ${p.flame ? `<path d="M196 76C${196 + L * 0.25} 44 ${196 + L * 0.6} 50 ${196 + L} 76C${196 + L * 0.6} 102 ${196 + L * 0.25} 108 196 76Z" fill="var(--h4)"/><path d="M200 76C${200 + L * 0.2} 60 ${200 + L * 0.4} 62 ${200 + L * 0.62} 76C${200 + L * 0.4} 90 ${200 + L * 0.2} 92 200 76Z" fill="var(--h3)"/>` : ''}
+    ${p.flame ? `<path d="M204 76C${204 + L * 0.25} 44 ${204 + L * 0.6} 50 ${204 + L} 76C${204 + L * 0.6} 102 ${204 + L * 0.25} 108 204 76Z" fill="var(--h4)"/><path d="M208 76C${208 + L * 0.2} 60 ${208 + L * 0.4} 62 ${208 + L * 0.62} 76C${208 + L * 0.4} 90 ${208 + L * 0.2} 92 208 76Z" fill="var(--h3)"/>` : ''}
     <path d="M212 24V52" stroke="${p.glow > 0.3 ? 'var(--h5)' : line}" stroke-width="7" stroke-linecap="round"/>
-    <g fill="${heat}">${Array.from({ length: 6 }, (_, i) => `<rect x="456" y="${34 + i * 15.2}" width="156" height="8" rx="3"/>`).join('')}<rect x="456" y="34" width="10" height="84" rx="3"/></g>
-    <path d="M184 96H172V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
+    <g fill="${heat}">${Array.from({ length: 6 }, (_, i) => `<rect x="456" y="${34 + i * 15.2}" width="156" height="8" rx="3"/>`).join('')}<rect x="456" y="34" width="10" height="84" rx="3"/><rect x="602" y="34" width="10" height="84" rx="3"/></g>
+    <path d="M196 98H191V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
     <clipPath id="stillTank"><rect x="690" y="22" width="186" height="110" rx="20"/></clipPath>
     <rect x="690" y="${132 - 110 * tank}" width="186" height="${110 * tank}" fill="${u && u.low ? 'var(--h5)' : fuel}" clip-path="url(#stillTank)"/>
     <rect x="690" y="22" width="186" height="110" rx="20" fill="none" stroke="${line}" stroke-width="2"/><rect x="820" y="10" width="34" height="12" rx="4" fill="${line}"/>

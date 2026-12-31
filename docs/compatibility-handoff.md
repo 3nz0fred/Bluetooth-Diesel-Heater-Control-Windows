@@ -54,9 +54,11 @@ Pop-Location
 
 ## Next work in order
 
-1. P03. Check the dashboard, soot controls, open dialogs and keyboard or accessibility actions after switching heaters. Repeat during reconnect and in read-only and stop-only states. Verify cancellation remains reachable with a pending restore. Android Abandon still needs a notification test beyond the model. Physical validation of P02 remains open.
-2. Finish M04–06 with isolated demo screens. Check stale dialogs, cancellation access, unsupported rows, chart layout, tracking off and reconnect. Check legacy V2.1 units that might never answer the details request.
-3. Extend M01–03. Windows tests/fixtures/reading-support.csv and Android app/src/test/resources/reading-support.csv are identical independent expectations for exchanger support only. Compare hashes after edits. Complete feature evidence per model.
-4. T01. Verify V2.1 timer creation rights independently of live modes. Preserve timer-only Smart and unknown schedules. Then follow the checklist's release gates.
+Unreleased work for the next beta is on feature/beta in both repositories, not pushed or given a version yet: heating time across reconnects, P03 ownership, the heater picture with its ports and housed burner fan, the air in it, M01-M04 table and Webasto wording, T01 and the Hcalory run figures. See both changelogs.
+
+1. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone.
+2. P03 and M04. Look at the phone screens for FDIK, Cronus and Neo with another password, and both dashboards during reconnect. Verify cancellation remains reachable with a pending restore.
+3. M05 and M06. Finish the remaining states in the checklist, with isolated samples only.
+4. R01-R03 release gates. Physical validation of P02, T01, Neo and the stepped heaters remains open.
 
 Never use the owner's auto-connect profile for testing. Keep manufacturer apps, binary extracts, logs, real identifiers and signing material private. No real heater commands. Stable release checks remain open.

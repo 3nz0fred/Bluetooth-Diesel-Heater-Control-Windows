@@ -77,8 +77,13 @@ class Api:
         self._window = None  # set by main for title-bar theming
 
     # -- heater -------------------------------------------------------------
+    FIGURES = ("refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "reset_run_total", "reset_soot")
+
     def heater_action(self, address, method, args):
-        if method not in ("power", "set_mode", "set_level", "set_temp", "set_setting", "prime_pump",
+        """Every action on one heater comes through here, with the address it was meant for."""
+        if method in self.FIGURES and not address and self._c.idle():
+            return getattr(self, method)(*args)              # the last heater's figures, with nothing connected
+        if method not in self.FIGURES + ("set_timers", "scene", "change_pin", "factory_reset", "power", "set_mode", "set_level", "set_temp", "set_setting", "prime_pump",
                           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop"):
             return {"ok": False, "error": "Unknown heater action."}
         return self._c.for_heater(address, lambda: getattr(self, method)(*args))

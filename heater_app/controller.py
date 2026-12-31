@@ -56,6 +56,7 @@ FRAME_GAP_S = 0.15
 POWER_REVERSAL_S = 3.0
 NOT_FRESH = "Waiting for the first reading from the heater. Try again in a moment."
 STILL_RESPONDING = "The heater is still responding to the last start/stop. Try again in a moment."
+HEATER_CHANGED = "The heater changed. Check the current heater and try again."
 EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
 SLEEP_FINISH_S = 1.8
 CONNECT_TIMEOUT_S = 45.0        # finding the heater (20 s) plus connecting (20 s), see transport.py
@@ -278,7 +279,7 @@ class HeaterController:
 
     def disconnect(self) -> dict:
         try:
-            self._submit(self._disconnect()).result(18)
+            self._submit(self._disconnect("you pressed Disconnect")).result(18)
         except Exception as e:  # pragma: no cover - best effort
             return {"ok": False, "error": _desc(e)}
         return {"ok": True}
@@ -348,11 +349,15 @@ class HeaterController:
         with self._lock:
             return list(self._log)
 
+    def idle(self) -> bool:
+        with self._lock:
+            return self._device is None
+
     def for_heater(self, address, action):
         """Keep each concurrent bridge call bound to its original connection."""
         with self._lock:
             if not address or not self._device or self._device["address"] != address:
-                return {"ok": False, "error": "The heater changed. Check the current heater and try again."}
+                return {"ok": False, "error": HEATER_CHANGED}
             token = self._action_owner.set(self._device)
         try:
             return action()
@@ -541,6 +546,8 @@ class HeaterController:
             u = self.usage
             if u is None:
                 return {"ok": False, "error": "Connect to a heater first."}
+            if self._target_changed():
+                return {"ok": False, "error": HEATER_CHANGED}
             fn(u)
         return {"ok": True}
 
@@ -683,6 +690,9 @@ class HeaterController:
         with self._lock:
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
+            changed = self._target_changed()
+        if changed:
+            return {"ok": False, "error": HEATER_CHANGED}
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
         if not fresh:
@@ -803,7 +813,7 @@ class HeaterController:
         if not self._thread.is_alive():
             return
         try:
-            self._submit(self._disconnect()).result(18)
+            self._submit(self._disconnect("the app closed")).result(18)
             self._submit(self._drain()).result(3)
         except Exception:
             pass
@@ -1208,7 +1218,7 @@ class HeaterController:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
                         low, top = p.capabilities().level_range
-                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=top, low=low)
+                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=top, low=low, wall=now)
                         self.usage.set_clock(p.clock_set)
                         self.usage.set_timers(getattr(p, "saved_timers", None))
                         own = heater_tank(p.state.settings)
@@ -2012,7 +2022,7 @@ class HeaterController:
             return (p is not None and p.kind in ("turbo", "burn_off")
                     and p.duration_s is not None and not self.programs.emergency_active())
 
-    async def _disconnect(self) -> None:
+    async def _disconnect(self, why: str) -> None:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
         if self._device is None and self._link == "idle":
@@ -2020,8 +2030,6 @@ class HeaterController:
         unconfirmed = None
         if self._has_timed_programme() and not self._demo:
             self._persist_program()
-            if self.usage is not None:
-                self.usage.save()
             self._keep_awake(False)
         else:
             await self._finish_programs()
@@ -2037,9 +2045,11 @@ class HeaterController:
             if self._device and not self._demo and self.programs.stop_owed():
                 self._persist_program()
                 unconfirmed = STOP_UNCONFIRMED.format(name=self._device["name"])
+            if self.usage is not None:
+                self.usage.save()
             self._link, self._proto, self._device = "idle", None, None
             self._demo, self._status_at, self._fresh = False, None, False
             self._last_heater_tank = None
-        self._info("Disconnected")
+        self._info(f"Disconnected: {why}")
         if unconfirmed:
             self._set_error(unconfirmed)

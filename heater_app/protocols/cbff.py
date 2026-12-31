@@ -168,9 +168,12 @@ class CBFFProtocol(Protocol):
         # Displaying a previously reported mode does not grant permission to select it.
         return self._metadata and (self._modes is None or bool(self._modes & 1))
 
+    def _vent_offered(self) -> bool:
+        """The heater itself lists fan only."""
+        return self._board in FAN_BOARDS if self._modes is None else bool(self._modes & 4)
+
     def _vent_supported(self) -> bool:
-        offered = self._board in FAN_BOARDS if self._modes is None else bool(self._modes & 4)
-        return self.allow_ventilation or offered or self.state.mode == "ventilation"
+        return self.allow_ventilation or self._vent_offered() or self.state.mode == "ventilation"
 
     def _boost_supported(self) -> bool:
         return self._board in BOOST_BOARDS if self._modes is None else bool(self._modes & 8)
@@ -267,8 +270,8 @@ class CBFFProtocol(Protocol):
             out.off = (t[4] * 60 + t[5]) % 1440
         else:
             out.minutes = t[4] | (t[5] << 8)
-        if len(t) == 8 and t[6] in TIMER_MODES:
-            out.mode, out.value = TIMER_MODES[t[6]], t[7]
+        if len(t) == 8 and t[6] not in (0, 255):
+            out.mode, out.value = TIMER_MODES.get(t[6], "other"), t[7]
         return out
 
     def _timer_spec(self) -> Optional[TimerSpec]:
@@ -276,10 +279,11 @@ class CBFFProtocol(Protocol):
             return None
         modes = [] if self._timer_kind == 1 else ["level", "temperature"]
         if modes and len(self._timer_slots) > 1:
-            modes += (["ventilation"] if self._vent_supported() else []) + (["boost"] if self._boost_supported() else [])
-        modes = list(dict.fromkeys(modes + [t.mode for t in self.state.timers or [] if t.mode]))
+            # trying fan only by hand is no reason to let it start with nobody there
+            modes += (["ventilation"] if self._vent_offered() else []) + (["boost"] if self._boost_supported() else [])
+        kept = sorted({t.mode for t in self.state.timers or [] if t.mode} - set(modes))
         return TimerSpec(len(self._timer_slots), fixed=True, choose_days=len(self._timer_slots) > 1,
-                         run_time=not any(t[0] & BY_TIMES for t in self._timer_slots), modes=modes,
+                         run_time=not any(t[0] & BY_TIMES for t in self._timer_slots), modes=modes + kept, kept=kept,
                          minute_step=5 if self._fine_timers else 1, run_step=10 if self._fine_timers else 30)
 
     def cmd_timers(self, items: list) -> List[bytes]:
@@ -287,9 +291,12 @@ class CBFFProtocol(Protocol):
         lo, hi = self._temp_range()
         if self.state.temp_unit == "F":
             lo, hi = c_to_f(lo), c_to_f(hi)
+        kept = self._timer_spec().kept
         for i, (t, old) in enumerate(zip(wanted, self._timer_slots)):
             if t == self._timer(old):
                 continue
+            if t.mode in kept and t.mode != self._timer(old).mode:
+                raise ValueError("That mode can only be kept by a timer that already has it.")
             if t.mode == "boost":
                 t.value = BOOST_PARAM
             top = {"temperature": (lo, hi), "smart": (lo, hi), "level": (1, self._max_level), "ventilation": (1, self._max_level)}.get(t.mode or "")
@@ -303,7 +310,7 @@ class CBFFProtocol(Protocol):
             body = bytes((self._timer_kind << 4 | len(wanted),)) + (bytes((i,)) if len(wanted) > 1 else b"")
             body += bytes((t.enabled, week, *divmod(t.on, 60), *end))
             if self._timer_kind != 1:
-                body += bytes((TIMER_CODES[t.mode], t.value or 0) if t.mode else (255, 255))
+                body += bytes((TIMER_CODES.get(t.mode, old[6]), t.value or 0) if t.mode else (255, 255))
             frames.append(self._out(build_feaa(0x02, 0x02, body)))
         return self.cmd_setting("sync_clock", 0) + frames + [self._read_timers()]
 

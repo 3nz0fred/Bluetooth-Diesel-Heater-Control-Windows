@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from . import errors
-from .base import (ALT_UNITS, TEMP_UNITS, Capabilities, Protocol, SettingSpec, Timer, TimerSpec,
+from .base import (ALT_UNITS, REFRESH_EVERY, TEMP_UNITS, Capabilities, Protocol, SettingSpec, Timer, TimerSpec,
                    c_to_f, clamp, f_to_c, uuid16)
 
 OP_QUERY = 0x00
@@ -257,8 +257,8 @@ class HcaloryProtocol(Protocol):
             self._parse_timers(frame)
         elif frame[8] == FUEL_USED and len(frame) >= 19:
             minutes, litres = int.from_bytes(frame[12:15], "big"), int.from_bytes(frame[15:17], "big")
-            self.state.info["Fuel used"] = f"{litres + frame[17] / 100:.2f} L"
-            self.state.info["Heating time (heater)"] = f"{minutes // 60} h {minutes % 60} min"
+            self.state.info["Fuel used this run"] = f"{litres + frame[17] / 100:.2f} L"
+            self.state.info["Heating time this run (heater)"] = f"{minutes // 60} h {minutes % 60} min"
         elif frame[8] == VERSION and len(frame) >= 16:
             self.state.info["Firmware"] = ".".join(str(b) for b in frame[12:15])
         if len(frame) < STATUS_MIN or frame[8] != 0x03:
@@ -381,6 +381,7 @@ class Hcalory2Protocol(HcaloryProtocol):
         # 1234 is only this app's default: these heaters leave the factory with 0000
         self._pins = [FACTORY_PIN, pin] if pin == 1234 else [pin]
         self._asked = False
+        self._ran = False                     # heating at the last status: its run figures still change
         self._co_limit = 200                  # the maker's own starting point, until the heater reports one
 
     def _time(self) -> bytes:
@@ -390,10 +391,17 @@ class Hcalory2Protocol(HcaloryProtocol):
     def _day_mask(self, t: Timer) -> int:
         return (t.days >> 6 & 1) << 7 | sum((t.days >> d & 1) << 6 - d for d in range(6))
 
+    def _ask(self) -> None:
+        super()._ask()
+        heating = self.state.phase in HEATING
+        if "Fuel used this run" in self.state.info and (self._statuses % REFRESH_EVERY == 0 if heating else self._ran):
+            self._pending.append(build_frame(0x0614, b"\0"))
+        self._ran = heating
+
     def _unanswered(self) -> List[bytes]:
         info = self.state.info
         extra = self._known("MVP3_3")
-        return (super()._unanswered() + ([build_frame(0x0614, b"\0")] if extra and "Fuel used" not in info else [])
+        return (super()._unanswered() + ([build_frame(0x0614, b"\0")] if extra and "Fuel used this run" not in info else [])
                 + ([build_frame(0x0639, b"\0")] if extra and "Firmware" not in info else [])
                 + ([self._scene_query()] if self.has_scenes and self.state.scenes is None else []))
 

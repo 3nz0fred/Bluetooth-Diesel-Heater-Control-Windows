@@ -1,15 +1,17 @@
-family,exchanger,evidence,variant_checks
-AA55,true,aa.py,plain_settings_hidden
-AA66,true,aa.py,plain_settings_hidden
-AA55-enc,true,aa.py,setting_sentinels
-AA66-enc,true,aa.py,standby_missing_sample
-CBFF,true,cbff.py,mode_mask_and_timer_kind
-NEO,true,neo.py,stop_only_and_password
-ABBA,true,abba.py,toggle_and_relative_steps
-HCALORY,true,hcalory.py,fff0_legacy
-HCALORY12,true,hcalory.py,fff0_newer
-HCALORY2,true,hcalory.py,bd39_same_day
-HEATGENIE,true,heatgenie.py,fan_steps_and_interlock
-FDIK,false,fdik.py,six_relative_levels
-CRONUS,false,cronus.py,read_only
-unknown,false,unidentified,no_sensor_inference
+family,exchanger,evidence,variant_checks,sample,pump_hz,pump_on,fan_rpm,glow,modes,levels,level_by,timers,programmes,control
+AA55,true,aa.py,plain_settings_hidden,,no,no,no,no,,,,none,yes,full
+AA66,true,aa.py,plain_settings_hidden,plain,no,no,no,no,level temperature,1-10,value,none,yes,full
+AA55-enc,true,aa.py,setting_sentinels,,no,no,no,no,,,,when_reported,yes,full
+AA66-enc,true,aa.py,standby_missing_sample,enc,no,no,no,no,level temperature,1-10,value,when_reported,yes,full
+CBFF,true,cbff.py,mode_mask_and_timer_kind,v21,no,no,no,no,level temperature ventilation boost,1-10,value,when_reported,when_reported,full
+NEO,true,neo.py,stop_only_and_password,neo,yes,yes,yes,raw,level temperature ventilation cleaning,1-10,value,never_reported,yes,full
+NEO,true,neo.py,other_password,neo_pw,yes,yes,yes,raw,,,,never_reported,no,stop
+ABBA,true,abba.py,toggle_and_relative_steps,cc,no,no,no,no,level temperature ventilation,1-10,step,when_reported,yes,full
+HCALORY,true,hcalory.py,fff0_legacy,mvp1,no,yes,no,on_off,level temperature ventilation,1-6,step,when_reported,yes,full
+HCALORY12,true,hcalory.py,fff0_newer,,no,yes,no,on_off,,,,when_reported,yes,full
+HCALORY2,true,hcalory.py,bd39_same_day,hc,no,yes,no,on_off,level temperature ventilation cleaning,1-10,value,when_reported,yes,full
+HEATGENIE,true,heatgenie.py,fan_steps_and_interlock,hg,yes,yes,yes,watts,level temperature start_stop ventilation,1-10,value,when_reported,yes,full
+HEATGENIE,true,heatgenie.py,fault_must_be_cleared,hg_fault,yes,yes,yes,watts,,,,when_reported,no,stop
+FDIK,false,fdik.py,six_relative_levels,fdik,no,no,no,no,level temperature,1-6,step,none,yes,full
+CRONUS,false,cronus.py,read_only,cronus,no,no,no,no,,,,none,no,read
+unknown,false,unidentified,no_sensor_inference,,no,no,no,no,,,,none,no,read

@@ -136,7 +136,7 @@ def test_persists_per_device(tmp_path):
     a2 = UsageTracker(p, "A")
     b2 = UsageTracker(p, "B")
     assert a2.snapshot()["total_run_s"] == 10
-    assert a2.snapshot()["session_run_s"] == 0
+    assert a2.snapshot()["session_run_s"] == 10       # the last burn, until the heater lights again
     assert a2.snapshot()["tank_l"] == 5
     assert b2.snapshot()["tank_l"] == 40
     assert b2.snapshot()["total_run_s"] == 0
@@ -286,3 +286,120 @@ def test_fan_only_burns_nothing():
         t.update(run(8, mode="ventilation"), now=sec)
     s = t.snapshot()
     assert (s["fuel_left_l"], s["total_run_s"], s["soot_pct"]) == (s["tank_l"], 0, 0)
+
+
+# Heating time follows the burn, not the connection.
+def burn(t):
+    s = t.snapshot()
+    return s["session_run_s"], s["session_est"]
+
+
+def test_heating_time_starts_again_at_the_next_ignition():
+    t = UsageTracker(None, "a")
+    for i, state in enumerate([idle(), run(), run(), HeaterState(phase="cooldown"), idle()]):
+        t.update(state, now=i * 10)
+    assert burn(t) == (20, False)                     # still shown while the heater is off
+    t.update(HeaterState(phase="ignition"), now=50)
+    t.update(run(), now=60)
+    assert burn(t) == (10, False)
+    assert t.snapshot()["total_run_s"] == 30
+
+
+def test_heating_time_survives_closing_and_reopening_the_app(tmp_path):
+    p = tmp_path / "usage.json"
+    a = UsageTracker(p, "A")
+    a.update(idle(), now=5, wall=1000)
+    a.update(run(), now=10, wall=1005)
+    a.update(run(), now=20, wall=1015)
+    a.save()
+    b = UsageTracker(p, "A")                          # a new process: another monotonic clock
+    b.update(run(), now=3, wall=1315)
+    assert burn(b) == (315, True)                     # nobody saw those 300 s
+    b.update(run(), now=13, wall=1325)
+    assert burn(b) == (325, True)
+    assert b.snapshot()["total_run_s"] == 25          # fuel and total count only what was seen
+
+
+def test_a_short_break_is_counted_without_being_an_estimate(tmp_path):
+    p = tmp_path / "usage.json"
+    a = UsageTracker(p, "A")
+    a.update(idle(), now=0, wall=1000)
+    a.update(run(), now=10, wall=1010)
+    a.save()
+    b = UsageTracker(p, "A")
+    b.update(run(), now=1, wall=1018)
+    assert burn(b) == (18, False)
+
+
+def test_a_gap_while_reconnecting_is_counted_as_an_estimate():
+    t = UsageTracker(None, "a")
+    t.update(idle(), now=0)
+    t.update(run(), now=10)
+    t.update(run(), now=610)
+    assert burn(t) == (610, True)
+
+
+def test_a_burn_that_ended_while_the_app_was_closed_keeps_what_was_seen(tmp_path):
+    p = tmp_path / "usage.json"
+    a = UsageTracker(p, "A")
+    a.update(idle(), now=0, wall=1000)
+    a.update(run(), now=10, wall=1010)
+    a.save()
+    b = UsageTracker(p, "A")
+    b.update(idle(), now=0, wall=9000)
+    assert burn(b) == (10, True)
+    b.update(run(), now=10, wall=9010)
+    assert burn(b) == (10, False)
+
+
+def test_the_end_of_a_burn_is_saved_at_once(tmp_path):
+    p = tmp_path / "usage.json"
+    a = UsageTracker(p, "A")
+    a.update(idle(), now=0, wall=1000)
+    a.update(run(), now=10, wall=1010)
+    a.update(idle(), now=12, wall=1012)               # and the app is killed here
+    b = UsageTracker(p, "A")
+    b.update(run(), now=0, wall=5000)
+    assert burn(b) == (0, True)                       # another burn, already lit when it was found
+
+
+def test_a_heater_found_already_running_has_an_estimated_time():
+    t = UsageTracker(None, "a")
+    t.update(run(), now=0)
+    t.update(run(), now=10)
+    assert burn(t) == (10, True)
+
+
+def test_a_day_old_or_backwards_clock_gap_is_never_added(tmp_path):
+    p = tmp_path / "usage.json"
+    a = UsageTracker(p, "A")
+    a.update(idle(), now=0, wall=100_000)
+    a.update(run(), now=10, wall=100_010)
+    a.save()
+    text = p.read_text()
+    b = UsageTracker(p, "A")
+    b.update(run(), now=0, wall=100_010 + 25 * 3600)
+    assert burn(b) == (0, True)
+    p.write_text(text)
+    c = UsageTracker(p, "A")
+    c.update(run(), now=0, wall=50_000)
+    assert burn(c) == (10, True)
+
+
+@pytest.mark.parametrize("bad", ["x", [], {"run_s": "9"}, {"run_s": -5, "at": 1, "on": True, "est": False},
+                                 {"run_s": 5, "at": None, "on": True, "est": False},
+                                 {"run_s": 5, "at": 1, "on": 1, "est": False}, {"run_s": True, "at": 1, "on": True, "est": False}])
+def test_a_damaged_burn_record_is_ignored(tmp_path, bad):
+    p = tmp_path / "usage.json"
+    p.write_text(json.dumps({"A": {"total_run_s": 50, "burn": bad}}))
+    t = UsageTracker(p, "A")
+    assert burn(t) == (0, False) and t.snapshot()["total_run_s"] == 50
+
+
+def test_an_unreadable_phase_does_not_end_the_burn():
+    t = UsageTracker(None, "a")
+    t.update(idle(), now=0)
+    t.update(run(), now=10)
+    t.update(HeaterState(phase="unknown"), now=12)
+    t.update(run(), now=14)
+    assert burn(t)[0] >= 12

@@ -1,3 +1,4 @@
+import json
 import asyncio
 import time
 
@@ -1150,3 +1151,32 @@ def test_an_older_heater_is_never_sent_a_clock(make_ctrl):
     assert wait_for(lambda: c._status_seq > 3)
     assert not [w for w in t.writes if w[4] == 10]
     assert "not supported" in c.set_setting("sync_clock", 0)["error"]
+
+
+def test_heating_time_survives_disconnecting_and_connecting_again(tmp_path):
+    path = tmp_path / "usage.json"
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: FakeTransport(), usage_path=path)
+
+    def seen():
+        return (c.snapshot(0)["usage"] or {}).get("session_run_s", 0)
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: seen() > 1.0, 8)
+        c.disconnect()
+        saved = json.loads(path.read_text())["AA:BB:CC:DD:EE:FF"]["burn"]["run_s"]
+        assert saved > 1.0                             # saved on leaving, not only every 30 s
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: c.snapshot(0)["fresh"])
+        assert seen() >= saved
+    finally:
+        c.shutdown()
+
+
+def test_the_log_says_who_closed_the_connection(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.disconnect()
+    assert any(e["note"] == "Disconnected: you pressed Disconnect" for e in c.snapshot(0)["log"])
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"])
+    c.shutdown()
+    assert any(e["note"] == "Disconnected: the app closed" for e in c.snapshot(0)["log"])

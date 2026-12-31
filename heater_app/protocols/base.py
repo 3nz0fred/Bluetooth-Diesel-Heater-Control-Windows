@@ -54,6 +54,7 @@ class TimerSpec:
     minute_step: int = 1
     modes: List[str] = field(default_factory=list)
     reported: bool = True                 # False: the heater never says what is set
+    kept: List[str] = field(default_factory=list)   # of modes: only for a timer that already has it
 
 
 @dataclass

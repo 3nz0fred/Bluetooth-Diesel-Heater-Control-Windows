@@ -442,7 +442,7 @@ def test_hcalory_fuel_used_and_version():
     asked = p.take_pending()
     assert build_frame(0x0614, b"\0") in asked and build_frame(0x0639, b"\0") in asked
     assert p.parse(_hc_reply(0x14, H("00005f000119"))) is False
-    assert p.state.info["Fuel used"] == "1.25 L" and p.state.info["Heating time (heater)"] == "1 h 35 min"
+    assert p.state.info["Fuel used this run"] == "1.25 L" and p.state.info["Heating time this run (heater)"] == "1 h 35 min"
     p.parse(_hc_reply(0x39, H("010203")))
     assert p.state.info["Firmware"] == "1.2.3"
 
@@ -550,6 +550,63 @@ def test_v21_start_and_end_timers():
     with pytest.raises(ValueError):          # a timer that starts the heater has to say how
         p.cmd_timers([dict(enabled=False, days=1, on=390, off=465, mode="level", value=5),
                       dict(enabled=True, days=2, on=60, off=90)])
+
+
+def _v21_two(*modes, **kw):
+    p = CBFFProtocol(clock=lambda: NOON, **kw)
+    p.parse(_v21_status())
+    p.parse(_v21_timers(2, *(bytes((1, 1, 6, 30, 30, 0, *m)) for m in modes)))
+    return p, [dict(enabled=t.enabled, days=t.days, on=t.on, minutes=t.minutes, mode=t.mode, value=t.value) for t in p.state.timers]
+
+
+def test_v21_trying_fan_only_by_hand_gives_no_right_to_a_fan_timer():
+    p, _ = _v21_two((1, 5), (2, 20), allow_ventilation=True)
+    assert "ventilation" in p.capabilities().modes and p.capabilities().timers.modes == ["level", "temperature"]
+    f = bytearray(_v21_status())
+    f[11], f[46] = 3, 0
+    f[46] = sum(f) & 0xFF
+    p.parse(bytes(f))                                              # and it is blowing right now
+    assert p.state.mode == "ventilation"
+    assert p.capabilities().timers.modes == ["level", "temperature"]
+
+
+def test_v21_a_mode_only_seen_in_one_slot_stays_in_that_slot():
+    p, items = _v21_two((6, 21), (1, 5))
+    spec = p.capabilities().timers
+    assert "smart" in spec.modes and spec.kept == ["smart"]
+    items[0]["on"] = 400
+    assert p.cmd_timers(items)[1:-1] == [build_feaa(0x02, 0x02, bytes((2, 0, 1, 1, 6, 40, 30, 0, 6, 21)))]
+    items[1].update(mode="smart", value=21)
+    with pytest.raises(ValueError, match="only be kept"):
+        p.cmd_timers(items)
+
+
+def test_v21_an_unknown_mode_is_kept_as_it_is():
+    p, items = _v21_two((9, 77), (1, 5))
+    assert (p.state.timers[0].mode, p.state.timers[0].value) == ("other", 77)
+    assert p.cmd_timers(items)[1:-1] == []                         # opening and saving changes nothing
+    items[1]["value"] = 6
+    assert p.cmd_timers(items)[1:-1] == [build_feaa(0x02, 0x02, bytes((2, 1, 1, 1, 6, 30, 30, 0, 1, 6)))]
+    items[1]["value"], items[0]["enabled"] = 5, False
+    assert p.cmd_timers(items)[1:-1] == [build_feaa(0x02, 0x02, bytes((2, 0, 0, 1, 6, 30, 30, 0, 9, 77)))]
+
+
+def test_hcalory_run_figures_are_asked_again_while_it_heats_and_once_after():
+    p, ask = Hcalory2Protocol(clock=lambda: NOON), build_frame(0x0614, b"\0")
+    on, off = _hc(0x85, 2), _hc(0, 0)
+    p.parse(on)
+    p.take_pending()
+    p.parse(_hc_reply(0x14, H("00005f000119")))
+    asked = []
+    for _ in range(180):
+        p.parse(on)
+        asked += [f for f in p.take_pending() if f == ask]
+    assert len(asked) == 3                                         # about once a minute
+    asked = []
+    for _ in range(180):
+        p.parse(off)
+        asked += [f for f in p.take_pending() if f == ask]
+    assert len(asked) == 1                                         # the final figures
 
 
 def test_every_new_reply_is_split_whole_while_detecting():

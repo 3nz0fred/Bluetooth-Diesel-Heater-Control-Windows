@@ -7,6 +7,19 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Changed
+- The heater picture follows a real burner: an air intake and an exhaust port at the bottom, the burner fan in its own glass housing, air winding from the fan into the burner, a slotted flame plate, and a closed end on the exchanger. The still drawing in Calm mode shows the same parts.
+
+### Fixed
+- Heating time follows the burn instead of the connection. It carries on after closing the app, disconnecting or losing the link, and starts again at the next ignition. Time the app did not see is marked (est.). Total run time and the fuel estimate still count only what the app saw.
+- Neo boards that send no pump speed show Not reported while heating instead of an idle pump.
+- The log says why a connection was closed.
+- Fuel, soot, tank, timer, scene, PIN and factory reset actions check that the heater they were meant for is still the one connected. An open question about one heater closes when another takes its place.
+- The air in the live heater picture no longer runs backwards, jumps or tears when the fan changes speed.
+- Webasto: parts of the picture say Not reported instead of Off, as this heater never says what it is doing.
+- Hcalory: fuel used and heating time are labelled as this run's, and are read again about once a minute while it heats.
+- Sunster V2.1 timers: trying fan only by hand no longer offers it for timers. Smart stays with the timers that have it, and a timer mode this app doesn't know is kept as it is.
+
 ## [3.4.0-beta.8] - 2026-12-29
 
 ### Fixed

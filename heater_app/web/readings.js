@@ -2,7 +2,7 @@
 const Readings = (() => {
   const PARTS = { 'Fan speed': 'fan', 'Fuel pump': 'pump', 'Glow plug': 'plug' };
   const CLOCKS = ['Heater clock', 'Heater clock (est.)', 'Clock last set'];
-  const LIVE = ['Fuel used', 'Heating time (heater)', 'Heater run time', 'Ignitions', 'Fuel level', 'Intake temp', 'Outlet temp', 'Level target', 'Altitude sensor'];
+  const LIVE = ['Fuel used', 'Fuel used this run', 'Heating time this run (heater)', 'Heater run time', 'Ignitions', 'Fuel level', 'Intake temp', 'Outlet temp', 'Level target', 'Altitude sensor'];
   const RAW = ['Glow plug (raw)', 'Run state (raw)', 'Board info', 'Fault family'];   // for the Diagnostics page only
 
   /* labelled: the drawing shows the part readings; without its labels they go in tiles. */

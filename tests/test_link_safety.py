@@ -113,6 +113,33 @@ def test_old_bridge_commands_cannot_target_the_next_heater():
         c.shutdown()
 
 
+def test_saved_figures_timers_and_credentials_cannot_follow_a_switch(tmp_path):
+    from heater_app.api import Api
+    a, b = Heater(), Heater()
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: a if addr == ADDR else b, usage_path=tmp_path / "usage.json")
+    api = Api(c, c.config, save=lambda cfg: None)
+    changed = {"ok": False, "error": "The heater changed. Check the current heater and try again."}
+    figures = (("refill", [None]), ("add_fuel", [1]), ("set_tank", [20]), ("set_fuel_left", [1]), ("set_rates", [0.1, 0.4]),
+               ("reset_run_total", []), ("reset_soot", []))
+    try:
+        connected(c)
+        assert c.connect(OTHER, "Heater")["ok"]
+        assert wait_for(lambda: c.snapshot()["device"]["address"] == OTHER and c.snapshot()["fresh"])
+        before, sent = c.snapshot()["usage"]["tank_l"], len(b.writes)
+        for method, args in figures + (("set_timers", [[]]), ("scene", ["run", 1]), ("change_pin", ["4321"]), ("factory_reset", [])):
+            assert api.heater_action(ADDR, method, args) == changed, method
+        assert c.snapshot()["usage"]["tank_l"] == before
+        for method, args in figures:
+            assert api.heater_action(OTHER, method, args)["ok"], method
+        c.disconnect()
+        assert api.heater_action(None, "set_tank", [12])["ok"]          # the last heater's figures stay open to change
+        assert api.heater_action(ADDR, "set_tank", [15]) == changed
+        assert c.usage.tank_l == 12
+        assert not api.heater_action(None, "factory_reset", [])["ok"]
+    finally:
+        c.shutdown()
+
+
 def test_automatic_burn_settings_do_not_follow_same_name_heater():
     a, b = Heater(), Heater()
     b.on = False
