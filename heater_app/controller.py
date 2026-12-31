@@ -1955,7 +1955,7 @@ class HeaterController:
             except ValueError:             # e.g. HeaterCC: a stop toggle is already on its way
                 frames = []
         self._last_power = (False, time.monotonic())
-        self._info("EMERGENCY STOP: fuel off and every programme cancelled. "
+        self._info("EMERGENCY STOP: sending fuel off, every programme cancelled. "
                    "The fan keeps running to cool the heater.")
         for frame in frames:
             p.note_sending(frame)

@@ -7,6 +7,11 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Fixed
+- The emergency stop no longer says the fuel is off before the heater confirms it. Out of range, it says the heater may still be heating and that the stop goes out as soon as it reconnects.
+- End turbo, End burn-off and Stop now on the programme card are greyed out while the heater is out of range, when pressing them could only fail.
+- After a reconnect, the message about an ended programme no longer says your setting was restored when an emergency stop or a normal stop ended it.
+
 ## [3.4.0-beta.10] - 2026-12-31
 
 ### Changed

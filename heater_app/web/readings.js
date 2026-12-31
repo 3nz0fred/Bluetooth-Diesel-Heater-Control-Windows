@@ -33,6 +33,19 @@ const Readings = (() => {
     const span = Math.max(1, levels[levels.length - 1] - levels[0]);
     return levels.map(level => fuel / ((minRate + (maxRate - minRate) * (level - levels[0]) / span) * factor));
   }
-  return { split, word, hasExchanger, heatingLevels, hoursAtLevels };
+  /* The emergency stop's card. Until the heater confirms, it never says the fuel is off. */
+  const emergencyText = (state, link) => ({
+    sending: link === 'connected' ? 'Sending stop until the heater confirms. Once it has, the fan keeps running to cool it.'
+      : "The heater is out of range and hasn't confirmed the stop, so it may still be heating. The stop goes out as soon as it reconnects.",
+    confirmed: 'The heater confirmed: fuel is off and the fan is cooling it down. This is normal.',
+    failed: "The heater didn't confirm the stop. Switch it off at the heater or its power isolator.",
+  }[state]);
+  /* Why a programme is gone once the heater is back in range; null when another message says it (emergency stop, failed ending). */
+  function endedAway(p) {
+    if (p.emergency || p.finishing === 'failed') return null;
+    return 'The programme ended while the heater was out of range' + (p.finishing === 'stop' ? ', so the app is now stopping the heater.'
+      : p.finishing === 'restore' ? ', so the app is now putting your previous setting back.' : '.');
+  }
+  return { split, word, hasExchanger, heatingLevels, hoursAtLevels, emergencyText, endedAway };
 })();
 if (typeof module !== 'undefined') module.exports = Readings;

@@ -55,6 +55,25 @@ def test_part_readings_become_tiles_when_the_drawing_has_no_labels():
     assert got["live"] == [["Fan speed", "2450 rpm"], ["Fuel pump", "2.1 Hz"], ["Outlet temp", "80 °C"]]
 
 
+def test_an_unconfirmed_emergency_stop_never_says_the_fuel_is_off():
+    near, away, done, failed = node("[['sending','connected'],['sending','reconnecting'],['confirmed','connected'],['failed','connected']]"
+                                    ".map(a => R.emergencyText(...a))")
+    for text in (near, away):
+        assert "uel is" not in text
+    assert "until the heater confirms" in near
+    assert "may still be heating" in away and "as soon as it reconnects" in away
+    assert "The heater confirmed: fuel is off" in done
+    assert "Switch it off at the heater" in failed
+
+
+def test_a_programme_that_ended_out_of_range_says_what_the_app_is_doing():
+    stop, back, gone, estop, failed = node("[{finishing:'stop'},{finishing:'restore'},{},{emergency:'sending'},{finishing:'failed'}].map(R.endedAway)")
+    assert "stopping the heater" in stop and "setting" not in stop
+    assert "putting your previous setting back" in back
+    assert "app" not in gone                      # nothing is being sent: it may have been changed at the panel
+    assert estop is None and failed is None       # these have their own message
+
+
 def test_a_part_that_is_off_says_so_instead_of_zero():
     assert node("[R.word('0 rpm','Off'), R.word('0 rpm','Running'), R.word('2.1 Hz','Off'), R.word(undefined,'Running')]") \
         == ["Off", "0 rpm", "2.1 Hz", "Running"]

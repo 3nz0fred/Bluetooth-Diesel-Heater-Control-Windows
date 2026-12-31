@@ -864,7 +864,7 @@ $('estopBtn').addEventListener('click', async () => {
   if (res && res.ok) {
     toast(res.queued
       ? 'Emergency stop armed. It will be sent the moment the heater connects.'
-      : 'Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.', 'error');
+      : 'Emergency stop sent. Waiting for the heater to confirm.', 'error');
   }
 });
 const prog = () => (S.snap && S.snap.program) || {};
@@ -1486,11 +1486,7 @@ function renderProgram(s) {
     card.classList.add('is-emergency');
     $('programIco').querySelector('use').setAttribute('href', '#i-estop');
     $('programTitle').textContent = 'Emergency stop';
-    $('programSub').textContent = {
-      sending: 'Sending stop until the heater confirms. Fuel is cut; the fan keeps cooling it.',
-      confirmed: 'The heater confirmed: fuel is off and the fan is cooling it down. This is normal.',
-      failed: "The heater didn't confirm the stop. Switch it off at the heater or its power isolator.",
-    }[p.emergency];
+    $('programSub').textContent = Readings.emergencyText(p.emergency, S.snap.link);
     setRing(p.emergency === 'confirmed' ? 1 : 0.25);
     $('programCancel').hidden = true;
   } else if (p.program) {
@@ -1516,6 +1512,7 @@ function renderProgram(s) {
     $('programSub').textContent = sub;
     setRing(p.total_s ? p.remaining_s / p.total_s : 1);
     $('programCancel').hidden = false;
+    $('programCancel').disabled = !controllable();
     $('programCancel').textContent = p.program === 'shutdown' ? 'Stop now' : (p.program === 'turbo' ? 'End turbo' : 'End burn-off');
   } else if (p.finishing === 'failed') {
     card.classList.add('is-emergency');
@@ -2706,7 +2703,7 @@ function apply(snap) {
   if (pa.link === 'connected' && snap.link === 'reconnecting' && p.program && notifyEnabled('notify_link')) {
     toast(`Connection lost while ${p.program.replace('_', '-')} is running.`, 'error');
   }
-  if (pa.prog && !p.program && pa.left != null && pa.left <= 5 && snap.link === 'connected' && notifyEnabled('notify_programme')) {
+  if (pa.prog && !p.program && !p.emergency && pa.left != null && pa.left <= 5 && snap.link === 'connected' && notifyEnabled('notify_programme')) {
     toast(`${pa.prog === 'turbo' ? 'Turbo' : pa.prog === 'burn_off' ? 'Burn-off' : 'Shutdown'} finished.`);
   }
   if (p.finishing === 'failed' && pa.finishing !== 'failed' && notifyEnabled('notify_programme')) {
@@ -2725,10 +2722,11 @@ function apply(snap) {
     if (!p.program) {
       pa.reconnectingProg = false;
       const dismissed = ((S.cfg && S.cfg.hints_dismissed) || '').split(',').map((x) => x.trim());
-      if (!dismissed.includes('programme_ending')) {
+      const why = Readings.endedAway(p);
+      if (why && !dismissed.includes('programme_ending')) {
         openModal({
           title: 'Why did my programme end?',
-          bodyHtml: '<p class="muted">The heater came back in range after the connection dropped, so the app restored your previous setting.</p>',
+          bodyHtml: `<p class="muted">${why}</p>`,
           buttons: [
             {
               label: "Don't show this again",
