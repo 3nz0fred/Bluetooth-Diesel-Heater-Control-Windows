@@ -18,7 +18,7 @@ Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-
 | Timed programmes | Simulate leaving range, process termination, screen lock and reconnect at expiry. Show who owns the timer and when an ending is unconfirmed. | No false completion, no wrong-device restore and explicit unresolved endings. Done in simulations, after beta.11. |
 | Sensor quality | Record availability and timestamps from the first connection through standby. Compare zero, invalid, missing and stale samples. | No false low-voltage alerts in known replays. No discarded valid zeros. Done for known replays and simulated readings, after beta.11. |
 | Support bundle | Preview and export a local, redacted capability summary and event timeline with one tap. | A reviewer can reproduce a mismatch without addresses, credentials or raw logs. Support report is in beta.12; not yet used on a real report. |
-| Continuous checks | Run both platforms against shared synthetic profiles on each change. Add screenshot checks for visibility and layout. | A deliberately introduced unsupported button or write fails review. Written for both apps (`.github/workflows/checks.yml`) and tried with such faults on a PC; not yet run on GitHub. |
+| Continuous checks | Run both platforms against shared synthetic profiles on each change. Add screenshot checks for visibility and layout. | A deliberately introduced unsupported button or write fails review. Written for both apps (`.github/workflows/checks.yml`) and tried with such faults on a PC. Running on GitHub since beta.13; its phones have no graphics chip, so the two tests of the live picture run on a PC before each release. |
 
 ## Later — better everyday use
 
