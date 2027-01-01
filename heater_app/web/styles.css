@@ -360,14 +360,15 @@ p { margin: 0; }
 .reading { padding: 16px 22px 18px; border-left: 1px solid var(--line-soft); min-width: 0; position: relative; }
 .reading.is-stale { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 60%, transparent); }
 .stale-tag {
-  display: inline-block; margin-left: auto; padding: 1px 6px; border-radius: 5px;
-  font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--hot);
+  display: inline-block; vertical-align: middle; padding: 1px 6px; border-radius: 5px;
+  white-space: nowrap; overflow-wrap: normal; font: 700 10px/1.4 var(--font-ui); letter-spacing: .04em; color: var(--hot);
   border: 1px solid color-mix(in srgb, var(--hot) 55%, transparent);
 }
 .reading:first-child { border-left: 0; }
 .reading-label { color: var(--muted); font-size: 12px; }
 .reading-value { font: 400 28px/1.15 var(--font-num); font-variant-numeric: tabular-nums; margin-top: 4px; white-space: nowrap; }
 .reading-unit { font-size: 14px; color: var(--muted); margin-left: 3px; display: inline-block; overflow-wrap: normal; white-space: nowrap; }
+.reading.is-stale .reading-value { white-space: normal; }   /* the mark goes under a long value */
 .reading.is-warn .reading-value { color: var(--hot); }
 
 /* any number of columns: each tile's lines fall under its neighbour's, and the outer ones are clipped */
@@ -747,8 +748,23 @@ p { margin: 0; }
   #slotCtl .qbtn .ico { display: none; }
 }
 @media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); min-height: 100%; }
+  html { overflow: hidden; }      /* the body scrolls, and ends above the emergency stop: nothing slides under it */
+  body:has(#estopBtn:not([hidden])) { height: calc(100% - 72px); }
   .rail { margin: 8px; }
+}
+@media (max-height: 600px) and (min-width: 761px) {      /* a short window: everything in the side panel stays in reach */
+  .rail { margin: 8px 0 8px 8px; padding: 8px 12px; gap: 4px; }
+  .brand { padding: 2px 10px 4px; }
+  .brand-name { font-size: 15px; }
+  .nav { gap: 0; }
+  .nav-item { padding: 5px 12px; }
+  .estop { padding: 10px 14px; }
+  .estop:not([hidden]) + .link-panel { margin-top: 6px; }
+  .link-panel { padding: 6px 10px; gap: 2px; }
+  .link-sub { display: none; }
+  .link-panel .btn { margin: 0; }
+  .theme-picker-wrap { margin-top: 0; }
 }
 
 /* ================= Theme cards, pickers, info & modals ================= */
@@ -779,8 +795,8 @@ p { margin: 0; }
 .turbo-choices { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 
 @media (max-width: 760px) {
-  .estop { margin: 0; order: 2; padding: 8px 12px; }
-  .estop span { display: none; }
+  .estop { position: fixed; right: 16px; bottom: 14px; z-index: 40; margin: 0; }      /* in reach wherever the page is scrolled */
+  .toasts { bottom: 76px; }      /* never over the emergency stop */
   .theme-picker-wrap { margin-top: 0; }
   .theme-menu { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; min-width: 190px; }
   .quick { grid-template-columns: 1fr; }

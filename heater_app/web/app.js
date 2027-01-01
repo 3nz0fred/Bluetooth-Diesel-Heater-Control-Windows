@@ -1039,8 +1039,8 @@ const fmtHours = (h) => {
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function _readingHtml([label, value, un, ico, chip, cls, extra], stale) {
-  return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
-    `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`;
+  return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}</div>` +
+    `<div class="reading-value">${value}<span class="reading-unit">${un}</span>${stale ? ' <span class="stale-tag">STALE</span>' : ''}</div>${extra || ''}</div>`;
 }
 function renderReadings(s) {
   const primary = [], more = [];
@@ -2481,8 +2481,10 @@ function renderInfo() {
 
 /* ---------------- the glass heater ---------------- */
 /* Two dashboards share one set of controls: the live cutaway, and the classic panel (calm mode, or no WebGL 2). */
+const narrow = window.matchMedia('(max-width: 760px), (max-height: 480px)');   // a small window, or large Windows text: no room for the moving picture
+narrow.addEventListener('change', () => { arrange(); safeRender(); });
 function arrange() {
-  const live = !!S.sceneOk && !isCalm();
+  const live = !!S.sceneOk && !isCalm() && !narrow.matches;
   if (live === S.scene && S.arranged) return;
   S.scene = live; S.arranged = true;
   if (live) {

@@ -12,6 +12,9 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - A heater that can only be stopped (a Neo with another password or of another type, or a HeatGenie with a fault to clear) no longer gets any other command. Filling the tank or changing its size in the app used to send one to these Neos. The app's own fuel records still work.
 - End turbo, End burn-off and Stop now on the programme card are greyed out while the heater is out of range, when pressing them could only fail.
 - After a reconnect, the message about an ended programme no longer says your setting was restored when an emergency stop or a normal stop ended it.
+- The STALE mark goes beside or under a reading's value. It used to cut off or break up the reading's name.
+- In a narrow window, or with large Windows text, Emergency stop stays on screen in its own space at the bottom while you scroll, the page fits the width, and the still drawing replaces the live picture, which ran into the menu.
+- In a short window, Disconnect and the theme button no longer drop off the bottom of the side panel.
 
 ## [3.4.0-beta.10] - 2026-12-31
 
