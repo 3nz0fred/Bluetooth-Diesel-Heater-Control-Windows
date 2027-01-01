@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.3.2] - Unreleased
+
+### Fixed
+- A Turbo or burn-off that has ended is no longer picked up again at the next start if another program, such as antivirus, had its saved file open when the app went to delete it. The app now tries again until the file is gone, and does the same when it can't save one.
+
 ## [3.3.1] - 2027-01-01
 
 ### Fixed
