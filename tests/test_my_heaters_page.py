@@ -40,7 +40,7 @@ addEventListener('load', async () => {
 def page(tmp_path_factory):
     heater = gen_heaters.snap(*SAMPLES["fdik"])
     near = [{"address": a, "name": "BYD-1", "rssi": -50, "heater_hint": True} for a in (A, B)]
-    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
+    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "calm_visuals": True, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
 
     class Page(SimpleHTTPRequestHandler):
         def __init__(self, *a):
