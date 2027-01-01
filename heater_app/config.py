@@ -50,6 +50,7 @@ DEFAULTS = {
     "auto_sync_clock": True,     # set the heater's clock from this PC on connecting and hourly
     "last_device": "",
     "last_device_name": "",
+    "heater_names": {},           # your own names: {Bluetooth address: name}
     "poll_interval_s": 1.0,
     "style": "simple",            # legacy: simple | colourful
     "fan_only_opt_in": False,     # experimental fan-only on boards not known to support it
@@ -72,6 +73,7 @@ DEFAULTS = {
     "update_check": False,
 }
 
+NAME_LENGTH, NAMES_KEPT = 30, 50
 INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "auto_sync_clock", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
@@ -89,6 +91,17 @@ def _finite(value) -> Optional[float]:
     except (TypeError, ValueError, OverflowError):
         return None
     return v if math.isfinite(v) else None
+
+
+def heater_names(value: dict) -> dict:
+    """The names worth keeping. Curly quotes go: messages put them round a name, and the log hides what is between them."""
+    out: dict = {}
+    for address, name in value.items():
+        if len(out) < NAMES_KEPT and isinstance(address, str) and address and isinstance(name, str):
+            name = "".join(ch for ch in name if ch not in "“”" and ord(ch) >= 32 and ord(ch) != 127).strip()[:NAME_LENGTH].strip()
+            if name:
+                out[address] = name
+    return out
 
 
 def coerce(key: str, value, current):
@@ -120,6 +133,8 @@ def coerce(key: str, value, current):
     if key == "poll_interval_s":
         v = _finite(value)
         return current if v is None else min(10.0, max(0.25, v))
+    if key == "heater_names":
+        return heater_names(value) if isinstance(value, dict) else current
     if key in ("mac_override", "last_device", "last_device_name", "hints_dismissed"):
         return value.strip() if isinstance(value, str) else current
     return current

@@ -1,0 +1,118 @@
+"""Naming a heater in the real page, run in Edge against a stand-in for the app."""
+import json
+import subprocess
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from heater_app import config
+from tests.test_unsupported import EDGE, ROOT, SAMPLES, gen_heaters
+
+pytestmark = pytest.mark.skipif(not EDGE, reason="needs Edge")
+A, B = "AA:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:02"
+PROBE = """
+addEventListener('load', async () => {
+  const $ = (id) => document.getElementById(id), out = {}, wait = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); return ok(); };
+  const show = (m) => fetch('/show?' + m), list = () => [...document.querySelectorAll('.device')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim());
+  try {
+    await wait(() => $('linkTitle').textContent === 'BYD-1');
+    out.before = [$('linkTitle').textContent, $('renameBtn').checkVisibility()];
+    $('renameBtn').click(); out.says = $('modalBody').innerText; out.value = $('nameNew').value;
+    $('nameNew').value = '  Fred <b>van</b> '; $('nameNew').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await wait(() => $('linkTitle').textContent !== 'BYD-1');
+    out.after = [$('linkTitle').textContent, $('modalBackdrop').hidden, $('linkTitle').children.length];
+    out.wide = document.documentElement.scrollWidth - innerWidth;
+    await show('idle'); await wait(() => list().length === 2);
+    out.list = list(); out.reconnect = $('reconnectBtn').textContent; out.sub = $('linkSub').textContent; out.hidden = !$('renameBtn').checkVisibility();
+    await show('on'); await wait(() => $('renameBtn').checkVisibility());
+    $('renameBtn').click(); out.again = $('nameNew').value; $('nameNew').value = ''; [...$('modalFoot').children].pop().click();
+    await wait(() => $('linkTitle').textContent === 'BYD-1'); out.cleared = $('linkTitle').textContent;
+    $('renameBtn').click(); await show('other'); out.dropped = await wait(() => $('modalBackdrop').hidden);
+    await show('demo'); out.demo = await wait(() => !$('renameBtn').checkVisibility());
+  } catch (e) { out.error = String(e.stack || e); }
+  await fetch('/got', { method: 'POST', body: JSON.stringify(out) });
+});
+"""
+
+
+@pytest.fixture(scope="module")
+def page(tmp_path_factory):
+    heater = gen_heaters.snap(*SAMPLES["fdik"])
+    near = [{"address": a, "name": "BYD-1", "rssi": -50, "heater_hint": True} for a in (A, B)]
+    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
+
+    class Page(SimpleHTTPRequestHandler):
+        def __init__(self, *a):
+            super().__init__(*a, directory=str(ROOT / "heater_app/web"))
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/show?"):
+                now["m"] = self.path[6:]
+                return self.out(b"{}")
+            if self.path == "/":
+                html = (ROOT / "heater_app/web/index.html").read_text(encoding="utf-8")
+                return self.out(html.replace("</body>", f"<script>{PROBE}</script></body>").encode(), "text/html; charset=utf-8")
+            super().do_GET()
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+            name = self.path.rsplit("/", 1)[-1]
+            if name == "got":
+                got.update(body)
+                done.set()
+            if name == "set_config":
+                for k, v in body["args"][0].items():
+                    cfg[k] = config.coerce(k, v, cfg[k])
+            now["seq"] += 1
+            s = {**heater, "device": {"address": B if now["m"] == "other" else A, "name": "BYD-1"}, "demo": now["m"] == "demo", "notice": None, "seq": now["seq"],
+                 "burn_off_on_start": False, "burn_off_on_stop": False, "last_device": A, "last_device_name": "BYD-1"}
+            if now["m"] == "idle":
+                s.update(link="idle", device=None, state=None, caps=None, family=None, family_label=None, fresh=False, devices=near)
+            self.out(json.dumps({"get_snapshot": s, "get_config": cfg, "set_config": cfg, "app_info": {"version": "test"}}.get(name, {"ok": True})).encode())
+
+        def out(self, body, kind="application/json"):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run", "--window-size=1100,800",
+                             f"--user-data-dir={tmp_path_factory.mktemp('edge')}", "--remote-debugging-port=0",
+                             f"http://127.0.0.1:{server.server_port}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        assert done.wait(90), "the page never finished"
+    finally:
+        edge.kill()
+        edge.wait()
+        server.shutdown()
+    assert "error" not in got, got
+    return got
+
+
+def test_a_heater_gets_your_name(page):
+    assert page["before"] == ["BYD-1", True] and page["value"] == ""
+    assert "BYD-1" in page["says"]                                 # says what it is called underneath
+    assert page["after"] == ["Fred <b>van</b>", True, 0]           # shown as typed, never as markup
+    assert page["wide"] <= 0
+
+
+def test_the_list_tells_two_heaters_with_one_name_apart(page):
+    assert page["list"][0].startswith("Fred <b>van</b>") and page["list"][1].startswith("Workshop")
+    assert all("BYD-1" in x for x in page["list"]) and A in page["list"][0] and B in page["list"][1]
+    assert page["reconnect"] == "Reconnect to Fred <b>van</b>" and page["sub"] == "Last used: Fred <b>van</b>"
+
+
+def test_an_empty_name_goes_back_to_the_bluetooth_one(page):
+    assert page["again"] == "Fred <b>van</b>" and page["cleared"] == "BYD-1"
+
+
+def test_naming_is_only_offered_for_a_connected_real_heater(page):
+    assert page["hidden"] and page["demo"]
+    assert page["dropped"]                                         # another heater took its place: the question is no longer about it

@@ -2354,22 +2354,46 @@ function renderFacts() {
 }
 
 /* ---------------- connection pane & rail ---------------- */
+/* The name you gave a heater, or the one it sends over Bluetooth. Only for showing: everything else goes by the address. */
+const heaterName = (address, name) => (S.cfg && S.cfg.heater_names && S.cfg.heater_names[address]) || name;
+function renameHeater() {
+  const dev = S.snap && S.snap.device;
+  if (!dev) return;
+  const { [dev.address]: now, ...others } = S.cfg.heater_names || {};
+  const save = async () => {
+    const name = $('nameNew').value;
+    closeModal();
+    await saveConfig({ heater_names: { [dev.address]: name, ...others } });
+    safeRender();
+  };
+  openModal({
+    title: 'Name this heater',
+    bodyHtml: '<p class="muted"></p><input class="input" id="nameNew" style="width:100%" maxlength="30" autocomplete="off" aria-label="Your name for this heater">',
+    buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }, { label: 'Save name', cls: 'btn btn-primary', onClick: save }],
+  });
+  $('modalBody').firstElementChild.textContent = `Only this app uses it. The heater still calls itself ${dev.name}; leave this empty to show that again.`;
+  $('nameNew').dataset.owner = dev.address;
+  $('nameNew').value = now || '';
+  $('nameNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+}
+$('renameBtn').addEventListener('click', renameHeater);
 function renderConnection() {
   const snap = S.snap || { link: 'idle', devices: [] };
   const link = snap.link;
-  const name = snap.device ? snap.device.name : '';
+  const name = snap.device ? heaterName(snap.device.address, snap.device.name) : '';
   const dot = $('linkDot');
   dot.className = 'link-dot' + (link === 'connected' && !(snap.status_age > 6) ? ' is-on'
     : (['connecting', 'detecting', 'reconnecting'].includes(link) || snap.status_age > 6 ? ' is-busy' : ''));
   const titles = { idle: 'Not connected', scanning: 'Not connected', connecting: 'Connecting',
     detecting: 'Identifying heater', connected: name, reconnecting: 'Reconnecting' };
   $('linkTitle').textContent = titles[link] || link;
+  $('renameBtn').hidden = link !== 'connected' || snap.demo;
   let sub = 'No heater selected';
   if (link === 'connected') {
     sub = snap.family_label || 'Unknown protocol';
     if (snap.status_age > 6) sub = `No reply for ${Math.round(snap.status_age)} s`;
   } else if (link !== 'idle' && link !== 'scanning') sub = name;
-  else if (S.cfg && S.cfg.last_device_name) sub = `Last used: ${S.cfg.last_device_name}`;
+  else if (S.cfg && S.cfg.last_device_name) sub = `Last used: ${heaterName(S.cfg.last_device, S.cfg.last_device_name)}`;
   $('linkSub').textContent = sub;
   $('linkAction').textContent = link === 'idle' || link === 'scanning' ? 'Find heaters'
     : (link === 'connected' ? 'Disconnect' : 'Cancel');
@@ -2404,7 +2428,7 @@ function renderConnection() {
     $('demoBtn').disabled = busy;
     const rb = $('reconnectBtn');
     const lastAddr = S.cfg && S.cfg.last_device;
-    const lastName = (S.cfg && S.cfg.last_device_name) || lastAddr;
+    const lastName = heaterName(lastAddr, (S.cfg && S.cfg.last_device_name) || lastAddr);
     rb.hidden = !(link === 'idle' && lastAddr && !snap.scanning);
     if (!rb.hidden) rb.textContent = `Reconnect to ${lastName}`;
     rb.disabled = busy;
@@ -2413,7 +2437,7 @@ function renderConnection() {
     $('devicesBox').hidden = !(snap.scanning || devs.length) || busy;
     $('scanSpin').hidden = !snap.scanning;
     const list = $('deviceList');
-    const sig = devs.map((d) => d.address + d.rssi).join('|') + (snap.scanning ? 's' : '');
+    const sig = devs.map((d) => d.address + d.rssi + heaterName(d.address, '')).join('|') + (snap.scanning ? 's' : '');
     if (list.dataset.sig !== sig) {
       list.dataset.sig = sig;
       list.innerHTML = '';
@@ -2429,8 +2453,9 @@ function renderConnection() {
         b.innerHTML = `<span class="device-name"></span>` +
           `<span class="rssi" title="Signal ${d.rssi} dBm">${[1, 2, 3, 4].map((i) => `<i class="${i <= bars ? 'on' : ''}"></i>`).join('')}</span>` +
           `<span class="device-addr"></span>`;
-        b.querySelector('.device-name').textContent = d.name;
-        b.querySelector('.device-addr').textContent = d.address;
+        const shown = heaterName(d.address, d.name);
+        b.querySelector('.device-name').textContent = shown;
+        b.querySelector('.device-addr').textContent = shown === d.name ? d.address : `${d.name} · ${d.address}`;
         if (d.heater_hint) {
           const tag = document.createElement('span');
           tag.className = 'device-tag';
@@ -2707,6 +2732,8 @@ function apply(snap) {
   S.snap = snap;
   const choices = $('turboChoices');
   if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) dropModal();
+  const naming = $('nameNew');
+  if (naming && naming.dataset.owner !== snap.device?.address) dropModal();
   useUnits();
   if (S.cfg && snap.last_device != null) {
     if (snap.last_device !== S.cfg.last_device) {

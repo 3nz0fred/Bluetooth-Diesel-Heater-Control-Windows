@@ -232,6 +232,11 @@ class HeaterController:
         self._submit(self._scan(timeout))
         return {"ok": True}
 
+    def _called(self, address: str, name: Optional[str]) -> Optional[str]:
+        """What a message calls a heater: the name you gave it, in curly quotes so that the log can leave it out."""
+        own = (self.config.get("heater_names") or {}).get(address)
+        return f"“{own}”" if own else name
+
     def _switch_warning(self, address: str) -> Optional[str]:
         # One programme slot. Replacing its owner would discard an unconfirmed ending.
         with self._lock:
@@ -239,7 +244,7 @@ class HeaterController:
                 if self._demo or self._device["address"] == address:
                     return None
                 pending = self.programs
-                name = self._device["name"]
+                name = self._called(self._device["address"], self._device["name"])
             else:
                 saved = self._program_store.load() if self._program_store else None
                 if not saved or saved["address"] == address:
@@ -249,7 +254,7 @@ class HeaterController:
                     pending.load_state(deserialize_engine(saved["engine"]))
                 except (AttributeError, KeyError, TypeError, ValueError):
                     return "Could not read the saved programme. Check the previous heater before switching."
-                name = saved.get("name") or "the previous heater"
+                name = self._called(saved["address"], saved.get("name")) or "the previous heater"
             # A connected heater can finish its active programme as part of switching.
             # A disconnected one cannot, even if the restore hasn't started yet.
             active = pending.active
@@ -883,7 +888,7 @@ class HeaterController:
     def _set_error(self, msg: str) -> None:
         with self._lock:
             self._error = msg
-        self._add_log("error", b"", msg)
+        self._add_log("error", b"", support.hide_own_name(msg))
 
     def _set_link(self, link: str) -> None:
         with self._lock:
@@ -1040,11 +1045,11 @@ class HeaterController:
             if gen != self._gen:
                 return True
             if retry:
-                self._set_error(connect_error_text(e, name))
+                self._set_error(connect_error_text(e, self._called(address, name)))
                 return False
             self._transport, self._user_disconnect = None, True
             with self._lock:
-                self._link, self._error = "idle", connect_error_text(e, name)
+                self._link, self._error = "idle", connect_error_text(e, self._called(address, name))
                 if not same:  # same heater: keep it (and its programme) for the next connect
                     self._device, self._demo = None, False
             self._keep_awake(False)
@@ -1465,8 +1470,8 @@ class HeaterController:
                 delay = self._next_retry_delay()
                 self._info(f"Reconnect failed ({_desc(e)}); retrying in {delay:.0f}s")
                 if self._retry_failures == RECONNECT_HINT_AFTER:
-                    hint = connect_error_text(e, dev["name"])
-                    self._set_error(BT_OFF if hint == BT_OFF else RECONNECT_HELP.format(name=dev["name"]))
+                    name = self._called(dev["address"], dev["name"])
+                    self._set_error(BT_OFF if connect_error_text(e, name) == BT_OFF else RECONNECT_HELP.format(name=name))
                 await asyncio.sleep(delay)
 
     # commands -------------------------------------------------------------
@@ -2074,14 +2079,14 @@ class HeaterController:
             if self.programs.worth_saving() and self._device and not self._demo:
                 self._persist_program()        # still owed: sent on the next connect
                 if self.programs.stop_owed():
-                    unconfirmed = STOP_UNCONFIRMED.format(name=self._device["name"])
+                    unconfirmed = STOP_UNCONFIRMED.format(name=self._called(self._device["address"], self._device["name"]))
             elif self._program_store is not None:
                 self._program_store.clear()
         await self._teardown()
         with self._lock:
             if self._device and not self._demo and self.programs.stop_owed():
                 self._persist_program()
-                unconfirmed = STOP_UNCONFIRMED.format(name=self._device["name"])
+                unconfirmed = STOP_UNCONFIRMED.format(name=self._called(self._device["address"], self._device["name"]))
             if self.usage is not None:
                 self.usage.save()
             self._link, self._proto, self._device = "idle", None, None

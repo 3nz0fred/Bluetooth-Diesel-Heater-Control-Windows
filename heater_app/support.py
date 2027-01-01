@@ -55,8 +55,14 @@ def _num(v) -> str:
     return "not reported" if v is None else str(v)
 
 
+def hide_own_name(text: str) -> str:
+    """Messages put the name you gave a heater, and nothing else, between curly quotes."""
+    return re.sub("“[^”]*”", "[heater]", text)
+
+
 def hide_name(text: str, name: Optional[str], label: Optional[str] = None) -> str:
     """A name that only repeats the heater's type says nothing about its owner."""
+    text = hide_own_name(text)
     return text if not name or name.lower() in (label or "").lower() else text.replace(name, "[heater]")
 
 

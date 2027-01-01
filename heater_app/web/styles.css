@@ -93,6 +93,9 @@ p { margin: 0; }
 .link-dot.is-on { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); }
 .link-dot.is-busy { background: var(--amber); animation: blink 1.2s ease-in-out infinite; }
 .link-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-name { flex: none; margin-left: auto; padding: 5px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); line-height: 0; }
+.link-name:hover { color: var(--text); background: var(--line-soft); }
+.link-name .ico { width: 15px; height: 15px; }
 .link-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .link-panel .btn { justify-self: start; margin-top: 4px; }
 

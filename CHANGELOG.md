@@ -7,6 +7,9 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Added
+- Give each heater your own name: the pencil beside its name in the side panel. It is used on the dashboard, in the list of heaters and in messages, with the Bluetooth name and address still shown in the list, so two heaters with the same Bluetooth name are easy to tell apart. The log and support report leave it out.
+
 ## [3.4.0-beta.13] - 2027-01-01
 
 ### Fixed
