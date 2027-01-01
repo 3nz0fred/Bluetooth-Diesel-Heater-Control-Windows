@@ -325,6 +325,6 @@ def test_waiting_for_the_last_press_is_not_a_try():
     assert sent == [6, 12, 18, 24] and e.status(st(), T0 + 29)["emergency"] == "failed"
 
     e = ProgramEngine(lambda: {})
-    e._finishing = e._new_finish("stop", None, T0)
+    e.request_stop(st(), T0)
     sent = [n for n in range(1, 40) if e.tick(st(), T0 + n, toggle_waiting=n % 6 != 0)]
     assert sent == [6, 12, 18, 24] and e._finishing["state"] == "failed"

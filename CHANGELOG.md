@@ -8,6 +8,13 @@ revision it was built from (Settings → About, and the .exe's file properties).
 ## [Unreleased]
 
 ### Fixed
+- When a programme's time runs out while the heater is out of range, the card says it isn't over: the heater may still be at full power until the app reconnects and ends it. Before, it said 0:00 left, as if it had finished.
+- The message at the end of a programme says your setting is being put back, or the heater stopped, instead of just finished. The heater may not have confirmed it yet.
+- The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Level 1 to the highest level now counts as 0.13 to 0.40 litres an hour instead of 0.16 to 0.52, after published tests that measured the fuel. Rates you set yourself, or that your refills have corrected, stay as they are.
+- Where the heater reports its pump speed (HeatGenie and some Neo), fuel is worked out from that and the pump's size, ignition included. A Neo that hides its pump speed is judged by its fan speed. Refills correct this separately.
+- In temperature mode, fuel and soot no longer follow the last level you chose by hand, which could count full power while the heater idled. Unless the heater reports its level, they follow how far the room is from the set temperature.
+- The fuel type no longer adds up to 4 % to the litres: the pump delivers the same volume of any fuel. It still sets the weight.
+- Soot builds up the same on every fuel. Before, kerosene counted as a quarter of diesel's soot and HVO as a tenth, and no heater test backs those figures.
 - Emergency stop on heaters with one start/stop button (HeaterCC and FDIK): if Bluetooth fails to send the press, the app now makes up to five real attempts, six seconds apart. Before, waiting between presses used up its tries, so it could give up after two and leave the heater on. Ordinary and programme stops that have to be repeated wait the same way.
 - Reconnecting no longer hangs. If Windows never finished signing up for the heater's readings, the app stayed on "reconnecting" until you restarted it, and a waiting emergency stop was not sent. It now gives up after 10 seconds and tries again.
 - An open question, such as the Turbo time or a factory reset, takes the keyboard. Before, Tab and Enter still worked the buttons hidden behind it, Start included. Tab now goes round inside it, Escape closes it, and you return to where you were.

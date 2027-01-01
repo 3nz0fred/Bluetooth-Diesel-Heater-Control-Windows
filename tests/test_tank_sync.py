@@ -13,13 +13,13 @@ def test_sync_tank_scales_full_and_burned_and_preserves_manual():
     HeaterController._sync_tank(u, 20.0)
     assert u.tank_l == 20.0 and u.fuel_left_l == 20.0
 
-    # Burn 0.52 L at level 10 (1 hour = 3600 s at 0.52 L/h, in 10 s steps)
+    # Burn 0.40 L at level 10 (1 hour = 3600 s at 0.40 L/h, in 10 s steps)
     now = 10.0
     u.update(HeaterState(phase="running", gear=10), now=now)
     for _ in range(360):
         now += 10.0
         u.update(HeaterState(phase="running", gear=10), now=now)
-    assert abs(u.used_since_refill - 0.52) < 0.01
+    assert abs(u.used_since_refill - 0.40) < 0.01
 
     # Unmodified burn preserves burned amount against new tank size
     HeaterController._sync_tank(u, 10.0)

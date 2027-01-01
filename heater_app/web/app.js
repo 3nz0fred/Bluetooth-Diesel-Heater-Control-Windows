@@ -1149,7 +1149,7 @@ function renderReadings(s) {
           `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${Fmt.volume(u.fuel_left_l)} · ${Math.round(u.fuel_pct)} % of ${tankLabel}</div>` +
           `<div class="fuel-card-sub">${weightLine}</div>` +
           (u.rate_lph ? `<div class="fuel-card-sub">Using about ${Fmt.rate(u.rate_lph)}</div>` : '') +
-          hourBars(u, s && ((isOn(s) && s.gear) || s.set_level)) +
+          hourBars(u, s && ((isOn(s) && s.gear) || (s.mode === 'temperature' || s.mode === 'start_stop' ? 0 : s.set_level))) +
           (u.low ? `<div class="fuel-card-sub" style="color:var(--hot);font-weight:700;">Fuel is low: refill soon.</div>` : '') +
           `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Add fuel</button>`
           ) : `<div class="fuel-card-val">${tankLabel} tank</div><div class="fuel-card-sub">Fuel tracking is off, so this shows a full tank. You can turn it on in Settings.</div>`) +
@@ -1198,10 +1198,9 @@ function renderReadings(s) {
 }
 /* Hours the fuel would last at each level (the glass heater's fuel panel) */
 function hourBars(u, level) {
-  const k = u.factor * (FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).rateFactor;
   const levels = programmesSupported() ? Readings.heatingLevels(caps(), st()?.phase) : [];
   if (!levels.length) return '';
-  const hrs = Readings.hoursAtLevels(levels, u.fuel_left_l, u.lph_min, u.lph_max, k);
+  const hrs = Readings.hoursAtLevels(levels, u.fuel_left_l, u.lph_min, u.lph_max, u.factor);
   const top = Math.max(...hrs, 0.1);
   const description = levels.map((l, i) => `L${l}: ${Math.round(hrs[i])} h`).join(', ');
   return `<div class="bars" role="img" aria-label="Estimated hours, ${description}">` + hrs.map((h, i) =>
@@ -1216,11 +1215,11 @@ $('sootCard').addEventListener('click', (e) => {
 });
 
 const FUEL_PROFILES = {
-  diesel:        { rateFactor: 1.00, liquid: { dye: [1.9, 0.62, 0.09], abs: [0.55, 1.7, 4.8] }, label: 'Standard Diesel', density: 0.835, mj: 35.8, sootFactor: 1.00, soot: 'Regular burn-off', top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
-  red_diesel:    { rateFactor: 1.00, liquid: { dye: [1.7, 0.12, 0.12], abs: [0.5, 4.2, 4.0] }, label: 'Red Diesel',      density: 0.840, mj: 35.8, sootFactor: 1.05, soot: 'Regular burn-off', top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
-  winter_diesel: { rateFactor: 1.02, liquid: { dye: [1.7, 0.95, 0.28], abs: [0.5, 0.95, 2.9] }, label: 'Winter Diesel',   density: 0.815, mj: 35.0, sootFactor: 0.70, soot: 'Cold-flow safe',   top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
-  kerosene:      { rateFactor: 1.015, liquid: { dye: [0.5, 0.95, 1.25], abs: [1.5, 0.7, 0.45] }, label: 'Kerosene',        density: 0.800, mj: 35.3, sootFactor: 0.25, soot: 'Clean burn',       top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
-  hvo:           { rateFactor: 1.04, liquid: { dye: [0.45, 1.3, 0.75], abs: [2.2, 0.55, 1.4] }, label: 'HVO Renewable',   density: 0.780, mj: 34.4, sootFactor: 0.10, soot: 'Virtually smokeless', top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
+  diesel:        { liquid: { dye: [1.9, 0.62, 0.09], abs: [0.55, 1.7, 4.8] }, label: 'Standard Diesel', density: 0.835, mj: 35.8, top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
+  red_diesel:    { liquid: { dye: [1.7, 0.12, 0.12], abs: [0.5, 4.2, 4.0] }, label: 'Red Diesel',      density: 0.840, mj: 35.8, top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
+  winter_diesel: { liquid: { dye: [1.7, 0.95, 0.28], abs: [0.5, 0.95, 2.9] }, label: 'Winter Diesel',   density: 0.815, mj: 35.0, top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
+  kerosene:      { liquid: { dye: [0.5, 0.95, 1.25], abs: [1.5, 0.7, 0.45] }, label: 'Kerosene',        density: 0.800, mj: 35.3, top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
+  hvo:           { liquid: { dye: [0.45, 1.3, 0.75], abs: [2.2, 0.55, 1.4] }, label: 'HVO Renewable',   density: 0.780, mj: 34.4, top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
 };
 
 const _fuelBubbles = Array.from({ length: 24 }, (_, i) => ({
@@ -1540,7 +1539,7 @@ function renderProgram(s) {
       setSeq('burn');
     }
     if (!counting && p.total_s != null && s && s.phase !== 'running') sub += ' The timer starts once the heater is fully lit.';
-    sub += ' Keep this PC awake until it finishes.';
+    sub = (Readings.overdueText(p, S.snap.link) || sub) + ' Keep this PC awake until it finishes.';
     $('programSub').textContent = sub;
     setRing(p.total_s ? p.remaining_s / p.total_s : 1);
     $('programCancel').hidden = false;
@@ -1557,7 +1556,8 @@ function renderProgram(s) {
     card.style.setProperty('--prog', 'var(--steel)');
     $('programIco').querySelector('use').setAttribute('href', p.finishing === 'stop' ? '#i-power' : '#i-bars');
     $('programTitle').textContent = p.finishing === 'stop' ? 'Making sure the heater stops' : 'Putting your setting back';
-    $('programSub').textContent = 'Waiting for the heater to confirm. The app re-sends it if needed.';
+    $('programSub').textContent = S.snap.link === 'connected' ? 'Waiting for the heater to confirm. The app re-sends it if needed.'
+      : "The heater is out of range and hasn't confirmed this. The app sends it again as soon as it reconnects.";
     setRing(0.5);
     $('programCancel').hidden = true;
   } else if (s && s.phase === 'cooldown') {
@@ -2226,7 +2226,8 @@ function renderUsageSettings() {
     $('tankChips').innerHTML = sizes.map((n) => `<button class="choice-chip" type="button" role="radio" data-tank="${n}"></button>`).join('');
   }
   $('rateLabel').textContent = `Fuel use (${per} per hour)`;
-  $('rateHelp').textContent = `At level 1 and at the highest level. Typical 8 kW heater: ${Fmt.rateNumber(0.16)} to ${Fmt.rateNumber(0.52)}.`;
+  $('rateHelp').textContent = `At level 1 and at the highest level. Most 5 kW and “8 kW” heaters: ${Fmt.rateNumber(0.13)} to ${Fmt.rateNumber(0.40)}.`
+    + (u.by_pump ? ' While heating, the app uses this heater’s own pump speed instead.' : '');
   $('lphMin').setAttribute('aria-label', `${many} per hour at level 1`);
   $('lphMax').setAttribute('aria-label', `${many} per hour at the highest level`);
   const focus = document.activeElement;
@@ -2246,8 +2247,9 @@ function renderUsageSettings() {
   if (focus !== $('lphMin')) $('lphMin').value = Fmt.rateNumber(u.lph_min);
   if (focus !== $('lphMax')) $('lphMax').value = Fmt.rateNumber(u.lph_max);
   $('totalRun').textContent = `${(u.total_run_s / 3600).toFixed(1)} hours on this heater`;
-  $('fuelHelp').textContent = `Counted from heat output while the app is connected.` +
-    (Math.abs(u.factor - 1) > 0.01 ? ` Calibrated by ${(u.factor * 100).toFixed(0)} % from your refills.` : '');
+  const learnt = u.by_pump ? u.pump_factor : u.factor;
+  $('fuelHelp').textContent = `Counted from ${u.by_pump ? 'the fuel pump’s speed' : 'heat output'} while the app is connected.` +
+    (Math.abs(learnt - 1) > 0.01 ? ` Calibrated to ${(learnt * 100).toFixed(0)} % from your refills.` : '');
 }
 $('cfgAuto').addEventListener('change', (e) => saveConfig({ auto_connect: e.target.checked }));
 $('cfgClock').addEventListener('change', (e) => saveConfig({ auto_sync_clock: e.target.checked }));
@@ -2738,7 +2740,7 @@ function apply(snap) {
     toast(`Connection lost while ${p.program.replace('_', '-')} is running.`, 'error');
   }
   if (pa.prog && !p.program && !p.emergency && pa.left != null && pa.left <= 5 && snap.link === 'connected' && notifyEnabled('notify_programme')) {
-    toast(`${pa.prog === 'turbo' ? 'Turbo' : pa.prog === 'burn_off' ? 'Burn-off' : 'Shutdown'} finished.`);
+    toast(Readings.finishedText(pa.prog, p.finishing));
   }
   if (p.finishing === 'failed' && pa.finishing !== 'failed' && notifyEnabled('notify_programme')) {
     toast("The heater didn't confirm the end of the programme. It may still be at full power: press Stop or Emergency stop.", 'error');

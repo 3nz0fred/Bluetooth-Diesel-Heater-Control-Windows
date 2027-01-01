@@ -78,3 +78,18 @@ def test_a_part_that_is_off_says_so_instead_of_zero():
     assert node("[R.word('0 rpm','Off'), R.word('0 rpm','Running'), R.word('2.1 Hz','Off'), R.word(undefined,'Running')]") \
         == ["Off", "0 rpm", "2.1 Hz", "Running"]
     assert node("R.split(null, true)") == {"parts": {}, "live": [], "facts": []}
+
+
+def test_a_programme_whose_time_ran_out_away_from_the_heater_says_it_is_not_over():
+    back, stop, soak, early, here = node("[['turbo','restore',0,'reconnecting'],['burn_off','stop',0,'connecting'],['shutdown','stop',0,'reconnecting'],"
+                                         "['turbo','restore',40,'reconnecting'],['turbo','restore',0,'connected']]"
+                                         ".map(([program,then,remaining_s,link]) => R.overdueText({program,then,remaining_s}, link))")
+    assert "out of range" in back and "may still be at full power" in back and "puts your setting back as soon as it reconnects" in back
+    assert "stops the heater as soon as it reconnects" in stop and stop == soak
+    assert early is None and here is None
+    assert node("R.overdueText({program:'turbo',then:'restore',remaining_s:null}, 'reconnecting')") is None
+
+
+def test_finished_never_claims_what_the_heater_has_not_confirmed():
+    got = node("[['turbo','restore'],['burn_off','stop'],['shutdown',null]].map(a => R.finishedText(...a))")
+    assert got == ["Turbo finished. Putting your setting back…", "Burn-off finished. Stopping the heater…", "Shutdown finished."]

@@ -40,12 +40,18 @@ const Readings = (() => {
     confirmed: 'The heater confirmed: fuel is off and the fan is cooling it down. This is normal.',
     failed: "The heater didn't confirm the stop. Switch it off at the heater or its power isolator.",
   }[state]);
+  /* A programme whose time ran out away from the heater isn't over: nobody has told the heater. Null while it still counts. */
+  const overdueText = (p, link) => (link === 'connected' || !p.program || p.remaining_s == null || p.remaining_s > 0 ? null
+    : 'Its time is up, but the heater is out of range and may still be at full power. The app '
+      + (p.then === 'stop' ? 'stops the heater' : 'puts your setting back') + ' as soon as it reconnects.');
+  const finishedText = (program, finishing) => ({ turbo: 'Turbo', burn_off: 'Burn-off' }[program] || 'Shutdown') + ' finished.'
+    + ({ restore: ' Putting your setting back…', stop: ' Stopping the heater…' }[finishing] || '');
   /* Why a programme is gone once the heater is back in range; null when another message says it (emergency stop, failed ending). */
   function endedAway(p) {
     if (p.emergency || p.finishing === 'failed') return null;
     return 'The programme ended while the heater was out of range' + (p.finishing === 'stop' ? ', so the app is now stopping the heater.'
       : p.finishing === 'restore' ? ', so the app is now putting your previous setting back.' : '.');
   }
-  return { split, word, hasExchanger, heatingLevels, hoursAtLevels, emergencyText, endedAway };
+  return { split, word, hasExchanger, heatingLevels, hoursAtLevels, emergencyText, endedAway, overdueText, finishedText };
 })();
 if (typeof module !== 'undefined') module.exports = Readings;
