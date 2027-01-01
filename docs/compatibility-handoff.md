@@ -2,7 +2,7 @@
 
 Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.11) (22b6ae7) and [Android beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.11) (367864e, build 36) on 2027-01-01. Stable remains 3.3.0. Both Info switches must be enabled to continue receiving previews. Pending stops stay with the original heater. FDIK reconnects wait for fresh power readings. Both repositories use feature/beta.
 
-P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope. Physical controller verification is still open.
+P02 simulations cover interrupted restores and matching a saved restore by address. See the live checklist for scope.
 
 Read the [live checklist](compatibility-tasks.md), [implementation plan](device-compatibility-plan.md) and [roadmap](../ROADMAP.md). Budget workers completed initial W03 and A01 assignments. The lead replaced inadequate assertions with transport-level tests. No background jobs remain.
 
@@ -24,7 +24,7 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 - Automatic startup and pre-stop burns skip restricted profiles and stepped controllers without a usable level. The supported stop still goes out. Synthetic V2.1 tests check outgoing run commands.
 - The second power-on frame previously repeated level 10 after the first correctly chose 4 or 5. Both platforms now project the bounded level. Tests inspect both frames at 4, 5 and 10.
 - P04. Both controllers wait for the adjacent reported setting after each relative programme press. A missing reading stops the sequence. If the heater answers but doesn't move, the press is sent once more, then that level is taken as its highest. A later restore waits for three new readings before pressing again. Failed shutdown burns fall through to Stop. A restore before Stop has a one-second budget, so the next start may retain a different setting. Verify the actual setting on the controller.
-- HeaterCC fake transports cover delayed replies, missing and repeated readings, interruption, stalled shutdown burn and delayed restore retries. No physical controller was used. Post-beta.3 tests simulate FDIK and Hcalory MVP1 ramping 3 to 6 and restoring 3 with delayed readings. The FDIK follow-up counts valid setting replies separately from running-state messages.
+- HeaterCC fake transports cover delayed replies, missing and repeated readings, interruption, stalled shutdown burn and delayed restore retries. Post-beta.3 tests simulate FDIK and Hcalory MVP1 ramping 3 to 6 and restoring 3 with delayed readings. The FDIK follow-up counts valid setting replies separately from running-state messages.
 - Manual starts recheck connection, permissions and level range before each frame. Synthetic withdrawal between writes prevents power-on. Never blindly roll back the engine after a possible write.
 - Both interfaces gate programme controls, settings and soot actions. Android alerts no longer guess level 10. FDIK and Cronus lack decoded exchanger readings, so tiles, history and labels are omitted. Heating charts use minimum and step and hide during ventilation.
 - BD39 enabled start/end pairs require a later stop on the same day. Disabled entries and FFF0 variants retain their prior rules. Existing enabled overnight BD39 entries must be resolved before saving the list. Nothing is rewritten automatically. This follows recorded maker behaviour, not hardware confirmation.

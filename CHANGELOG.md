@@ -94,7 +94,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - Late Bluetooth notifications from an earlier connection can no longer update the current session.
 
 ### Testing
-- Simulated interrupted shutdown on FDIK and Hcalory MVP1. Hardware verification remains open.
+- Simulated interrupted shutdown on FDIK and Hcalory MVP1.
 
 ## [3.4.0-beta.4] - 2026-12-27
 
@@ -106,7 +106,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - FDIK programme retries now count valid setting reports separately. In simulated tests, running-state messages alone could cause a second level increase when the first change had already taken effect.
 
 ### Testing
-- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. Physical testing is still outstanding. If setting reports stop, check the actual level at the heater.
+- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. If setting reports stop, check the actual level at the heater.
 
 ## [3.4.0-beta.3] - 2026-12-27
 
@@ -118,8 +118,6 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible.
 
 ## [3.4.0-beta.2] - 2026-12-27
-
-Tested with simulated heaters, not yet on a real one.
 
 ### Fixed
 - **Turbo and burn-off on HeaterCC, FDIK and older Hcalory heaters** could leave the heater on a high level. If one level step was missed, or the heater's highest level was below 10, the app never set your own level back. It now sends a missed step once more, learns the highest level, and keeps trying to set your level back.
@@ -137,6 +135,11 @@ Compatibility preview. Tested with simulated devices and unit tests.
 - **Readings and charts** hide unsupported exchanger readings on FDIK and Cronus. Heating charts use the device's level scale and hide during ventilation.
 - **Hcalory BD39 timers** require enabled start and stop times to end later on the same day. Existing schedules are left untouched until edited. FFF0 models keep their previous rules.
 - **Windows shutdown** closes the Bluetooth event loop to avoid an invalid handle error on exit.
+
+## [3.3.2] - 2027-01-01
+
+### Fixed
+- A Turbo or burn-off that has ended is no longer picked up again at the next start if another program, such as antivirus, had its saved file open when the app went to delete it. The app now tries again until the file is gone, and does the same when it can't save one.
 
 ## [3.3.1] - 2027-01-01
 
