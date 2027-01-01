@@ -135,6 +135,11 @@ Compatibility preview. Tested with simulated devices and unit tests. Physical he
 - **Hcalory BD39 timers** require enabled start and stop times to end later on the same day. Existing schedules are left untouched until edited. FFF0 models keep their previous rules.
 - **Windows shutdown** closes the Bluetooth event loop to avoid an invalid handle error on exit.
 
+## [3.3.1] - 2027-01-01
+
+### Fixed
+- **Pressing Stop twice could start the heater again** on HeaterCC and FDIK heaters, which use one button for both start and stop. If no readings came back after the first Stop, a second Stop or an emergency stop a few seconds later was sent as well. The app now waits for a reading from the heater before it presses that button again.
+
 ## [3.3.0] - 2026-12-26
 
 ### Fixed
