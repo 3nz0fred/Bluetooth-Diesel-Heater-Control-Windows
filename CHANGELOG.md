@@ -7,6 +7,9 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Fixed
+- **HeaterCC and FDIK heaters, which have one start/stop button: pressing Stop twice can no longer start the heater again.** If the first press worked but the heater's readings then stopped arriving, a second press more than 6 seconds later went out as well and switched it back on. The app now waits until the heater has reported its state after a press before it sends another.
+
 ## [3.4.0-beta.12] - 2027-01-01
 
 ### Added

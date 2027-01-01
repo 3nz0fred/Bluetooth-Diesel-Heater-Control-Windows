@@ -205,3 +205,23 @@ def test_turbo_always_puts_the_level_back(sessions):
             return f"level {t.level}, {c.snapshot()['program']}"
         return None if t.on else "turned off"
     sessions(body)
+
+
+def test_stop_pressed_again_while_the_readings_are_missing_does_not_start_the_heater(monkeypatch):
+    monkeypatch.setattr("heater_app.protocols.abba.ToggleProtocol.TOGGLE_CONFIRM_S", .6)
+    t = FaultyHeater(True, random.Random(1))
+    t.on = True                                          # already heating
+    c = HeaterController(dict(CFG, poll_interval_s=0.1), transport_factory=lambda a: t)
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: c.snapshot()["fresh"] and c.snapshot()["state"]["power_on"], 20)
+        t.mute = True                                    # it still obeys, but is no longer heard
+        assert c.power(False)["ok"] and not t.on
+        time.sleep(1)
+        assert c.snapshot()["state"]["power_on"]         # the screen has not heard of it
+        again = c.power(False)
+        assert not t.on and t.stray == 0 and not again["ok"] and "confirm" in again["error"]
+        t.mute = False
+        assert wait_for(lambda: c.snapshot()["state"]["power_on"] is False)
+    finally:
+        c.shutdown()
