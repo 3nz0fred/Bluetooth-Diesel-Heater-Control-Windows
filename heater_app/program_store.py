@@ -26,8 +26,10 @@ class ProgramStore:
         self.refused: Optional[str] = None        # why the last load() left a programme behind, for the user
         self._mem: Optional[dict] = None
         self._on_disk: Optional[bool] = None
+        self._clear_owed = False                  # the file was in use when it was cleared
 
-    def save(self, address: str, name: str, engine_state: dict) -> None:
+    def save(self, address: str, name: str, engine_state: dict) -> bool:
+        """False: the file couldn't be written just now (another program has it open), so try again."""
         payload = {
             "version": VERSION,
             "address": address,
@@ -37,30 +39,38 @@ class ProgramStore:
             "engine": _serialize_engine(engine_state),
         }
         self._mem = payload
+        self._clear_owed = False
         if self._path is None:
-            return
+            return True
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             tmp.replace(self._path)
             self._on_disk = True
+            return True
         except OSError:
-            pass
+            return False
 
     def clear(self) -> None:
         if self._mem is None and self._on_disk is False:
             return
         self._mem = None
+        self._clear_owed = False
         if self._path is not None:
             try:
                 self._path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            except OSError:                       # in use: the next call tries again
+                self._on_disk, self._clear_owed = None, True
+                return
         self._on_disk = False
 
     def load(self) -> Optional[dict]:
         self.refused = None
+        if self._clear_owed:
+            self.clear()
+            if self._clear_owed:
+                return None
         data = self._mem
         if data is None and self._path is not None:
             try:

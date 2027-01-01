@@ -9,6 +9,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - **HeaterCC and FDIK heaters, which have one start/stop button: pressing Stop twice can no longer start the heater again.** If the first press worked but the heater's readings then stopped arriving, a second press more than 6 seconds later went out as well and switched it back on. The app now waits until the heater has reported its state after a press before it sends another.
+- A Turbo or burn-off that has ended is no longer picked up again at the next start if another program, such as antivirus, had its saved file open when the app went to delete it. The app now tries again until the file is gone, and does the same when it can't save one.
 
 ## [3.4.0-beta.12] - 2027-01-01
 

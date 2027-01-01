@@ -1,5 +1,7 @@
 """Tests for Windows ProgramStore persistence and Engine time-shift."""
 import time
+from pathlib import Path
+from unittest import mock
 
 from heater_app.program_store import MAX_AGE_S, ProgramStore, deserialize_engine
 from heater_app.programs import ProgramEngine
@@ -68,3 +70,24 @@ def test_program_store_clear_skips_repeated_unlink(tmp_path, monkeypatch):
     store.clear()
     store.clear()
     assert len(calls) == 2
+
+
+def test_a_file_that_was_in_use_is_cleared_on_the_next_try(tmp_path):
+    """Antivirus or a backup can hold the file just then: left behind, the next start would resume a finished programme."""
+    path = tmp_path / "programme.json"
+    store = ProgramStore(path)
+    store.save("AA", "Heater", {"active": None})
+    with mock.patch.object(Path, "unlink", side_effect=PermissionError("in use")):
+        store.clear()
+    assert path.exists() and store.load() is None
+    store.clear()
+    assert not path.exists()
+
+
+def test_a_programme_that_could_not_be_saved_is_saved_on_the_next_try(tmp_path):
+    path = tmp_path / "programme.json"
+    store = ProgramStore(path)
+    with mock.patch.object(Path, "replace", side_effect=PermissionError("in use")):
+        assert store.save("AA", "Heater", {"active": None}) is False
+    assert not path.exists()
+    assert store.save("AA", "Heater", {"active": None}) is True and path.exists()

@@ -103,7 +103,7 @@ def test_a_programme_that_ended_while_the_app_was_dead_is_ended_on_return(app, r
     assert program(c)["finishing"] == "restore"                 # sent, but the heater hasn't taken it
     t.deaf = False
     assert wait_for(settled(c), 15) and t.level == 5 and t.on
-    assert START not in t.writes and not app.path.exists()
+    assert START not in t.writes and wait_for(lambda: not app.path.exists())
 
 
 def test_a_pc_clock_put_back_never_adds_time(app):
@@ -147,3 +147,15 @@ def test_a_saved_programme_never_reaches_another_heater(app):
     assert not c.connect("11:22:33:44:55:66", "Heater")["ok"]
     time.sleep(0.5)
     assert c.seen == [] and not t.writes and app.path.exists()
+
+
+def test_a_programme_file_in_use_is_written_as_soon_as_it_is_free(app, monkeypatch):
+    t, real, busy = Heater(), ProgramStore.save, [True]
+    monkeypatch.setattr(ProgramStore, "save", lambda *a: False if busy[0] else real(*a))
+    c = app(t)
+    connected(c)
+    assert c.turbo(10)["ok"] and wait_for(lambda: t.level == 10)
+    time.sleep(1)
+    assert not app.path.exists()
+    busy[0] = False
+    assert wait_for(app.path.exists, 8)

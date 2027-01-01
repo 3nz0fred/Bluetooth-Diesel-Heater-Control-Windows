@@ -335,12 +335,12 @@ class HeaterController:
             sig = (self._device["address"], state)
             if sig == getattr(self, "_last_prog_sig", None):
                 return
-            self._last_prog_sig = sig
-            self._program_store.save(
+            if self._program_store.save(
                 self._device["address"],
                 self._device.get("name") or self._device["address"],
                 state,
-            )
+            ):
+                self._last_prog_sig = sig         # not saved: the next reading tries again
 
     def clear_error(self) -> None:
         with self._lock:
