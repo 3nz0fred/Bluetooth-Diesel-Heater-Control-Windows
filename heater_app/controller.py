@@ -1243,7 +1243,7 @@ class HeaterController:
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
                     v = p.state.voltage
-                    bad_v = v is not None and v < 5.0
+                    bad_v = v is not None and not 5.0 <= v <= 36.0     # a blank or garbled reading is a gap, not 0 V
                     first_bad = bad_v and not self._voltage_ignored
                     self._voltage_ignored = bad_v
                     if first_bad:
@@ -1253,7 +1253,7 @@ class HeaterController:
                         s = p.state
                         self._history.append({
                             "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
-                            "case": None if bad_v and not s.case_temp else s.case_temp, "voltage": None if bad_v else s.voltage,
+                            "case": None if bad_v and s.case_temp in (0, -17.8) else s.case_temp, "voltage": None if bad_v else s.voltage,
                             "target": s.set_temp if s.mode == "temperature" else None})
                 pending = p.take_pending()
                 problem = p.problem

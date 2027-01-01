@@ -661,6 +661,20 @@ def test_sleep_finishes_programmes_like_closing(make_ctrl):
     assert c.snapshot(0)["program"]["program"] is None
 
 
+@pytest.mark.parametrize("volts,case,kept", [
+    (0.0, 0, (None, None)), (0.0, -17.8, (None, None)), (6553.5, 90, (None, 90)), (12.6, 0, (12.6, 0)), (None, 90, (None, 90))])
+def test_history_leaves_a_gap_where_the_heater_measured_nothing(make_ctrl, volts, case, kept):
+    c, t = _connected(make_ctrl)
+    p = c._proto
+    def parse(data):
+        p.state.voltage, p.state.case_temp = volts, case
+        return True
+    p.parse, c._last_hist = parse, 0
+    c._handle_frame(b"\0")
+    last = c.snapshot(0)["history"][-1]
+    assert (last["voltage"], last["case"]) == kept
+
+
 def test_demo_end_to_end():
     c = HeaterController(dict(CFG), transport_factory=lambda addr: SimTransport(time_scale=60))
     try:

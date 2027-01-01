@@ -8,6 +8,10 @@ revision it was built from (Settings → About, and the .exe's file properties).
 ## [Unreleased]
 
 ### Fixed
+- HeaterCC and FDIK heaters send the supply voltage in whole volts, so 11.9 V arrives as 11 and could set off a false low-voltage alert. They now alert at 10 V or less, or 22 V or less on 24 V systems, and show 12 V instead of 12.0 V.
+- An impossible voltage above 36 V shows as -- and is ignored. Before, one such reading made the app take a 12 V supply for a 24 V one and warn that it was low.
+- The heat exchanger shows -- instead of 0 when the heater is measuring nothing. A real 0 degrees still shows.
+- After a longer spell without a voltage reading, a supply that is low again raises a new alert.
 - When a programme's time runs out while the heater is out of range, the card says it isn't over: the heater may still be at full power until the app reconnects and ends it. Before, it said 0:00 left, as if it had finished.
 - The message at the end of a programme says your setting is being put back, or the heater stopped, instead of just finished. The heater may not have confirmed it yet.
 - The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Level 1 to the highest level now counts as 0.13 to 0.40 litres an hour instead of 0.16 to 0.52, after published tests that measured the fuel. Rates you set yourself, or that your refills have corrected, stay as they are.

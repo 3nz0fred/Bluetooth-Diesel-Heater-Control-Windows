@@ -40,6 +40,24 @@ const Readings = (() => {
     confirmed: 'The heater confirmed: fuel is off and the fan is cooling it down. This is normal.',
     failed: "The heater didn't confirm the stop. Switch it off at the heater or its power isolator.",
   }[state]);
+  /* Supply voltage. Outside 5 to 36 V it isn't a reading: heaters send 0 when they measure nothing. */
+  const BLANK_MS = 60000, WHOLE_VOLTS = ['ABBA', 'FDIK'];     // these send 11.9 V as 11
+  const volts = (v) => (v != null && v >= 5 && v <= 36 ? v : null);
+  const supplyText = (v, family) => (volts(v) == null ? '--' : v.toFixed(WHOLE_VOLTS.includes(family) ? 0 : 1));
+  const supplyLimits = (is24v, family) => (WHOLE_VOLTS.includes(family) ? (is24v ? [23, 24] : [11, 12]) : is24v ? [23.6, 24.4] : [11.8, 12.2]);
+  /* True when the supply has just become low. pa remembers the occurrence; a reading that drops out for a moment doesn't end it. */
+  function supplyAlert(pa, reading, family, now) {
+    const v = volts(reading);
+    if (v == null) { pa.blankAt ??= now; return false; }
+    if (pa.blankAt != null && now - pa.blankAt >= BLANK_MS) pa.lowV = false;
+    pa.blankAt = null;
+    if (v > 16) pa.is24v = true;
+    const [low, ok] = supplyLimits(pa.is24v, family), was = pa.lowV;
+    if (v < low) pa.lowV = true; else if (v >= ok) pa.lowV = false;
+    return pa.lowV && !was;
+  }
+  /* Heaters that measure nothing while off send 0 for the exchanger too, in either unit. */
+  const exchanger = (s) => (s.voltage != null && volts(s.voltage) == null && [0, -17.8].includes(s.case_temp) ? null : s.case_temp);
   /* A programme whose time ran out away from the heater isn't over: nobody has told the heater. Null while it still counts. */
   const overdueText = (p, link) => (link === 'connected' || !p.program || p.remaining_s == null || p.remaining_s > 0 ? null
     : 'Its time is up, but the heater is out of range and may still be at full power. The app '
@@ -52,6 +70,6 @@ const Readings = (() => {
     return 'The programme ended while the heater was out of range' + (p.finishing === 'stop' ? ', so the app is now stopping the heater.'
       : p.finishing === 'restore' ? ', so the app is now putting your previous setting back.' : '.');
   }
-  return { split, word, hasExchanger, heatingLevels, hoursAtLevels, emergencyText, endedAway, overdueText, finishedText };
+  return { split, word, hasExchanger, heatingLevels, hoursAtLevels, emergencyText, endedAway, overdueText, finishedText, volts, supplyText, supplyLimits, supplyAlert, exchanger };
 })();
 if (typeof module !== 'undefined') module.exports = Readings;

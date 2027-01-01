@@ -93,3 +93,39 @@ def test_a_programme_whose_time_ran_out_away_from_the_heater_says_it_is_not_over
 def test_finished_never_claims_what_the_heater_has_not_confirmed():
     got = node("[['turbo','restore'],['burn_off','stop'],['shutdown',null]].map(a => R.finishedText(...a))")
     assert got == ["Turbo finished. Putting your setting back…", "Burn-off finished. Stopping the heater…", "Shutdown finished."]
+
+
+def supply_alerts(family, *readings):
+    """Which of the (seconds, volts) readings raise the low-voltage alert."""
+    return node("(() => { const pa = {lowV:false, is24v:false}; return " + json.dumps(readings)
+                + ".filter(([t, v]) => R.supplyAlert(pa, v, '" + family + "', t * 1000)).map(([t]) => t); })()")
+
+
+def test_low_voltage_alerts_once_and_again_after_a_recovery():
+    assert supply_alerts("AA66-enc", (0, 12.6), (1, 11.7), (2, 11.9), (3, 11.7), (4, 12.2), (5, 11.7)) == [1, 5]
+    assert supply_alerts("AA66-enc", (0, 24.8), (1, 23.9), (2, 23.5), (3, 24.4), (4, 15.0)) == [2, 4]
+
+
+def test_a_voltage_that_drops_out_neither_alerts_nor_repeats_one():
+    assert supply_alerts("AA66-enc", (0, 0.0), (1, None), (2, 4.9), (3, 12.6)) == []
+    assert supply_alerts("AA66-enc", (0, 11.5), (1, 0.0), (2, 11.5), (3, None), (4, 11.5)) == [0]
+    assert supply_alerts("AA66-enc", (0, 11.5), (1, 0.0), (61, 11.5)) == [0, 61]       # off for a while: a new occurrence
+
+
+@pytest.mark.parametrize("bad", [6553.5, 255, 36.1])
+def test_an_impossible_high_voltage_never_makes_a_12_v_supply_look_low(bad):
+    assert supply_alerts("AA55", (0, 12.8), (1, bad), (2, 12.8)) == []
+    assert node(f"R.volts({bad})") is None
+
+
+@pytest.mark.parametrize("family", ["ABBA", "FDIK"])
+def test_whole_volt_heaters_alert_only_when_the_supply_is_certainly_low(family):
+    assert supply_alerts(family, (0, 12), (1, 11), (2, 10), (3, 11), (4, 12), (5, 10)) == [2, 5]       # 11 can be 11.9 V
+    assert supply_alerts(family, (0, 25), (1, 23), (2, 22)) == [2]
+    assert supply_alerts("AA55", (0, 11)) == [0]                                                       # sent in tenths
+    assert node(f"[R.supplyText(12, '{family}'), R.supplyText(12, 'AA55'), R.supplyText(0, 'AA55')]") == ["12", "12.0", "--"]
+
+
+def test_exchanger_is_blank_only_when_the_heater_measures_nothing():
+    got = node("[[0,0],[-17.8,0],[0,12.6],[165,0],[0,null],[null,12.6]].map(([case_temp,voltage]) => R.exchanger({case_temp,voltage}))")
+    assert got == [None, None, 0, 165, 0, None]

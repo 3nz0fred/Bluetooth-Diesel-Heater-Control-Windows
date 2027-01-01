@@ -1081,12 +1081,10 @@ function renderReadings(s) {
   const age = S.snap ? S.snap.status_age : null;
   const stale = !!(S.snap && (S.snap.link === 'reconnecting' || (S.snap.link === 'connected' && age != null && age > 6)));
   if (s) {
-    if (Readings.hasExchanger(S.snap?.family)) primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
-    const pv = (s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
-    if (pv != null && pv > 16.0) S.prevAlert.is24v = true;
-    const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
-    const vWarn = pv != null && pv < vThresh;
-    primary.push([S.scene ? 'Supply' : 'Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
+    if (Readings.hasExchanger(S.snap?.family)) primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', Readings.exchanger(s) != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
+    const pv = Readings.volts(s.voltage);
+    const vWarn = pv != null && pv < Readings.supplyLimits(S.prevAlert.is24v, S.snap.family)[0];
+    primary.push([S.scene ? 'Supply' : 'Supply voltage', Readings.supplyText(pv, S.snap.family), 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
     const track = !u || u.tracking;
     const untimed = u && s.phase === 'unknown' && !u.total_run_s;       // a heater that never says when it heats can't be timed
     if (track) primary.push(['Fuel est.', u ? Fmt.left(u.fuel_left_l) : '--', u ? Fmt.volumeUnit() : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
@@ -2571,7 +2569,7 @@ function heaterParts(s) {
   else if (ph === 'priming') p.pump = 1;
   if (s && s.pump_on != null) p.pump = s.pump_on ? p.pump || 0.3 : 0;
   if (s && s.glow_on != null) p.glow = s.glow_on ? 1 : 0;
-  p.heat = s && s.case_temp != null ? Math.max(0, Math.min(1.1, (s.case_temp - 20) / 190)) : p.flame * 0.7;
+  p.heat = s && Readings.exchanger(s) != null ? Math.max(0, Math.min(1.1, (s.case_temp - 20) / 190)) : p.flame * 0.7;
   return p;
 }
 function partWords(s, p, u) {
@@ -2581,7 +2579,7 @@ function partWords(s, p, u) {
   return { fan: Readings.word(sent.fan, mute ? 'Not reported' : p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
     pump: Readings.word(sent.pump, unsaid(s && s.pump_on, 'ignition') || (p.pump ? 'Running' : 'Off')),
     burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : mute ? 'Not reported' : 'Off',
-    exchanger: !Readings.hasExchanger(S.snap?.family) ? '' : s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--',
+    exchanger: !Readings.hasExchanger(S.snap?.family) ? '' : s && Readings.exchanger(s) != null ? `${fmtTemp(s.case_temp)}°` : '--',
     tank: S.cfg && S.cfg.label_fuel === false ? '' : Fmt.fuelTag(u), soot: S.cfg && S.cfg.label_soot === false ? '' : Fmt.sootTag(u) };
 }
 function renderScene() {
@@ -2706,17 +2704,8 @@ function apply(snap) {
   if (fault && fault !== pa.fault && notifyEnabled('notify_faults')) toast(`Heater fault: ${fault}`, 'error');
   pa.fault = fault;
 
-  const pv = (s && s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
-  if (pv != null) {
-    if (pv > 16.0) pa.is24v = true;
-    const lo = pa.is24v ? 23.6 : 11.8;
-    const hi = pa.is24v ? 24.4 : 12.2;
-    if (!pa.lowV && pv < lo) {
-      pa.lowV = true;
-      if (notifyEnabled('notify_faults')) toast(`Supply voltage is low (${pv.toFixed(1)} V).`, 'error');
-    } else if (pa.lowV && pv >= hi) {
-      pa.lowV = false;
-    }
+  if (Readings.supplyAlert(pa, s ? s.voltage : null, snap.family, Date.now()) && notifyEnabled('notify_faults')) {
+    toast(`Supply voltage is low (${Readings.supplyText(s.voltage, snap.family)} V).`, 'error');
   }
 
   if (s && s.co_ppm != null) {
