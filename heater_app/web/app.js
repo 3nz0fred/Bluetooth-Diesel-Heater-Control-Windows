@@ -2294,13 +2294,10 @@ function appendLog() {
 }
 $('showPolls').addEventListener('change', rebuildLog);
 $('copyLog').addEventListener('click', async () => {
-  const text = S.log.map((e) => {
-    const d = new Date(e.t * 1000);
-    const time = d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0');
-    return `${time}  ${e.dir.toUpperCase()}  ${e.hex}  ${e.note}`.trim();
-  }).join('\n');
+  const res = await bridge.call('log_text');
   try {
-    await navigator.clipboard.writeText(text);
+    if (!res.ok) throw new Error(res.error);
+    await navigator.clipboard.writeText(res.text);
     toast('Diagnostics log copied to clipboard.');
   } catch (e) {
     toast('Could not copy log to clipboard.', 'error');
@@ -2309,6 +2306,27 @@ $('copyLog').addEventListener('click', async () => {
 $('exportLog').addEventListener('click', async () => {
   const res = await bridge.call('export_log');
   toast(res.ok ? `Log saved to ${res.path}` : `Couldn't save the log: ${res.error}`, res.ok ? 'info' : 'error');
+});
+/* Shown before it goes anywhere: what is copied or saved is exactly what was read. */
+$('supportReport').addEventListener('click', async () => {
+  const res = await bridge.call('support_report');
+  if (!res.ok) { toast(`Couldn't make the report: ${res.error}`, 'error'); return; }
+  openModal({
+    title: 'Support report',
+    bodyHtml: '<p class="muted small">Nothing is sent from here. Read it, then copy or save it to share with someone who is helping you.</p><pre class="modal-pre" id="reportText" tabindex="0" aria-label="Report"></pre>',
+    buttons: [
+      { label: 'Close', onClick: closeModal },
+      { label: 'Save', onClick: async () => {
+        const r = await bridge.call('save_support_report');
+        toast(r.ok ? `Report saved to ${r.path}` : `Couldn't save the report: ${r.error}`, r.ok ? 'info' : 'error');
+      } },
+      { label: 'Copy', cls: 'btn btn-primary', onClick: async () => {
+        try { await navigator.clipboard.writeText(res.text); toast('Report copied.'); }
+        catch (e) { toast("Couldn't copy the report. Use Save instead.", 'error'); }
+      } },
+    ],
+  });
+  $('reportText').textContent = res.text;
 });
 $('clearLog').addEventListener('click', async () => {
   await bridge.call('clear_log');

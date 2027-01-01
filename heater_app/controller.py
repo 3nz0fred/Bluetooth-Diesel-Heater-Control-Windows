@@ -14,6 +14,7 @@ from collections import deque
 from contextvars import ContextVar
 from typing import Callable, Optional
 
+from . import support
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
@@ -125,6 +126,8 @@ class HeaterController:
         self._seq = 0
         self._seen_sig: Optional[tuple] = None   # what the last snapshot showed
         self._log: deque = deque(maxlen=2000)
+        self._events: deque = deque(maxlen=support.KEPT_EVENTS)     # the log without polls and bytes, for the support report
+        self._described = ""
         self._history: deque = deque(maxlen=3600)
         self._link = "idle"
         self._error: Optional[str] = None
@@ -346,6 +349,15 @@ class HeaterController:
     def clear_log(self) -> None:
         with self._lock:
             self._log.clear()
+            self._events.clear()
+
+    def report_events(self) -> list:
+        with self._lock:
+            return [list(e) for e in self._events]
+
+    def report_history(self) -> list:
+        with self._lock:
+            return list(self._history)
 
     def log_entries(self) -> list:
         with self._lock:
@@ -659,6 +671,7 @@ class HeaterController:
                     self.usage.refresh_rate(p.state, *p.capabilities().level_range)
             if not bool(self.config.get("diagnostics_log", True)):
                 self._log.clear()
+                self._events.clear()
 
     def set_setting(self, key: str, value) -> dict:
         if self._emergency_busy():
@@ -853,6 +866,16 @@ class HeaterController:
         with self._lock:
             self._log.append({"seq": self._next_seq(), "t": time.time(), "dir": direction,
                               "hex": bytes(data).hex(" "), "note": note})
+            if direction != "rx" and note and not (direction == "tx" and (note in support.POLLS or note.startswith("probe "))):
+                self._event({"tx": "Sent: ", "error": "Error: "}.get(direction, "") + note)
+
+    def _event(self, text: str) -> None:
+        if bool(self.config.get("diagnostics_log", True)):
+            p = self._proto
+            label = FAMILY_LABELS.get(p.family, p.family) if p else None
+            for name in ((self._device or {}).get("name"), self.config.get("last_device_name")):
+                text = support.hide_name(text, name, label)
+            self._events.append((time.time(), text))
 
     def _info(self, note: str) -> None:
         self._add_log("info", b"", note)
@@ -957,6 +980,7 @@ class HeaterController:
             self._device, self._demo = {"address": address, "name": name}, demo
             self._proto, self._status_at, self._fresh = None, None, False
             self._history.clear()
+            self._described = ""
             self._reassembler = self._make_reassembler(None)
         self._last_power = None
         self._last_heater_tank = None
@@ -1243,7 +1267,11 @@ class HeaterController:
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
                     v = p.state.voltage
-                    bad_v = v is not None and not 5.0 <= v <= 36.0     # a blank or garbled reading is a gap, not 0 V
+                    bad_v = support.blank_volts(v)       # a gap, not 0 V
+                    described = support.describe(p.state)
+                    if described != self._described:
+                        self._described = described
+                        self._event(described)
                     first_bad = bad_v and not self._voltage_ignored
                     self._voltage_ignored = bad_v
                     if first_bad:

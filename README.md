@@ -60,7 +60,7 @@ The pictures show the built-in demo heater, which has the features of every supp
 - **Units and clock:** metric, imperial or US, and 12-hour or 24-hour times, for everything the app shows
 - **Heater settings:** units, language, pump type, sensor offset and more, where the heater supports them
 - **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
-- **Diagnostics:** a live log of every Bluetooth message, which you can export
+- **Diagnostics:** a live log of every Bluetooth message, which you can export, and a **Support report** to share that leaves out names, addresses, serial numbers and PINs
 - **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
 - **Demo heater** built in, with the features of every supported make, so you can try everything without one. Your own heater may show fewer
 
@@ -145,7 +145,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 
 ## Troubleshooting
 - **Can't connect:** close the phone app, check that the heater has power, and move the PC within a few metres.
-- **Connected but "Heater not recognised":** check the PIN in Settings (factory 1234), then export the diagnostics log.
+- **Connected but "Heater not recognised":** check the PIN in Settings (factory 1234), then make a **Support report** in Diagnostics or export the log.
 - **Sunster V2.1 heaters** encrypt with their Bluetooth address. If Windows reports a
   different address, enter the real one under Settings → Advanced.
 

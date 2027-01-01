@@ -7,7 +7,11 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Added
+- Support report in Diagnostics: a short text to send to whoever is helping you. It says which heater type it is, what the app offers for it, its readings and how often each was missing, and what happened. You see it before you copy or save it, and it leaves out names, Bluetooth addresses, serial numbers, PINs, passwords and raw messages.
+
 ### Fixed
+- A copied or exported log no longer shows a Sunster Neo's serial number. **Copy log** on Windows now hides the PIN and Bluetooth address the same way the exported log does; before, it copied them in full.
 - HeaterCC and FDIK heaters send the supply voltage in whole volts, so 11.9 V arrives as 11 and could set off a false low-voltage alert. They now alert at 10 V or less, or 22 V or less on 24 V systems, and show 12 V instead of 12.0 V.
 - An impossible voltage above 36 V shows as -- and is ignored. Before, one such reading made the app take a 12 V supply for a 24 V one and warn that it was low.
 - The heat exchanger shows -- instead of 0 when the heater is measuring nothing. A real 0 degrees still shows.

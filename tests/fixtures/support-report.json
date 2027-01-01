@@ -1,0 +1,447 @@
+{
+ "snapshot": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "BYD-AABBCCDDEEFF"
+  },
+  "family": "NEO",
+  "family_label": "Neo",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature",
+   "ventilation",
+   "cleaning"
+  ],
+  "programmes_supported": true,
+  "state": {
+   "power_on": false,
+   "phase": "off",
+   "phase_raw": 0,
+   "mode": "level",
+   "set_level": 5,
+   "set_temp": null,
+   "gear": null,
+   "cabin_temp": 21.5,
+   "case_temp": 0.0,
+   "voltage": 0.0,
+   "altitude": 0,
+   "altitude_unit": null,
+   "temp_unit": null,
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "max_heat": 0,
+    "auto_start_stop": 0,
+    "neo_fuel": 1,
+    "neo_pump_min": 10,
+    "neo_pump_max": 55,
+    "neo_fan_min": 1500,
+    "neo_fan_max": 4500,
+    "neo_glow": 3,
+    "neo_tank": 1,
+    "pump_flow": 1
+   },
+   "info": {
+    "Work mode": "Normal",
+    "Auto start/stop": "Off",
+    "Tank": "7 L",
+    "Pump flow": "22 ml",
+    "Fuel type": "Diesel",
+    "Pump range": "1.0 to 5.5 Hz",
+    "Fan range": "1500 to 4500 rpm",
+    "Glow plug power": "80 W",
+    "Level target": "20 °C",
+    "Fan speed": "0 rpm",
+    "Fuel pump": "0.0 Hz",
+    "Fuel level": "0 %",
+    "Glow plug (raw)": "0 / 0",
+    "Run state (raw)": "0",
+    "Serial number": "0011223344556677",
+    "Board info": "12 34 56 78"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": false,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation",
+    "cleaning"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "In Thermostat mode the heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "max_heat",
+     "label": "Maximum heat",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Lets the heater run at its highest output.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_tank",
+     "label": "Fuel tank volume",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "5 L"
+      ],
+      [
+       1,
+       "7 L"
+      ],
+      [
+       2,
+       "9 L"
+      ],
+      [
+       3,
+       "10 L"
+      ],
+      [
+       4,
+       "15 L"
+      ],
+      [
+       5,
+       "20 L"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "pump_flow",
+     "label": "Fuel pump size",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "16 ml"
+      ],
+      [
+       1,
+       "22 ml"
+      ],
+      [
+       2,
+       "28 ml"
+      ],
+      [
+       3,
+       "32 ml"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Must match the pump that is fitted.",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fuel",
+     "label": "Fuel",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "Diesel"
+      ],
+      [
+       2,
+       "Petrol"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_glow",
+     "label": "Glow plug power",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "70 W"
+      ],
+      [
+       2,
+       "75 W"
+      ],
+      [
+       3,
+       "80 W"
+      ],
+      [
+       4,
+       "85 W"
+      ],
+      [
+       5,
+       "90 W"
+      ],
+      [
+       6,
+       "95 W"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_min",
+     "label": "Lowest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 8,
+     "max": 35,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_max",
+     "label": "Highest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 20,
+     "max": 90,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_min",
+     "label": "Lowest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 1300,
+     "max": 3200,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_max",
+     "label": "Highest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 3200,
+     "max": 5000,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "reset_fuel",
+     "label": "Heater's fuel level",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Tells the heater its tank has just been filled.",
+     "step": 1,
+     "button": "Set to full",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": {
+    "count": 7,
+    "per_day": true,
+    "fixed": false,
+    "choose_days": false,
+    "once": true,
+    "run_time": false,
+    "run_step": 1,
+    "minute_step": 1,
+    "modes": [],
+    "reported": false,
+    "kept": []
+   },
+   "prime_faults": [],
+   "credential": "password",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.4,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "history": [
+  {
+   "seq": 0,
+   "t": 1800000000,
+   "cabin": 20.0,
+   "target": null,
+   "case": null,
+   "voltage": 12.0
+  },
+  {
+   "seq": 1,
+   "t": 1800000001,
+   "cabin": 20.5,
+   "target": null,
+   "case": null,
+   "voltage": null
+  },
+  {
+   "seq": 2,
+   "t": 1800000002,
+   "cabin": 21.0,
+   "target": null,
+   "case": 152.0,
+   "voltage": 12.2
+  },
+  {
+   "seq": 3,
+   "t": 1800000003,
+   "cabin": 21.5,
+   "target": null,
+   "case": 153.0,
+   "voltage": 12.3
+  }
+ ],
+ "events": [
+  [
+   1800000000,
+   "Connecting to BYD-AABBCCDDEEFF (AA:BB:CC:DD:EE:FF)…"
+  ],
+  [
+   1800000001.5,
+   "Detected Sunster Neo"
+  ],
+  [
+   1800000002,
+   "Heater: standby, no voltage reading"
+  ],
+  [
+   1800000003,
+   "Sent: level 5"
+  ],
+  [
+   1800000004,
+   "Error: Poll failed: [Errno 13] C:\\Users\\Jane Doe\\AppData\\x.json aa-bb-cc-dd-ee-ff"
+  ],
+  [
+   1800003599,
+   "Service 0000ffe0-0000-1000-8000-00805f9b34fb"
+  ]
+ ]
+}

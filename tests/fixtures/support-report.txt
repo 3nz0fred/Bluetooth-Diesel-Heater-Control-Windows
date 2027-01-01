@@ -1,0 +1,72 @@
+Bluetooth Diesel Heater Control 3.4.0 (abc) support report
+Made: 2027-01-15 09:00 on Windows 11
+Left out: heater names, Bluetooth addresses, serial numbers, PINs, passwords and raw messages.
+
+HEATER
+Type: Neo [NEO]
+Name starts with: BYD
+Connection: Connected, last reading 0.4 s ago
+
+WHAT THE APP OFFERS
+Controls: all it supports
+Modes: level, temperature, ventilation, cleaning
+Levels: 1 to 10, step 1
+Target: 8 to 36 °C
+Programmes: yes
+Priming: no
+Timers: yes
+Settings: auto_start_stop, max_heat, neo_tank, pump_flow, neo_fuel, neo_glow, neo_pump_min, neo_pump_max, neo_fan_min, neo_fan_max, reset_fuel
+
+READINGS NOW
+Phase: off (raw 0)
+Fault: 0
+On: no
+Mode: level
+Level set: 5
+Level running: not reported
+Target °C: not reported
+Room °C: 21.5
+Exchanger °C: 0
+Supply V: 0 (not a real reading)
+Altitude: 0
+CO ppm: not reported
+Minutes left: not reported
+Pump on: no
+Glow plug on: not reported
+Work mode: Normal
+Auto start/stop: Off
+Tank: 7 L
+Pump flow: 22 ml
+Fuel type: Diesel
+Pump range: 1.0 to 5.5 Hz
+Fan range: 1500 to 4500 rpm
+Glow plug power: 80 W
+Level target: 20 °C
+Fan speed: 0 rpm
+Fuel pump: 0.0 Hz
+Fuel level: 0 %
+Glow plug (raw): 0 / 0
+Run state (raw): 0
+Setting max_heat: 0
+Setting auto_start_stop: 0
+Setting neo_fuel: 1
+Setting neo_pump_min: 10
+Setting neo_pump_max: 55
+Setting neo_fan_min: 1500
+Setting neo_fan_max: 4500
+Setting neo_glow: 3
+Setting neo_tank: 1
+Setting pump_flow: 1
+
+SINCE IT CONNECTED
+Supply V: 12 to 12.3, missing in 1 of 4 readings
+Exchanger °C: 152 to 153, missing in 2 of 4 readings
+Room °C: 20 to 21.5, missing in 0 of 4 readings
+
+EVENTS
+08:00:00  Connecting to [heater] ([address])…
+08:00:01  Detected Sunster Neo
+08:00:02  Heater: standby, no voltage reading
+08:00:03  Sent: level 5
+08:00:04  Error: Poll failed: [Errno 13] C:\Users\[user]\AppData\x.json [address]
+08:59:59  Service 0000ffe0-0000-1000-8000-00805f9b34fb

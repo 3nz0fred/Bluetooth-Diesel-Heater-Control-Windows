@@ -1,3 +1,4 @@
+from pathlib import Path
 import json
 import time
 
@@ -193,3 +194,33 @@ def test_exported_log_hides_an_address_inside_the_heater_name(tmp_path):
     assert "aabbcc" not in text.lower()
     assert "'name': 'BYD-******DDEEFF'" in text and "BYD-******ddeeff (**:**:**:DD:EE:FF)" in text
     assert "0000ffe0-0000-1000-8000-00805f9b34fb" in text        # a service id isn't an address
+
+
+NEO_BOARD = "5d 17 01 00 11 22 33 44 55 66 77 00 00 01 2c 00 05 01 01 00 01 00 00 ab cd"
+
+
+def _neo_log(tmp_path):
+    class Ctrl:
+        def snapshot(self, _since):
+            return {"device": None, "family_label": "Neo", "state": {"phase": "off", "info": {
+                "Serial number": "0011223344556677", "Board info": "00 11 22 33", "Ignitions": "5"}}}
+
+        def log_entries(self):
+            return [{"t": 0.0, "dir": "rx", "note": "", "hex": NEO_BOARD}, {"t": 0.0, "dir": "tx", "note": "aa", "hex": "aa 55 12 34 01 00 00 47"}]
+
+    return Api(Ctrl(), {}, save=lambda c: None, export_dir=tmp_path)
+
+
+def test_the_log_hides_serial_numbers(tmp_path):
+    text = Path(_neo_log(tmp_path).export_log()["path"]).read_text(encoding="utf-8")
+    assert "11 22 33" not in text and "001122" not in text and "ab cd" not in text
+    assert "5d 17 01 ** ** ** ** ** ** ** ** 00 00 01 2c 00 05" in text and "'Ignitions': '5'" in text
+
+
+def test_a_copied_log_hides_what_an_exported_one_hides(tmp_path):
+    api = _neo_log(tmp_path)
+    text = api.log_text()["text"]
+    assert text == Path(api.export_log()["path"]).read_text(encoding="utf-8") and "12 34" not in text
+    page = (Path(__file__).parent.parent / "heater_app/web/app.js").read_text(encoding="utf-8")
+    copy = page[page.index("$('copyLog')"):page.index("$('exportLog')")]
+    assert "log_text" in copy and "S.log" not in copy                 # the page's own list still has the PIN in it
