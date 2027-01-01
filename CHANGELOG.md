@@ -7,6 +7,11 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+### Fixed
+- An open question, such as the Turbo time or a factory reset, takes the keyboard. Before, Tab and Enter still worked the buttons hidden behind it, Start included. Tab now goes round inside it, Escape closes it, and you return to where you were.
+- If the app closes a question by itself because the heater changed or went out of range, the next Enter presses nothing.
+- If Windows interrupts a drag on the temperature dial, nothing is sent. Before, the dial kept following the pointer and the next release sent that temperature.
+
 ## [3.4.0-beta.11] - 2027-01-01
 
 ### Fixed

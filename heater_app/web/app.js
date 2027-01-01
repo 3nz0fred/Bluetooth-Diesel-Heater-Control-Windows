@@ -478,6 +478,11 @@ $('targetMark').addEventListener('pointerup', () => {
   $('targetMark').classList.remove('is-dragging');
   sendTarget(v);
 });
+$('targetMark').addEventListener('pointercancel', () => {      // the system took the drag away: nothing was chosen
+  S.drag = null;
+  $('targetMark').classList.remove('is-dragging');
+  safeRender();
+});
 
 function _wob(t, a, b, c, seed = 0) {
   return Math.sin(t * a + seed) * 0.5 + Math.sin(t * b + 1.7 + seed * 1.3) * 0.3 + Math.sin(t * c + 4.1 - seed) * 0.2;
@@ -738,6 +743,7 @@ function ensureDialFx() {
 
 /* ---------------- modals & hold-to-confirm ---------------- */
 function openModal({ title, bodyHtml, buttons = [] }) {
+  if ($('modalBackdrop').hidden) S.modalFrom = document.activeElement;
   $('modalTitle').textContent = title;
   $('modalBody').innerHTML = bodyHtml;
   const foot = $('modalFoot');
@@ -750,8 +756,34 @@ function openModal({ title, bodyHtml, buttons = [] }) {
     foot.append(btn);
   }
   $('modalBackdrop').hidden = false;
+  modalBox().focus();      // the box, not a button: a key already on its way must not answer the question
 }
-function closeModal() { $('modalBackdrop').hidden = true; }
+const modalBox = () => $('modalBackdrop').firstElementChild;
+/* Closed by the app itself: the keyboard goes to no button, so the next Enter can't press one meant for another heater. */
+function dropModal() {
+  $('modalBackdrop').hidden = true;
+  S.modalFrom = null;
+  if ($('modalBackdrop').contains(document.activeElement)) document.activeElement.blur();
+}
+function closeModal() {
+  const from = S.modalFrom, key = from && from.closest('[data-key]')?.dataset.key;
+  dropModal();
+  if (!key) { if (from && from.isConnected) from.focus(); return; }
+  // a heater setting: show its real value again, and go to its row (the page leaves a control alone while it has the keyboard)
+  S.settingsSig = '';
+  safeRender();
+  const row = document.querySelector(`[data-key="${key}"]`);
+  if (row) { row.tabIndex = -1; row.focus(); }
+}
+document.addEventListener('keydown', (e) => {
+  if ($('modalBackdrop').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+  if (e.key !== 'Tab') return;
+  const box = modalBox(), stops = [...box.querySelectorAll('button, input, select, textarea, a[href]')].filter((n) => !n.disabled);
+  const at = document.activeElement, first = stops[0], last = stops[stops.length - 1];
+  const to = !box.contains(at) ? first : e.shiftKey && (at === first || at === box) ? last : !e.shiftKey && at === last ? first : null;
+  if (to) { e.preventDefault(); to.focus(); }
+});
 $('modalClose').addEventListener('click', closeModal);
 $('modalBackdrop').addEventListener('click', (e) => { if (e.target === $('modalBackdrop')) closeModal(); });
 
@@ -2635,7 +2667,7 @@ function notifyEnabled(cat) {
 function apply(snap) {
   if (snap.seq < S.seq) { S.history = []; S.log = []; S.logRendered = 0; $('logBody').innerHTML = ''; }
   const key = snap.device ? snap.device.address : null;
-  if (S.deviceKey && key !== S.deviceKey && !$('modalBackdrop').hidden) closeModal();
+  if (S.deviceKey && key !== S.deviceKey && !$('modalBackdrop').hidden) dropModal();
   if (key !== S.deviceKey || snap.link !== 'connected' || !snap.fresh) {
     clearTimeout(S.targetTimer);
     S.targetDraft = null;
@@ -2656,7 +2688,7 @@ function apply(snap) {
   S.seq = snap.seq;
   S.snap = snap;
   const choices = $('turboChoices');
-  if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) closeModal();
+  if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) dropModal();
   useUnits();
   if (S.cfg && snap.last_device != null) {
     if (snap.last_device !== S.cfg.last_device) {

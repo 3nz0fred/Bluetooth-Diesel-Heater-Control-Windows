@@ -52,6 +52,7 @@ p { margin: 0; }
 .small { font-size: 12px; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.modal:focus { outline: none; }
 
 .ico {
   width: 18px; height: 18px; flex: none;

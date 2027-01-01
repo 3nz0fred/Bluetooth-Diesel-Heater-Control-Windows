@@ -8,7 +8,7 @@ Windows and Android, from the 3.3.0 baseline. These are proposals in priority or
 
 Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.11) (22b6ae7) and [Android beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.11) (367864e, build 36). It corrects the emergency stop wording, sends only Stop to heaters that can only be stopped, and keeps Emergency stop in reach and words whole in small windows, on small screens and with large text. Beta.10 added the picture of a real burner and heating time that carries on across reconnects.
 
-**P03 remains open.** Check the dashboard, soot controls, open dialogs and keyboard or accessibility actions after switching heaters. Repeat during reconnect and in read-only and stop-only states. Verify cancellation remains reachable with a pending restore. Android Abandon still needs a notification test beyond the model. See the [handover](docs/compatibility-handoff.md).
+**P03 is done in simulations, after beta.11.** Questions on Windows take the keyboard, Android's hold buttons work from one, and Stop stays in reach while a restore is pending. What is left before a stable release is R01 and R03, which need physical controllers. See the [handover](docs/compatibility-handoff.md).
 
 ## Following — reliability and diagnostics
 

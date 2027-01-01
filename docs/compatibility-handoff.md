@@ -8,6 +8,7 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 
 ## Verified changes
 
+- After beta.11, not released. P03 is closed: keyboard use of questions on Windows and of the hold buttons on Android, an interrupted temperature drag, and Stop during an owed ending. 704 Windows tests, 9,475 Android unit tests and 84 emulator tests passed. No physical heater was used.
 - Beta.11. On the release version, 696 Windows tests, 9,475 Android unit tests and 80 emulator tests passed. The APK installed over beta.10 on an emulator with its data kept, and as a fresh install. The exe started in demo mode with an empty profile, and after beta.10 on the same profile with its settings kept. The setup program was built but not run. The GitHub downloads match the local builds. In narrow Windows windows the page ends above Emergency stop, so nothing scrolls under it; test_page_layout.py checks that in Edge at every scroll position. No physical heater was used.
 - Beta.10. 9,473 Android unit tests and 76 emulator tests passed. 684 of 685 Windows tests passed on the release version; the other, two-stage priming, asked for Prime before the link was up and the app refused. The test now waits for the link (0dd86f0, after the release tag) and passes under the load that broke it. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds. No physical heater was used.
 
@@ -61,8 +62,8 @@ Pop-Location
 
 1. Try beta.11 on a phone and a heater. First check: close the app during a burn and reopen it; heating time should carry on, marked (est.) for the time the app did not see.
 2. Heater picture. The new design is in both apps (heater_app/web/scene.js, copied to Android by android/tools/gen_looks.js; the still drawing is in app.js and HeaterStill.kt). On a fast phone (Adreno 840, browser test at the app's size) the whole heater takes 3.7 ms, was 2.5 ms, at full sharpness; the burner close-up takes 10 ms, was 8.1 ms, at about 75 % sharpness, was 87 %. Cutting empty flame steps since then saves 5 to 10 % in the close-up. Left: a slower phone. The air winding into the burner is hard to see from the phone's viewing angle; turning that view is an open idea.
-3. P03 and M04. The phone screens and the reconnect sweep are done, and their fixes are in beta.11. M04 and the R02 screen checks are done too. The checklist has the details.
-4. M05 and M06 are done with isolated samples; the fixes are in beta.11. Open: what a Neo that never reports its type should allow. BackgroundTest disconnect_at_once_leaves_without_waiting_for_an_owed_ending timed out once in a full emulator run (still reconnecting 15 s after Home) and passed 12 of 12 repeats; cause not found.
+3. P03, M04 and the R02 screen checks are done. The keyboard fixes that closed P03 came after beta.11. The checklist has the details.
+4. M05 and M06 are done with isolated samples; the fixes are in beta.11. Open: what a Neo that never reports its type should allow. BackgroundTest disconnect_at_once_leaves_without_waiting_for_an_owed_ending timed out once in a full emulator run (still reconnecting 15 s after Home) and passed 12 of 12 repeats; cause not found. The link only shows as ended once Android has closed it, so a slow Bluetooth stack is possible but not shown. The test now reports the app's state and the last log lines if it times out.
 5. R01 and R03 release gates (R02 is done). Physical validation of P02, T01, Neo and the stepped heaters remains open.
 
 Never use the owner's auto-connect profile for testing. Keep manufacturer apps, binary extracts, logs, real identifiers and signing material private. No real heater commands. Stable release checks remain open.
