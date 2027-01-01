@@ -80,3 +80,35 @@ def test_detection():
     assert isinstance(detect.make("FDIK", {}, None), FDIKProtocol)
     assert detect.probe_frames("FDIK", {}, None) == [H("aa5502cc00cd")] * 2
     assert detect.frame_length(STANDBY + ECHO, None) == 7
+
+
+def test_a_second_press_waits_for_a_reading_taken_after_the_first(monkeypatch):
+    """Stop, then no readings: the screen still says on, but the heater may be off, and another press would start it."""
+    now = [1000.0]
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    p = FDIKProtocol()
+    p.parse(report(0xBD, 1, 50, 12))
+    frame = p.cmd_power(False)[0]
+    p.note_sending(frame)
+    for silent in (7, 29):                                  # past the usual wait, with nothing heard
+        now[0] = 1000.0 + silent
+        assert p.toggle_waiting
+        with pytest.raises(ValueError):
+            p.cmd_power(False)
+    now[0] = 1030.0
+    p.parse(report(0xBD, 1, 50, 12))                        # heard from, and still on: the press was lost
+    assert not p.toggle_waiting and p.cmd_power(False) == [frame]
+
+
+def test_a_reading_from_just_after_the_press_does_not_count(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    p = FDIKProtocol()
+    p.parse(report(0xBD, 1, 50, 12))
+    p.note_sending(p.cmd_power(False)[0])
+    now[0] = 1000.5
+    p.parse(report(0xBD, 1, 50, 12))                        # sent before the press took effect
+    now[0] = 1008.0
+    assert p.toggle_waiting
+    p.parse(report(0xBD, 0, 50, 12))
+    assert not p.toggle_waiting and p.cmd_power(False) == []

@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.3.1] - 2027-01-01
+
+### Fixed
+- **Pressing Stop twice could start the heater again** on HeaterCC and FDIK heaters, which use one button for both start and stop. If no readings came back after the first Stop, a second Stop or an emergency stop a few seconds later was sent as well. The app now waits for a reading from the heater before it presses that button again.
+
 ## [3.3.0] - 2026-12-26
 
 ### Fixed

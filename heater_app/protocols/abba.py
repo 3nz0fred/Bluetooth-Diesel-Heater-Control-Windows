@@ -44,6 +44,15 @@ class ToggleProtocol(Protocol):
         self._toggle_expect: Optional[bool] = None
         self._toggle_at = 0.0
         self._toggle_sent = False
+        self._toggle_read = 0.0      # when the heater last said it had not changed yet
+
+    @property
+    def toggle_waiting(self) -> bool:
+        """The last press is unanswered. That stays so until a reading taken well after it says nothing changed: with no
+        readings the press may have worked, and another one would undo it."""
+        return self._toggle_expect is not None and (
+            time.monotonic() - self._toggle_at < self.TOGGLE_CONFIRM_S
+            or self._toggle_read < self._toggle_at + self.TOGGLE_CONFIRM_S / 2)
 
     def cmd_power(self, on: bool) -> List[bytes]:
         # Power is a toggle on this protocol: only send it when we know the
@@ -52,8 +61,7 @@ class ToggleProtocol(Protocol):
             raise ValueError("The heater's power state is unknown, so a toggle could do the opposite.")
         if bool(self.state.power_on) == on:
             return []
-        if (self._toggle_expect is not None
-                and time.monotonic() - self._toggle_at < self.TOGGLE_CONFIRM_S):
+        if self.toggle_waiting:
             raise ValueError("Still waiting for the heater to confirm the last start/stop.")
         self._toggle_expect, self._toggle_at = on, time.monotonic()
         self._toggle_sent = False
@@ -68,8 +76,12 @@ class ToggleProtocol(Protocol):
             self._toggle_expect = None
 
     def _toggle_seen(self) -> None:
-        if self._toggle_expect is not None and self.state.power_on == self._toggle_expect:
+        if self._toggle_expect is None:
+            return
+        if self.state.power_on == self._toggle_expect:
             self._toggle_expect = None
+        else:
+            self._toggle_read = time.monotonic()
 
 
 class ABBAProtocol(ToggleProtocol):
