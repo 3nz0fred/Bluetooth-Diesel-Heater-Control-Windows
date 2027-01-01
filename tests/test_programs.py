@@ -315,3 +315,16 @@ def test_automatic_start_stop_gets_no_automatic_burn_off():
     assert e.tick(st(mode="start_stop"), T0 + 60) == []
     assert e.request_stop(st(mode="start_stop"), T0 + 90) == [("power", False)]
     assert e.tick(st(phase="waiting", mode="start_stop", power=True), T0 + 100) == [("power", False)]   # still armed
+
+
+def test_waiting_for_the_last_press_is_not_a_try():
+    """One start/stop button: no press may go out while the last one is unanswered, and the last press gets its answer too."""
+    e = ProgramEngine(lambda: {})
+    e.emergency_stop(T0)
+    sent = [n for n in range(1, 40) if e.tick(st(), T0 + n, toggle_waiting=n % 6 != 0)]
+    assert sent == [6, 12, 18, 24] and e.status(st(), T0 + 29)["emergency"] == "failed"
+
+    e = ProgramEngine(lambda: {})
+    e._finishing = e._new_finish("stop", None, T0)
+    sent = [n for n in range(1, 40) if e.tick(st(), T0 + n, toggle_waiting=n % 6 != 0)]
+    assert sent == [6, 12, 18, 24] and e._finishing["state"] == "failed"

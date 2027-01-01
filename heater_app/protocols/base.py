@@ -159,6 +159,7 @@ class Protocol(ABC):
 
     family: str = "?"
     toggle_power: bool = False       # start and stop are the same button: never repeat it blindly
+    toggle_waiting: Optional[bool] = None   # for such a heater: its last press is still unanswered
     stepped: Tuple[str, ...] = ()    # "level" / "temperature": changed by up/down presses, one step each
     service_uuid: str = ""
     write_uuid: str = ""

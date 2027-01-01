@@ -14,7 +14,7 @@ Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-
 
 | Opportunity | Smallest useful experiment | Decision measure |
 |---|---|---|
-| Bluetooth reliability | Replay refused writes, silent replies, late callbacks, reconnects and sleep. Compare owner-supplied, redacted sessions by phone and board. | Drops per connected hour, recovery time, stale duration and missed confirmations. Establish a baseline first. |
+| Bluetooth reliability | Replay refused writes, silent replies, late callbacks, reconnects and sleep. Compare owner-supplied, redacted sessions by phone and board. | Drops per connected hour, recovery time, stale duration and missed confirmations. Establish a baseline first. Simulated faults: done on both apps (`tests/test_fault_soak.py`, `FaultSoakTest.kt`). Still open: real sessions by phone and board. |
 | Timed programmes | Simulate leaving range, process termination, screen lock and reconnect at expiry. Show who owns the timer and when an ending is unconfirmed. | No false completion, no wrong-device restore and explicit unresolved endings. |
 | Sensor quality | Record availability and timestamps from the first connection through standby. Compare zero, invalid, missing and stale samples. | No false low-voltage alerts in known replays. No discarded valid zeros. |
 | Support bundle | Preview and export a local, redacted capability summary and event timeline with one tap. | A reviewer can reproduce a mismatch without addresses, credentials or raw logs. |

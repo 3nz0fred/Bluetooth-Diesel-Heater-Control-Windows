@@ -8,6 +8,8 @@ revision it was built from (Settings → About, and the .exe's file properties).
 ## [Unreleased]
 
 ### Fixed
+- Emergency stop on heaters with one start/stop button (HeaterCC and FDIK): if Bluetooth fails to send the press, the app now makes up to five real attempts, six seconds apart. Before, waiting between presses used up its tries, so it could give up after two and leave the heater on. Ordinary and programme stops that have to be repeated wait the same way.
+- Reconnecting no longer hangs. If Windows never finished signing up for the heater's readings, the app stayed on "reconnecting" until you restarted it, and a waiting emergency stop was not sent. It now gives up after 10 seconds and tries again.
 - An open question, such as the Turbo time or a factory reset, takes the keyboard. Before, Tab and Enter still worked the buttons hidden behind it, Start included. Tab now goes round inside it, Escape closes it, and you return to where you were.
 - If the app closes a question by itself because the heater changed or went out of range, the next Enter presses nothing.
 - If Windows interrupts a drag on the temperature dial, nothing is sent. Before, the dial kept following the pointer and the next release sent that temperature.

@@ -1223,3 +1223,56 @@ def test_the_log_says_who_closed_the_connection(make_ctrl):
     assert wait_for(lambda: c.snapshot(0)["fresh"])
     c.shutdown()
     assert any(e["note"] == "Disconnected: the app closed" for e in c.snapshot(0)["log"])
+
+
+class Refusing(SixLevelTransport):
+    """An FDIK heater whose link refuses the first presses of its one start/stop button."""
+    def __init__(self, refuse):
+        super().__init__("FDIK")
+        self.refuse, self.tried = refuse, 0
+
+    async def write(self, uuid, data):
+        if bytes(data) == bytes.fromhex("aa5503bb01be"):
+            self.tried += 1
+            if self.tried <= self.refuse:
+                raise OSError("could not be started")
+        await super().write(uuid, data)
+
+
+@pytest.mark.parametrize("refuse", [3, 99])
+def test_a_one_button_heater_gets_five_real_presses_of_an_emergency_stop(make_ctrl, monkeypatch, refuse):
+    """A press must wait for the last one; that waiting used to use up the tries, and the heater stayed on."""
+    monkeypatch.setattr("heater_app.protocols.abba.ToggleProtocol.TOGGLE_CONFIRM_S", 0.6)
+    monkeypatch.setattr("heater_app.programs.EMERGENCY_RETRY_S", 0.1)
+    monkeypatch.setattr("heater_app.programs.EMERGENCY_WATCH_S", 0.3)
+    c, t = make_ctrl(Refusing(refuse))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    c.emergency_stop()
+    assert wait_for(lambda: c.snapshot()["program"]["emergency"] in ("confirmed", "failed"), 8)
+    assert (c.snapshot()["program"]["emergency"], t.off, t.tried) == (("confirmed", True, 4) if refuse == 3 else ("failed", False, 5))
+
+
+def test_a_subscription_that_never_answers_does_not_hang_the_app(make_ctrl, monkeypatch):
+    monkeypatch.setattr("heater_app.controller.NOTIFY_TIMEOUT_S", 0.3, raising=False)
+
+    class Stuck(FakeTransport):
+        stuck = 0
+
+        async def start_notify(self, uuid):
+            if self.stuck:
+                self.stuck -= 1
+                await asyncio.Event().wait()
+
+    c, t = make_ctrl(Stuck())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["fresh"])
+    t.stuck = 1
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert wait_for(lambda: c.snapshot()["link"] == "connected" and c.snapshot()["fresh"], 4)
+    c.disconnect()
+    assert wait_for(lambda: c.snapshot()["link"] == "idle")
+    t.stuck = 1
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["link"] == "connected" and c.snapshot()["fresh"], 20)   # the other types are tried first

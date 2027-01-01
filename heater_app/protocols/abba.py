@@ -45,6 +45,10 @@ class ToggleProtocol(Protocol):
         self._toggle_at = 0.0
         self._toggle_sent = False
 
+    @property
+    def toggle_waiting(self) -> bool:
+        return self._toggle_expect is not None and time.monotonic() - self._toggle_at < self.TOGGLE_CONFIRM_S
+
     def cmd_power(self, on: bool) -> List[bytes]:
         # Power is a toggle on this protocol: only send it when we know the
         # current state, and never stack a second toggle on an unconfirmed one.
@@ -52,8 +56,7 @@ class ToggleProtocol(Protocol):
             raise ValueError("The heater's power state is unknown, so a toggle could do the opposite.")
         if bool(self.state.power_on) == on:
             return []
-        if (self._toggle_expect is not None
-                and time.monotonic() - self._toggle_at < self.TOGGLE_CONFIRM_S):
+        if self.toggle_waiting:
             raise ValueError("Still waiting for the heater to confirm the last start/stop.")
         self._toggle_expect, self._toggle_at = on, time.monotonic()
         self._toggle_sent = False

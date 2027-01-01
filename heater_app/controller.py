@@ -59,6 +59,7 @@ STILL_RESPONDING = "The heater is still responding to the last start/stop. Try a
 HEATER_CHANGED = "The heater changed. Check the current heater and try again."
 EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
 SLEEP_FINISH_S = 1.8
+NOTIFY_TIMEOUT_S = 10.0         # subscribing to the heater's readings; without a limit a lost answer hangs the app
 CONNECT_TIMEOUT_S = 45.0        # finding the heater (20 s) plus connecting (20 s), see transport.py
 STEP_CONFIRM_S = 3.0            # how long one level/target step may take to show in the readings
 STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
@@ -67,6 +68,7 @@ STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-o
 FACTORY_PIN = 1234
 CLOCK_SYNC_EVERY_S = 3600.0      # as AirHeaterBLE does; the other makers' apps do it at other times
 MAX_RECONNECT_DELAY_S = 15.0
+STATUS_WATCHDOG_S = 30.0        # connected, but no reading for this long: the link is treated as lost
 QUIET_EMERGENCY_S = 4.0         # no answer for this long during an emergency stop: reconnect
 STOP_UNCONFIRMED = ("The stop for {name} was not confirmed, so the heater may still be running. Check the "
                     "heater itself. The stop is saved and is sent when this app next connects to it.")
@@ -1096,7 +1098,7 @@ class HeaterController:
             try:
                 try:
                     if notify_uuid not in notifying:
-                        await t.start_notify(notify_uuid)
+                        await asyncio.wait_for(t.start_notify(notify_uuid), NOTIFY_TIMEOUT_S)
                         notifying.add(notify_uuid)
                 except asyncio.CancelledError:
                     raise
@@ -1235,7 +1237,7 @@ class HeaterController:
                     waiting = (pending is not None and pending[0] is p
                                and p.step_value(pending[1]) == pending[2] and self._press_open(p))
                     actions = self.programs.tick(p.state, mono, allow_burn=p.can_auto_burn(),
-                                                 confirm_restore=not waiting)
+                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting)
                     auto = self.programs.active if actions else None
                     limits = p.capabilities().level_range if auto else None
                     epoch = self._emergency_epoch
@@ -1321,8 +1323,8 @@ class HeaterController:
                     self._on_disconnect()
                     return
                 await self._resend_emergency(p)
-            if quiet > 30.0:
-                self._info("No reply from the heater for 30 s — reconnecting…")
+            if quiet > STATUS_WATCHDOG_S:
+                self._info(f"No reply from the heater for {STATUS_WATCHDOG_S:.0f} s — reconnecting…")
                 self._on_disconnect()      # the reconnect closes the old link first
                 return
             try:
@@ -1414,7 +1416,7 @@ class HeaterController:
                         with self._lock:
                             p.state.power_on = None
                             self._fresh = False
-                    await t.start_notify(p.notify_uuid)
+                    await asyncio.wait_for(t.start_notify(p.notify_uuid), NOTIFY_TIMEOUT_S)
                     for f in p.handshake():
                         await self._write(p.write_uuid, f, "handshake")
                         await asyncio.sleep(FRAME_GAP_S)

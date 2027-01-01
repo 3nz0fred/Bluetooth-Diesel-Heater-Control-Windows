@@ -25,6 +25,7 @@ MAX_LEVEL = 10
 OFF_PHASES = ("cooldown", "standby", "off", "priming", "shutting_down")
 EMERGENCY_RETRY_S = 1.0
 EMERGENCY_MAX_ATTEMPTS = 10
+TOGGLE_MAX_ATTEMPTS = 5       # one start/stop button: each press must wait 6 s for its answer
 EMERGENCY_WATCH_S = 8.0       # keep watching for a start that was already on its way
 EMERGENCY_SHOW_S = {"confirmed": 30.0, "failed": 300.0}
 FINISH_RETRY_S = 5.0
@@ -218,7 +219,8 @@ class ProgramEngine:
             self._start_at = None
         return self._start_at is not None
 
-    def _finish_tick(self, s: HeaterState, now: float, confirm_restore: bool = True) -> List[Action]:
+    def _finish_tick(self, s: HeaterState, now: float, confirm_restore: bool = True,
+                     toggle_waiting: Optional[bool] = None) -> List[Action]:
         f = self._finishing
         if not f or f["state"] == "failed":
             return []
@@ -231,7 +233,7 @@ class ProgramEngine:
         if done:
             self._finishing = None
             return []
-        if now - f["last"] < FINISH_RETRY_S:
+        if now - f["last"] < FINISH_RETRY_S or (f["kind"] == "stop" and toggle_waiting):
             return []
         if f["attempts"] >= FINISH_MAX_ATTEMPTS:
             f["state"] = "failed"
@@ -251,7 +253,9 @@ class ProgramEngine:
         return started
 
     def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True,
-             confirm_restore: bool = True) -> List[Action]:
+             confirm_restore: bool = True, toggle_waiting: Optional[bool] = None) -> List[Action]:
+        """toggle_waiting: None, or for a heater whose start and stop are one button, whether its last press is
+        still unanswered. No stop can go out then, so it doesn't use up a try."""
         e = self._emergency
         if e and e["state"] == "sending":
             self._seen, self._was_running = True, s.phase == "running"
@@ -259,7 +263,9 @@ class ProgramEngine:
                 if now - e["at"] >= EMERGENCY_WATCH_S:
                     e.update(state="confirmed", at=now)
                 return []
-            if e["attempts"] >= EMERGENCY_MAX_ATTEMPTS:
+            if toggle_waiting:
+                return []
+            if e["attempts"] >= (EMERGENCY_MAX_ATTEMPTS if toggle_waiting is None else TOGGLE_MAX_ATTEMPTS):
                 e.update(state="failed", at=now)
                 return []
             if now - e["last"] >= EMERGENCY_RETRY_S:
@@ -269,7 +275,7 @@ class ProgramEngine:
             return []
 
         self._start_pending(s, now)
-        actions = self._finish_tick(s, now, confirm_restore)
+        actions = self._finish_tick(s, now, confirm_restore, toggle_waiting)
         self._cool_from = (self._cool_from if self._cool_from is not None else s.case_temp) \
             if s.phase == "cooldown" else None
 
