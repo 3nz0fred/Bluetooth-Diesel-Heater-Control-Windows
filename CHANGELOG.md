@@ -7,6 +7,8 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ## [Unreleased]
 
+## [3.4.0-beta.12] - 2027-01-01
+
 ### Added
 - Support report in Diagnostics: a short text to send to whoever is helping you. It says which heater type it is, what the app offers for it, its readings and how often each was missing, and what happened. You see it before you copy or save it, and it leaves out names, Bluetooth addresses, serial numbers, PINs, passwords and raw messages.
 
