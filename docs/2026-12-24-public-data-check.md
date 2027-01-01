@@ -1,7 +1,7 @@
 # Check against public data, 24 December 2026
 
 Every heater family the app supports was compared with public sources: commands, readings, fault codes,
-limits and features. A difference was only treated as a mistake after a second look. No real heater was used.
+limits and features. A difference was only treated as a mistake after a second look.
 
 **Sources**
 - The maker's AirHeaterBLE app 1.08 (its own code), for the AA family. The strongest source here.
