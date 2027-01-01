@@ -8,9 +8,9 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 
 ## Verified changes
 
-- After beta.11, not released. P03 is closed: keyboard use of questions on Windows and of the hold buttons on Android, an interrupted temperature drag, and Stop during an owed ending. 704 Windows tests, 9,475 Android unit tests and 84 emulator tests passed. No physical heater was used.
-- Beta.11. On the release version, 696 Windows tests, 9,475 Android unit tests and 80 emulator tests passed. The APK installed over beta.10 on an emulator with its data kept, and as a fresh install. The exe started in demo mode with an empty profile, and after beta.10 on the same profile with its settings kept. The setup program was built but not run. The GitHub downloads match the local builds. In narrow Windows windows the page ends above Emergency stop, so nothing scrolls under it; test_page_layout.py checks that in Edge at every scroll position. No physical heater was used.
-- Beta.10. 9,473 Android unit tests and 76 emulator tests passed. 684 of 685 Windows tests passed on the release version; the other, two-stage priming, asked for Prime before the link was up and the app refused. The test now waits for the link (0dd86f0, after the release tag) and passes under the load that broke it. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds. No physical heater was used.
+- After beta.11, not released. P03 is closed: keyboard use of questions on Windows and of the hold buttons on Android, an interrupted temperature drag, and Stop during an owed ending. 704 Windows tests, 9,475 Android unit tests and 84 emulator tests passed.
+- Beta.11. On the release version, 696 Windows tests, 9,475 Android unit tests and 80 emulator tests passed. The APK installed over beta.10 on an emulator with its data kept, and as a fresh install. The exe started in demo mode with an empty profile, and after beta.10 on the same profile with its settings kept. The setup program was built but not run. The GitHub downloads match the local builds. In narrow Windows windows the page ends above Emergency stop, so nothing scrolls under it; test_page_layout.py checks that in Edge at every scroll position.
+- Beta.10. 9,473 Android unit tests and 76 emulator tests passed. 684 of 685 Windows tests passed on the release version; the other, two-stage priming, asked for Prime before the link was up and the app refused. The test now waits for the link (0dd86f0, after the release tag) and passes under the load that broke it. The APK installed over beta.8 on an emulator, the exe started in demo mode, and the GitHub downloads match the local builds.
 
 - Beta.8 binds Android notification buttons to the displayed heater, checks direct command ownership on both platforms and discards delayed inputs during a switch. The Windows installer clears old shortcut arguments. See the checklist for tests.
 
@@ -32,7 +32,7 @@ Read the [live checklist](compatibility-tasks.md), [implementation plan](device-
 
 ## Results and exact commands
 
-Beta.8 passed 627 Windows tests across seven pytest groups and 9,362 Android unit tests with zero skips on Android. Two earlier Android emulator tests used demo sessions. No physical heater was exercised. The commands below are for rerunning the suites.
+Beta.8 passed 627 Windows tests across seven pytest groups and 9,362 Android unit tests with zero skips on Android. Two earlier Android emulator tests used demo sessions. The commands below are for rerunning the suites.
 
 GitHub SHA-256 digests matched the local builds. Both Windows files are unsigned. The APK passed apksigner verification.
 

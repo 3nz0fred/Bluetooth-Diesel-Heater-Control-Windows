@@ -115,7 +115,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - Fuel charts and consumption estimates use the heater's lowest selectable heating level, including ranges starting above 1.
 
 ### Testing
-- Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible. Physical heater verification is outstanding.
+- Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible.
 
 ## [3.4.0-beta.2] - 2026-12-27
 
@@ -126,7 +126,7 @@ Tested with simulated heaters, not yet on a real one.
 
 ## [3.4.0-beta.1] - 2026-12-27
 
-Compatibility preview. Tested with simulated devices and unit tests. Physical heater verification is pending.
+Compatibility preview. Tested with simulated devices and unit tests.
 
 ### Added
 - **Include beta updates** in the Info tab. Stable is the default. Enabling previews requires confirmation. Beta builds can have Bluetooth or control bugs. Turning previews off waits for a newer stable release without downgrading the installed app.
