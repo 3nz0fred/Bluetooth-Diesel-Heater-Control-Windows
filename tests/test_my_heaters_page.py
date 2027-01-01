@@ -40,7 +40,7 @@ addEventListener('load', async () => {
 def page(tmp_path_factory):
     heater = gen_heaters.snap(*SAMPLES["fdik"])
     near = [{"address": a, "name": "BYD-1", "rssi": -50, "heater_hint": True} for a in (A, B)]
-    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "calm_visuals": True, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
+    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
 
     class Page(SimpleHTTPRequestHandler):
         def __init__(self, *a):
@@ -83,7 +83,8 @@ def page(tmp_path_factory):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run", "--window-size=1100,800",
+    # no 3D: without a graphics chip, preparing the heater picture takes seconds on all the cores
+    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--disable-3d-apis", "--no-first-run", "--window-size=1100,800",
                              f"--user-data-dir={tmp_path_factory.mktemp('edge')}", "--remote-debugging-port=0",
                              f"http://127.0.0.1:{server.server_port}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
