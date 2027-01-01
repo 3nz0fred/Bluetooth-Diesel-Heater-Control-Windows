@@ -272,8 +272,6 @@ Compatibility preview. Tested with simulated devices and unit tests. Physical he
 - **Hcalory (MVP1):** replies from real heaters were not recognised, so these heaters probably never connected.
 - **Sunster Neo:** a supply above 25.5 V (24 V systems) is now read correctly.
 
-These follow public captures and the makers' own apps, but have not been tried on a real heater of each type yet.
-
 ## [3.0.4] - 2026-12-24
 
 ### Fixed
@@ -286,8 +284,6 @@ These follow public captures and the makers' own apps, but have not been tried o
 - **HeaterCC:** the buttons for level mode and temperature mode sent each other's code. A target in °F is now marked as °F.
 - **Sunster Neo:** levels 1-10 are sent and read as the temperatures the heater uses for them (8-35 °C). Faults are now shown, two more running states are known, and tank size and pump type are read correctly.
 - **Hcalory:** a heater set to °F is now read and adjusted in °F.
-
-These follow the makers' own apps and public captures, but have not been tried on a real heater of each type yet.
 
 ## [3.0.3] - 2026-12-24
 
