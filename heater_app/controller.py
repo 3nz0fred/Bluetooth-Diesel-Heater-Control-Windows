@@ -987,6 +987,7 @@ class HeaterController:
         if not candidates:
             return None
         mac = self._mac()
+        cfg = {**self.config, "pin": FACTORY_PIN} if self._demo else self.config       # the demo heater only knows its own PIN
         advert = getattr(t, "advert", "") or ""
         notifying = set()
         for family, write_uuid, notify_uuid in detect.probe_order(candidates, advert):
@@ -1008,7 +1009,7 @@ class HeaterController:
                 matched = None
                 for _attempt in range(attempts):
                     try:
-                        for frame in detect.probe_frames(family, self.config, mac, advert):
+                        for frame in detect.probe_frames(family, cfg, mac, advert):
                             await self._write(write_uuid, frame, f"probe {family}")
                             await asyncio.sleep(FRAME_GAP_S)
                     except asyncio.CancelledError:
@@ -1042,7 +1043,7 @@ class HeaterController:
                         break
                 if matched is None:
                     continue
-                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.config, mac, (write_uuid, notify_uuid), advert)
+                proto = detect.make("DEMO" if self._demo and family == "AA" else family, cfg, mac, (write_uuid, notify_uuid), advert)
                 if self.usage is not None:
                     proto.clock_set = self.usage.clock_set
                     if hasattr(proto, "restore_timers"):

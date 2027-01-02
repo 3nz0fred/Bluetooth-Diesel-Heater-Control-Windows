@@ -67,8 +67,8 @@ The pictures show the built-in demo heater, which has the features of every supp
 ## Download and install
 You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
 
-- **Installer:** `BluetoothDieselHeaterControl-3.3.2-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
-- **Portable:** `BluetoothDieselHeaterControl-3.3.2-win64.exe` is a single file that runs without installing
+- **Installer:** `BluetoothDieselHeaterControl-3.3.3-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.3.3-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
