@@ -2170,7 +2170,7 @@ class HeaterController:
             # link down: leave the programme in place so it finishes after reconnect/wake
             can_send = p is not None and link == "connected"
             # An ending already on its way isn't sent twice.
-            on_its_way = (self._programme_sends and self.programs.active is None
+            on_its_way = (can_send and self._programme_sends and self.programs.active is None
                           and not self.programs.emergency_active())
             actions = self.programs.on_exit(p.state, time.monotonic()) if can_send and not on_its_way else []
             epoch = self._emergency_epoch
@@ -2186,14 +2186,19 @@ class HeaterController:
         task = self._finish_task
         if task is not None and not task.done():
             await asyncio.wait({task})
+        if on_its_way:
+            await self._sends_out()
         self._keep_awake(False)
+
+    async def _sends_out(self) -> None:
+        deadline = time.monotonic() + LEAVE_SEND_S
+        while any(not s.leaving for s in self._programme_sends) and self._link == "connected" and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
 
     async def _let_commands_out(self) -> None:
         """Leaving: a programme's command half way out would leave the heater on a level nobody asked for. One
         that is stuck is given up, so what is saved matches what the heater was sent."""
-        deadline = time.monotonic() + LEAVE_SEND_S
-        while any(not s.leaving for s in self._programme_sends) and self._link == "connected" and time.monotonic() < deadline:
-            await asyncio.sleep(0.02)
+        await self._sends_out()
         with self._lock:
             stuck = [s.task for s in self._programme_sends if s.start is not None and s.task is not None]
         for task in stuck:

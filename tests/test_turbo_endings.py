@@ -202,3 +202,19 @@ def test_a_turbo_that_never_went_out_keeps_an_earlier_ending(rig):
     th.join(8)
     saved = store.load()
     assert saved and saved["engine"]["active"]["restore"] == list(before)
+
+
+def test_sleep_waits_for_a_cancel_that_is_on_its_way(rig):
+    a = Heater()
+    c, t, store = rig(a)
+    assert c.turbo(10)["ok"] and wait_for(lambda: a.level == 10)
+    write = a.write
+
+    async def slow(u, d):
+        await asyncio.sleep(.4)
+        await write(u, d)
+    a.write = slow
+    press(c.cancel_program)
+    time.sleep(.1)
+    c.prepare_for_sleep()
+    assert a.level == 5
