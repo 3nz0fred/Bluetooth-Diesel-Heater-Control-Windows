@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [3.4.1] - 2027-01-02
+
+### Fixed
+- Connecting again before a slow disconnect has finished works properly. Before, the app could lose track of the heater: it didn't reconnect after a dropped link, and the end of a running Turbo could be lost, leaving the heater on full power.
+- Saving a new PIN, Neo password or Bluetooth address while the app is disconnecting no longer connects to the heater again.
+
 ## [3.4.0] - 2027-01-02
 
 Everything from the 3.4.0 previews, listed in full under each beta below.
