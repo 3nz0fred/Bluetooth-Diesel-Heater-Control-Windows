@@ -428,3 +428,14 @@ def test_a_heater_is_not_left_while_its_pin_is_being_changed(two):
     with pytest.raises(RuntimeError, match="connection changed"):
         c._submit(c._ask_pin(old, 1234)).result(5)
     assert b"\x01old" not in [bytes(w) for w in t[B].writes[n:]]
+
+
+def test_a_new_pin_saved_while_disconnecting_does_not_connect_again(two):
+    c, t, api = two()
+    t[A] = Slow(closing=1)
+    go(c, A)
+    leave_slowly(c, t[A])
+    api.set_config({"pin": "4321"}, A)
+    assert wait_for(lambda: c.snapshot()["link"] == "idle")
+    time.sleep(1)
+    assert c.snapshot()["link"] == "idle" and t[A].connects == 1

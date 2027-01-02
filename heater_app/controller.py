@@ -861,7 +861,7 @@ class HeaterController:
             dev, demo = self._device, self._demo
         if not dev:
             return False
-        self._submit(self._begin_connect(dev["address"], dev["name"], demo, retry=not demo))
+        self._submit(self._begin_connect(dev["address"], dev["name"], demo, retry=not demo, only=dev))
         return True
 
     def shutdown(self) -> None:
@@ -966,11 +966,14 @@ class HeaterController:
 
     # connecting -----------------------------------------------------------
     async def _begin_connect(self, address: str, name: str, demo: bool, resume: bool = False,
-                             retry: bool = False) -> None:
-        """Single-flight: a new connect supersedes (and cleans up) any in progress."""
+                             retry: bool = False, only: Optional[dict] = None) -> None:
+        """Single-flight: a new connect supersedes (and cleans up) any in progress.
+        `only`: a reconnect of this connection, so nothing to do once a disconnect or another heater has replaced it."""
         if self._link_lock is None:
             self._link_lock = asyncio.Lock()
         async with self._link_lock:
+            if only is not None and only is not self._device:
+                return
             warning = self._switch_warning(address)
             if warning:
                 self._leaving = False
