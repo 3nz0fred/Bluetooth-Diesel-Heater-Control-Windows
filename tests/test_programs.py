@@ -220,6 +220,16 @@ def test_programme_whose_start_never_happens_is_dropped_and_its_level_put_back()
     assert e.busy() is False
 
 
+def test_no_reading_proves_an_ending_that_is_still_going_out():
+    e = engine()
+    e.start_turbo(st(), T0, 10)
+    assert e.cancel(st(level=10), T0 + 1) == [("level", 5)]
+    assert e.tick(st(), T0 + 2, going_out=True) == [] and e.restore_owed()
+    assert e.tick(st(level=10), T0 + 9, going_out=True) == []          # nor is it sent again meanwhile
+    assert e.tick(st(level=10), T0 + 10) == [("level", 5)]
+    assert e.tick(st(), T0 + 11) == [] and not e.busy()
+
+
 def test_stop_at_programme_end_is_retried_until_the_heater_stops():
     e = engine(burn_off_on_stop=True, burn_off_minutes=5)
     e.request_stop(st(level=3), T0)
