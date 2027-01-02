@@ -163,6 +163,7 @@ class HeaterController:
         self._bg: set = set()
         self._wlock: Optional[asyncio.Lock] = None
         self._cmd_lock: Optional[asyncio.Lock] = None
+        self._link_lock: Optional[asyncio.Lock] = None     # a disconnect finishes before the next connect starts
         self._notice: Optional[str] = None     # about a programme saved by an earlier session
         self._quiet = False            # no questions while the heater's PIN is being changed
         self._loop = asyncio.new_event_loop()
@@ -825,7 +826,7 @@ class HeaterController:
             dev, demo = self._device, self._demo
         if not dev:
             return False
-        self._submit(self._begin_connect(dev["address"], dev["name"], demo, retry=not demo))
+        self._submit(self._begin_connect(dev["address"], dev["name"], demo, retry=not demo, only=dev))
         return True
 
     def shutdown(self) -> None:
@@ -926,15 +927,21 @@ class HeaterController:
 
     # connecting -----------------------------------------------------------
     async def _begin_connect(self, address: str, name: str, demo: bool, resume: bool = False,
-                             retry: bool = False) -> None:
-        """Single-flight: a new connect supersedes (and cleans up) any in progress."""
-        warning = self._switch_warning(address)
-        if warning:
-            self._set_error(warning)
-            return
-        await self._cancel_connect()
-        self._gen += 1
-        self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume, retry=retry))
+                             retry: bool = False, only: Optional[dict] = None) -> None:
+        """Single-flight: a new connect supersedes (and cleans up) any in progress.
+        `only`: a reconnect of this connection, so nothing to do once a disconnect or another heater has replaced it."""
+        if self._link_lock is None:
+            self._link_lock = asyncio.Lock()
+        async with self._link_lock:
+            if only is not None and only is not self._device:
+                return
+            warning = self._switch_warning(address)
+            if warning:
+                self._set_error(warning)
+                return
+            await self._cancel_connect()
+            self._gen += 1
+            self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume, retry=retry))
 
     async def _cancel_connect(self) -> None:
         task = self._connect_task
@@ -2061,6 +2068,12 @@ class HeaterController:
                     and p.duration_s is not None and not self.programs.emergency_active())
 
     async def _disconnect(self, why: str) -> None:
+        if self._link_lock is None:
+            self._link_lock = asyncio.Lock()
+        async with self._link_lock:
+            await self._leave(why)
+
+    async def _leave(self, why: str) -> None:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
         if self._device is None and self._link == "idle":
