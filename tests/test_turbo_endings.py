@@ -89,6 +89,34 @@ def test_a_turbo_whose_start_never_worked_puts_the_level_back():
     assert e.active is None and e.tick(off, START_TIMEOUT_S + 1) == [] and not e.busy()
 
 
+def test_an_off_reading_before_it_lights_does_not_prove_a_restore():
+    e = ProgramEngine(lambda: {})
+    off = HeaterState(power_on=False, phase="standby", mode="level", set_level=5)
+    e.start_turbo(off, 0.0, 10)
+    assert e.cancel(off, 1.0) == [("level", 5)]
+    e.tick(off, 2.0)
+    assert e.restore_owed()                                  # it may still be lighting
+    lit = HeaterState(power_on=True, phase="ignition", mode="level", set_level=10)
+    assert e.tick(lit, 3.0) == [] and e.tick(lit, 7.0) == [("level", 5)]
+    lit.set_level = 5
+    assert e.tick(lit, 8.0) == [] and not e.busy()
+
+
+@pytest.mark.parametrize("second", (.3, .5, .7, .9))
+@pytest.mark.parametrize("leave", ("disconnect", "reconnect"))
+def test_cancelling_a_turbo_that_is_still_starting_puts_the_level_back(rig, leave, second):
+    a = Heater()
+    a.on = False
+    c, t, store = rig(a)
+    press(c.turbo, 10)
+    time.sleep(.05)
+    press(c.cancel_program)
+    time.sleep(second)
+    press(getattr(c, leave))
+    time.sleep(1)
+    assert wait_for(lambda: a.level == 5, 9)
+
+
 @pytest.mark.parametrize("after", (.1, .3, .4))
 def test_leaving_while_a_turbo_is_starting_lets_it_start(rig, after):
     a = Heater()

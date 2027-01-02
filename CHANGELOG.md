@@ -10,6 +10,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 ### Fixed
 - Pressing Turbo, then Cancel or Switch, then leaving straight away no longer leaves the heater on full power.
 - If a Turbo's start doesn't reach a heater that is off, its level is put back. Before, the heater could stay set to full power for its next start.
+- Cancelling a Turbo while the heater is still starting puts its level back, even if the heater hasn't lit yet.
 - Choosing a level yourself ends a Turbo for good. Before, switching heaters straight afterwards could bring the Turbo back.
 - A Turbo that never reached the heater is forgotten when you leave, so it can't change the level later.
 

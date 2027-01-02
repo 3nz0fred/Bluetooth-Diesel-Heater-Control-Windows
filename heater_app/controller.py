@@ -111,6 +111,7 @@ class _Sending:
     def __init__(self, ending: bool, steps: bool) -> None:
         self.ending, self.steps = ending, steps     # it carries a restore; it changes the level press by press
         self.start = None                           # the programme it starts, when nothing was running or owed before
+        self.leaving = False                        # the ending sent by leaving itself
         self.tried = False                          # a frame may have reached the heater
         self.task: Optional[asyncio.Task] = None
 
@@ -1286,10 +1287,10 @@ class HeaterController:
                     pending = self._programme_pending
                     waiting = (pending is not None and pending[0] is p
                                and p.step_value(pending[1]) == pending[2] and self._press_open(p))
-                    # Nor does a reading from before the restore went out prove it.
-                    waiting = waiting or self._ending_unsent or bool(self._programme_sends)
+                    waiting = waiting or self._ending_unsent        # nor does one from before the restore went out
                     actions = self.programs.tick(p.state, mono, allow_burn=p.can_auto_burn(),
-                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting)
+                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting,
+                                                 going_out=bool(self._programme_sends))
                     send = self._sending(p, actions) if actions else None
                     auto = self.programs.active if actions else None
                     limits = p.capabilities().level_range if auto else None
@@ -2102,9 +2103,14 @@ class HeaterController:
             u = self.usage
             # link down: leave the programme in place so it finishes after reconnect/wake
             can_send = p is not None and link == "connected"
-            actions = self.programs.on_exit(p.state, time.monotonic()) if can_send else []
+            # An ending already on its way isn't sent twice.
+            on_its_way = (self._programme_sends and self.programs.active is None
+                          and not self.programs.emergency_active())
+            actions = self.programs.on_exit(p.state, time.monotonic()) if can_send and not on_its_way else []
             epoch = self._emergency_epoch
             send = self._sending(p, actions) if actions else None
+            if send is not None:
+                send.leaving = True
         if u is not None:
             u.save()
         if actions:
@@ -2120,7 +2126,7 @@ class HeaterController:
         """Leaving: a programme's command half way out would leave the heater on a level nobody asked for. One
         that is stuck is given up, so what is saved matches what the heater was sent."""
         deadline = time.monotonic() + LEAVE_SEND_S
-        while self._programme_sends and self._link == "connected" and time.monotonic() < deadline:
+        while any(not s.leaving for s in self._programme_sends) and self._link == "connected" and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
         with self._lock:
             stuck = [s.task for s in self._programme_sends if s.start is not None and s.task is not None]
