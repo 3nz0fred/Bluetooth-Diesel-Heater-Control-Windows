@@ -249,3 +249,95 @@ def test_the_demo_heater_works_whatever_pin_was_set(tmp_path):
         assert wait_for(lambda: c.snapshot()["fresh"])
     finally:
         c.shutdown()
+
+
+def moved(c, address):
+    return wait_for(lambda: (s := c.snapshot())["device"]["address"] == address and s["link"] == "connected" and s["fresh"], 15)
+
+
+class Starting(Heater):
+    """Told to start, but still reports that it is off."""
+
+    @property
+    def sample(self):
+        now, self.on = self.on, False
+        try:
+            return Heater.sample.fget(self)
+        finally:
+            self.on = now
+
+    @sample.setter
+    def sample(self, _value):
+        pass
+
+
+def test_a_heater_only_just_told_to_start_is_stopped_before_you_can_leave(two):
+    """It may still light, so its "off" is not believed straight away: the stop goes out and the app stays."""
+    c, t, api = two()
+    t[A] = Starting()
+    t[A].on = False
+    go(c, A)
+    assert c.turbo(10)["ok"] and t[A].on
+    assert api.connect(B)["ok"]
+    assert wait_for(lambda: c.snapshot()["error"], 15) and not t[A].on
+    assert "Van” may still be running. Try again in a moment." in c.snapshot()["error"]
+    assert c.snapshot()["device"]["address"] == A and t[B].connects == 0
+    c.programs._start_at -= 120                        # later: nothing came of the start
+    assert wait_for(lambda: not c.programs.busy(), 15)
+    assert api.connect(B)["ok"] and moved(c, B)
+
+
+@pytest.mark.parametrize("kind", ["shutdown", "burn-off from off"])
+def test_switching_turns_off_a_heater_that_was_about_to_stop(two, kind):
+    """What the Switch question promises: "Van is turned off first"."""
+    c, t, api = two(burn_off_on_stop=kind == "shutdown")
+    t[A].on = kind == "shutdown"
+    go(c, A)
+    start = {"shutdown": c.stop_heater, "burn-off from off": c.burn_off_now}[kind]
+    assert start()["ok"] and wait_for(lambda: t[A].on and t[A].level == 10)
+    sent = len(t[B].writes)
+    res = api.connect(B)
+    assert res["ok"], res
+    assert moved(c, B)
+    assert not t[A].on and c.snapshot()["error"] is None
+    assert t[B].on and all(d[4] not in (3, 4) for d in t[B].writes[sent:] if len(d) > 4)
+
+
+def test_a_heater_that_ignores_its_stop_is_not_left(two):
+    c, t, api = two(burn_off_on_stop=True)
+    go(c, A)
+    assert c.stop_heater()["ok"] and wait_for(lambda: t[A].level == 10)
+    t[A].deaf = True
+    assert api.connect(B)["ok"]
+    assert wait_for(lambda: "may still be running" in (c.snapshot()["error"] or ""), 15)
+    assert c.snapshot()["device"]["address"] == A and t[B].connects == 0
+    t[A].deaf = False
+    assert wait_for(lambda: not t[A].on, 15)                                # the stop is still being sent
+
+
+def test_nothing_can_be_started_on_the_heater_you_are_leaving(two):
+    c, t, api = two()
+    go(c, A)
+    assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
+    t[A].deaf = True                                                        # slow to put its level back: the switch waits
+    assert api.connect(B)["ok"] and wait_for(lambda: c.programs.restore_owed())
+    for res in (c.turbo(10), c.burn_off_now(), c.power(True), c.set_level(9), c.prime_pump(True), c.cancel_program()):
+        assert not res["ok"] and "Switching" in res["error"], res
+    assert c.programs.active is None
+    assert c.stop_heater()["ok"]                                            # a stop always goes through
+    t[A].deaf = False
+    assert wait_for(lambda: not t[A].on, 15)
+    assert wait_for(lambda: c.snapshot()["error"] or c.snapshot()["device"]["address"] == B, 15)
+    assert wait_for(lambda: c.snapshot()["fresh"] and not c.programs.busy(), 15)
+    assert c.power(True)["ok"] or "still responding" in c.power(True)["error"]   # the controls are back
+
+
+def test_turbo_right_after_switching_never_leaves_the_old_heater_at_full_power(two):
+    for wait in (0, .02, .1, .3):
+        c, t, api = two()
+        go(c, A)
+        assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
+        assert api.connect(B)["ok"]
+        time.sleep(wait)
+        c.turbo(10)
+        assert moved(c, B) and t[A].level == 5, wait
