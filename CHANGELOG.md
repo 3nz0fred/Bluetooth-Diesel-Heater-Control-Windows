@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
+## [Unreleased]
+
+### Fixed
+- If a Turbo's start doesn't reach a heater that is off, its level is put back. Before, the heater could stay set to full power for its next start.
+
 ## [3.4.1] - 2027-01-02
 
 ### Fixed

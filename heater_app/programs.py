@@ -287,7 +287,11 @@ class ProgramEngine:
             if p.seen_heating and not heating:
                 self.active = p = None  # stopped (panel, fault or shutdown done): nothing to restore
             elif not p.seen_heating and now - p.started_at >= START_TIMEOUT_S:
-                self.active = p = None  # its start never took effect
+                self.active = None      # its start never took effect, but its level may have been set
+                if p.restore:
+                    p.then = "stop"
+                    actions += self._finish(p, now)
+                p = None
             if p is not None:
                 if p.ends_at is None and p.duration_s is not None and s.phase == "running":
                     p.ends_at = now + p.duration_s
