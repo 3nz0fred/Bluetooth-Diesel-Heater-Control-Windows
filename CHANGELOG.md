@@ -14,6 +14,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - The demo heater works when you have set a PIN of your own. Before, it never answered.
+- Modes that can't be chosen right now, such as Auto start/stop while the heater runs, are dimmed. Before, they looked as if you could press them.
 
 ## [3.4.0-beta.13] - 2027-01-01
 

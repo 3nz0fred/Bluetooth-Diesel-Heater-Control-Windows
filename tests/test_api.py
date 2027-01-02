@@ -224,3 +224,12 @@ def test_a_copied_log_hides_what_an_exported_one_hides(tmp_path):
     page = (Path(__file__).parent.parent / "heater_app/web/app.js").read_text(encoding="utf-8")
     copy = page[page.index("$('copyLog')"):page.index("$('exportLog')")]
     assert "log_text" in copy and "S.log" not in copy                 # the page's own list still has the PIN in it
+
+
+def test_the_dev_page_may_call_all_it_uses():
+    import re
+    from pathlib import Path
+    from heater_app.api import PUBLIC
+    web = Path(__file__).parents[1] / "heater_app/web"
+    used = {n for f in web.glob("*.js") for n in re.findall(r"bridge\.call\('(\w+)'", f.read_text(encoding="utf-8"))}
+    assert len(used) > 20 and not used - set(PUBLIC)

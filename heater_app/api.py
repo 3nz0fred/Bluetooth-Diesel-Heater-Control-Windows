@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config, support
 
-PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
+PUBLIC = ("heater_action", "get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
           "set_level", "set_temp", "set_setting", "set_timers", "scene", "change_pin", "factory_reset", "prime_pump", "clear_error", "get_config", "set_config",
           "log_text", "export_log", "support_report", "save_support_report", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",

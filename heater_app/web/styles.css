@@ -173,6 +173,7 @@ p { margin: 0; }
 }
 .segmented button:hover:not(:disabled) { color: var(--text); }
 .segmented button[aria-checked="true"] { background: var(--raised); color: var(--text); box-shadow: var(--shadow), 0 0 0 1px var(--line-soft); }
+.segmented button:disabled:not([aria-checked="true"]) { opacity: .45; }
 .segmented-small button { padding: 5px 12px; font-size: 13px; }
 
 .switch { position: relative; width: 42px; height: 24px; flex: none; }

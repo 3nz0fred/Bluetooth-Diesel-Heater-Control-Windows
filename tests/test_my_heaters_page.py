@@ -18,6 +18,9 @@ addEventListener('load', async () => {
   try {
     await wait(() => $('linkTitle').textContent === 'BYD-1');
     out.before = [$('linkTitle').textContent, $('renameBtn').checkVisibility()];
+    const seg = document.createElement('div'); seg.className = 'segmented'; seg.innerHTML = '<button>a</button><button disabled>b</button><button disabled aria-checked="true">c</button>';
+    document.body.append(seg); out.dim = [...seg.children].map((b) => getComputedStyle(b).opacity); seg.remove();
+    out.tags = [...document.querySelectorAll('#tags .tag')].map((t) => t.firstChild.textContent).filter((t) => t.includes('('));
     $('renameBtn').click(); out.says = $('modalBody').innerText; out.value = $('nameNew').value;
     $('nameNew').value = '  Fred <b>van</b> '; $('nameNew').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await wait(() => $('linkTitle').textContent !== 'BYD-1');
@@ -159,3 +162,11 @@ def test_the_pin_shown_is_the_one_of_this_heater(page):
     assert page["pinOther"][0] == "4321" and "Workshop" in page["pinOther"][1]
     assert page["pinSaved"][0] == "0077"
     assert page["pinBack"][0] == "1234" and "Fred <b>van</b>" in page["pinBack"][1]     # the other one's is untouched
+
+
+def test_a_mode_that_cannot_be_picked_looks_it(page):
+    assert page["dim"] == ["1", "0.45", "1"]          # the mode in use stays clear
+
+
+def test_the_picture_labels_read_as_on_android(page):
+    assert page["tags"] == ["Fuel (est.)", "Soot (est.)"]
