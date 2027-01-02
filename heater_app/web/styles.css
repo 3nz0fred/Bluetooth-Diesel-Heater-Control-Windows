@@ -97,7 +97,8 @@ p { margin: 0; }
 .link-name:hover { color: var(--text); background: var(--line-soft); }
 .link-name .ico { width: 15px; height: 15px; }
 .link-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.link-panel .btn { justify-self: start; margin-top: 4px; }
+.link-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.link-panel .btn { margin-top: 4px; }
 
 .theme-picker-wrap { position: relative; margin-top: 8px; }
 .theme-toggle {
@@ -236,6 +237,10 @@ p { margin: 0; }
   background: transparent; text-align: left;
 }
 .device:hover { background: var(--raised); border-color: var(--line-soft); }
+.heater-row { display: flex; align-items: center; gap: 6px; }
+.heater-row .device { min-width: 0; grid-template-columns: 1fr; border-color: var(--line-soft); overflow-wrap: anywhere; }
+.my-heaters { margin-top: 26px; max-width: 420px; }
+.my-heaters h2 { margin: 0 0 8px; font-size: 15px; }
 .device-name { font-weight: 600; }
 .device-addr { color: var(--muted); font-size: 12px; font-family: var(--font-mono); }
 .device-tag { color: var(--amber); font-size: 12px; font-weight: 600; }

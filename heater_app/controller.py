@@ -15,6 +15,7 @@ from contextvars import ContextVar
 from typing import Callable, Optional
 
 from . import support
+from .config import heater_names
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
@@ -270,7 +271,9 @@ class HeaterController:
 
     def connect(self, address: str, name: Optional[str] = None, resume: bool = False,
                 retry: bool = False) -> dict:
-        """`retry`: keep trying until it works or the user cancels (automatic connects)."""
+        """`retry`: keep trying until it works or the user cancels (automatic connects).
+        Without a name, the one the heater had last time."""
+        name = name or (self.config.get("bluetooth_names") or {}).get(address)
         warning = self._switch_warning(address)
         if warning:
             self._set_error(warning)
@@ -1100,6 +1103,9 @@ class HeaterController:
         self._info(f"Detected {FAMILY_LABELS.get(proto.family, proto.family)}")
         if not demo and self._save:
             self.config["last_device"], self.config["last_device_name"] = address, name
+            if name != address:
+                others = {a: n for a, n in (self.config.get("bluetooth_names") or {}).items() if a != address}
+                self.config["bluetooth_names"] = heater_names({address: name, **others})
             try:
                 self._save(self.config)
             except Exception:

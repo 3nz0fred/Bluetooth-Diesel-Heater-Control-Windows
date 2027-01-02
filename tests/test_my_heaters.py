@@ -106,3 +106,46 @@ def test_your_names_stay_out_of_what_you_share(two):
     assert "Cannot switch heaters. [heater] " in log and "Cannot switch heaters. [heater] " in report
     for text in (log, report, json.dumps(c.snapshot(0)["log"], ensure_ascii=False)):
         assert "Fred" not in text and "Workshop" not in text
+
+
+def test_a_known_heater_is_reached_without_searching_for_it(two):
+    c, t, api = two()
+    go(c, A)
+    go(c, B)
+    assert c.config["bluetooth_names"] == {B: SAME, A: SAME}
+    assert api.connect(A)["ok"]                                            # by address alone, as Switch does
+    assert wait_for(lambda: (s := c.snapshot())["fresh"] and s["device"] == {"address": A, "name": SAME})
+    assert c.config["last_device_name"] == SAME
+
+
+def test_bluetooth_names_survive_a_restart_and_an_unknown_one_is_the_address(two, tmp_path):
+    p = tmp_path / "settings.json"
+    config.save({**config.DEFAULTS, "bluetooth_names": {A: SAME}}, p)
+    assert config.load(p)["bluetooth_names"] == {A: SAME}
+    c, t, api = two()
+    api.connect(B)
+    assert wait_for(lambda: c.snapshot()["fresh"])
+    assert c.snapshot()["device"]["name"] == B and B not in c.config["bluetooth_names"]
+
+
+def test_switching_ends_turbo_on_the_heater_it_was_started_on(two):
+    c, t, api = two()
+    go(c, B)
+    go(c, A)
+    assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
+    sent = len(t[B].writes)
+    assert api.connect(B)["ok"]
+    assert wait_for(lambda: (s := c.snapshot())["device"]["address"] == B and s["link"] == "connected" and s["fresh"], 15)
+    assert t[A].level == 5 and t[A].on                                     # its own level again, and still heating
+    assert c.programs.active is None and t[B].level == 5
+    assert all(d[4] not in (3, 4) for d in t[B].writes[sent:] if len(d) > 4)     # no power or level command to the other
+
+
+def test_a_heater_that_is_not_there_leaves_the_first_one_to_pick_again(two):
+    c, t, api = two()
+    go(c, A)
+    t[B].fail_connect = OSError("away")
+    api.connect(B)
+    assert wait_for(lambda: c.snapshot()["link"] == "idle" and c.snapshot()["error"])
+    t[B].fail_connect = None
+    assert api.connect(A)["ok"] and wait_for(lambda: c.snapshot()["fresh"] and c.snapshot()["device"]["address"] == A)

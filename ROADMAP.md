@@ -22,7 +22,7 @@ Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-
 
 ## Later — better everyday use
 
-- **My heaters.** Your own name for each heater is built (next beta), and tests on both apps show two heaters with the same Bluetooth name keep separate tanks and records and never receive each other's unfinished programme. Still to do: quick switching, favourite readings and per-heater layouts.
+- **My heaters.** Your own name for each heater and quick switching between them are built (next beta), and tests on both apps show two heaters with the same Bluetooth name keep separate tanks and records and never receive each other's unfinished programme. Still to do: favourite readings, per-heater layouts and a PIN for each heater (one PIN is used for all of them now).
 - **Compatibility explorer.** Search model, board and firmware. Show supported controls, verified readings, evidence level and outstanding questions. Offer a demo of each profile without Bluetooth.
 - **Better fuel and maintenance data.** Compare measured versus estimated fuel, add refill history, uncertainty bands and service reminders. Validate against observed refills before claiming improved accuracy. Keep tracking optional.
 - **Useful history.** Overlay phases, mode changes, faults, reconnects and temperatures. Export selected periods locally. Distinguish missing samples from zero.

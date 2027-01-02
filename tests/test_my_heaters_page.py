@@ -14,7 +14,7 @@ A, B = "AA:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:02"
 PROBE = """
 addEventListener('load', async () => {
   const $ = (id) => document.getElementById(id), out = {}, wait = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); return ok(); };
-  const show = (m) => fetch('/show?' + m), list = () => [...document.querySelectorAll('.device')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim());
+  const show = (m) => fetch('/show?' + m), mine = (x) => [...x.querySelectorAll('.device')].map((b) => b.innerText.replace(/\\s+/g, ' ').trim()), list = () => [...document.querySelectorAll('#deviceList .device')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim());
   try {
     await wait(() => $('linkTitle').textContent === 'BYD-1');
     out.before = [$('linkTitle').textContent, $('renameBtn').checkVisibility()];
@@ -23,9 +23,19 @@ addEventListener('load', async () => {
     await wait(() => $('linkTitle').textContent !== 'BYD-1');
     out.after = [$('linkTitle').textContent, $('modalBackdrop').hidden, $('linkTitle').children.length];
     out.wide = document.documentElement.scrollWidth - innerWidth;
+    out.switch = [$('switchBtn').checkVisibility(), $('switchBtn').textContent];
+    $('switchBtn').click(); out.picker = mine($('modalBody')); out.warns = $('modalBody').innerText;
+    $('modalBody').querySelector('.device').click(); await wait(() => $('modalBackdrop').hidden); out.picked = $('modalBackdrop').hidden;
+    await show('turbo'); await wait(() => S.snap.program && S.snap.program.program); $('switchBtn').click(); out.turbo = $('modalBody').innerText; closeModal();
+    await show('burnoff'); await wait(() => S.snap.program.program === 'burn_off'); $('switchBtn').click(); out.stops = $('modalBody').innerText;
+    await show('other'); out.pickerDropped = await wait(() => $('modalBackdrop').hidden);
+    out.fromOther = ($('switchBtn').click(), mine($('modalBody'))); closeModal();
     await show('idle'); await wait(() => list().length === 2);
-    out.list = list(); out.reconnect = $('reconnectBtn').textContent; out.sub = $('linkSub').textContent; out.hidden = !$('renameBtn').checkVisibility();
-    await show('on'); await wait(() => $('renameBtn').checkVisibility());
+    out.list = list(); out.ready = mine($('myHeaters')); out.readyShown = $('myHeaters').checkVisibility();
+    $('myHeaters').querySelector('.link-name').click(); out.renames = [$('modalBody').innerText, $('nameNew').value];
+    $('nameNew').value = ''; [...$('modalFoot').children].pop().click(); out.forgotten = await wait(() => !$('myHeaters').checkVisibility());
+    out.reconnect = $('reconnectBtn').textContent; out.sub = $('linkSub').textContent; out.hidden = !$('renameBtn').checkVisibility();
+    await show('on'); await wait(() => $('renameBtn').checkVisibility()); out.noSwitch = !$('switchBtn').checkVisibility(); await wait(() => $('renameBtn').checkVisibility());
     $('renameBtn').click(); out.again = $('nameNew').value; $('nameNew').value = ''; [...$('modalFoot').children].pop().click();
     await wait(() => $('linkTitle').textContent === 'BYD-1'); out.cleared = $('linkTitle').textContent;
     $('renameBtn').click(); await show('other'); out.dropped = await wait(() => $('modalBackdrop').hidden);
@@ -40,7 +50,7 @@ addEventListener('load', async () => {
 def page(tmp_path_factory):
     heater = gen_heaters.snap(*SAMPLES["fdik"])
     near = [{"address": a, "name": "BYD-1", "rssi": -50, "heater_hint": True} for a in (A, B)]
-    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}}, {}, threading.Event()
+    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}, "bluetooth_names": {B: "BYD-1"}}, {"calls": []}, threading.Event()
 
     class Page(SimpleHTTPRequestHandler):
         def __init__(self, *a):
@@ -64,12 +74,18 @@ def page(tmp_path_factory):
             if name == "got":
                 got.update(body)
                 done.set()
+            if name == "connect":
+                got["calls"].append(body["args"])
             if name == "set_config":
                 for k, v in body["args"][0].items():
                     cfg[k] = config.coerce(k, v, cfg[k])
             now["seq"] += 1
             s = {**heater, "device": {"address": B if now["m"] == "other" else A, "name": "BYD-1"}, "demo": now["m"] == "demo", "notice": None, "seq": now["seq"],
                  "burn_off_on_start": False, "burn_off_on_stop": False, "last_device": A, "last_device_name": "BYD-1"}
+            if now["m"] in ("turbo", "burnoff"):
+                kind, then = {"turbo": ("turbo", "restore"), "burnoff": ("burn_off", "stop")}[now["m"]]
+                s["state"] = {**s["state"], "power_on": True, "phase": "running"}
+                s["program"] = {**dict.fromkeys(("reason", "emergency", "finishing", "cooldown")), "then": then, "program": kind, "remaining_s": 900, "total_s": 1800}
             if now["m"] == "idle":
                 s.update(link="idle", device=None, state=None, caps=None, family=None, family_label=None, fresh=False, devices=near)
             self.out(json.dumps({"get_snapshot": s, "get_config": cfg, "set_config": cfg, "app_info": {"version": "test"}}.get(name, {"ok": True})).encode())
@@ -117,3 +133,19 @@ def test_an_empty_name_goes_back_to_the_bluetooth_one(page):
 def test_naming_is_only_offered_for_a_connected_real_heater(page):
     assert page["hidden"] and page["demo"]
     assert page["dropped"]                                         # another heater took its place: the question is no longer about it
+
+
+def test_switching_offers_your_other_heaters(page):
+    assert page["switch"] == [True, "Switch"]
+    assert page["picker"] == [f"Workshop BYD-1 · {B}"]             # not the one that is connected
+    assert "Fred <b>van</b> carries on" in page["warns"] and "emergency stop" in page["warns"].lower()
+    assert page["picked"] and page["calls"] == [[B]]               # by address, never under your name for it
+    assert "Turbo ends first" in page["turbo"] and "Turbo" not in page["warns"]
+    assert "Fred <b>van</b> is turned off first" in page["stops"] and "carries on" not in page["stops"]
+    assert page["pickerDropped"] and page["fromOther"] == [f"Fred <b>van</b> BYD-1 · {A}"]
+
+
+def test_your_heaters_are_ready_to_pick_and_can_be_taken_off_the_list(page):
+    assert page["readyShown"] and page["ready"] == [f"Workshop BYD-1 · {B}"]      # the last one has its own Reconnect button
+    assert page["renames"][1] == "Workshop" and "off your list" in page["renames"][0]
+    assert page["forgotten"] and page["noSwitch"]

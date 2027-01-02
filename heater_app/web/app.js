@@ -2356,27 +2356,66 @@ function renderFacts() {
 /* ---------------- connection pane & rail ---------------- */
 /* The name you gave a heater, or the one it sends over Bluetooth. Only for showing: everything else goes by the address. */
 const heaterName = (address, name) => (S.cfg && S.cfg.heater_names && S.cfg.heater_names[address]) || name;
-function renameHeater() {
-  const dev = S.snap && S.snap.device;
-  if (!dev) return;
-  const { [dev.address]: now, ...others } = S.cfg.heater_names || {};
+const bluetoothName = (address) => (S.cfg && S.cfg.bluetooth_names && S.cfg.bluetooth_names[address]) || address;
+const connectedTo = () => (S.snap && S.snap.device && S.snap.device.address) || '';
+const otherHeaters = (not) => Object.keys((S.cfg && S.cfg.heater_names) || {}).filter((a) => a !== not);
+function renameHeater(address, called) {
+  const { [address]: now, ...others } = S.cfg.heater_names || {};
   const save = async () => {
     const name = $('nameNew').value;
     closeModal();
-    await saveConfig({ heater_names: { [dev.address]: name, ...others } });
+    await saveConfig({ heater_names: { [address]: name, ...others } });
     safeRender();
   };
   openModal({
     title: 'Name this heater',
-    bodyHtml: '<p class="muted"></p><input class="input" id="nameNew" style="width:100%" maxlength="30" autocomplete="off" aria-label="Your name for this heater">',
+    bodyHtml: '<p class="muted about-heater"></p><input class="input" id="nameNew" style="width:100%" maxlength="30" autocomplete="off" aria-label="Your name for this heater">',
     buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }, { label: 'Save name', cls: 'btn btn-primary', onClick: save }],
   });
-  $('modalBody').firstElementChild.textContent = `Only this app uses it. The heater still calls itself ${dev.name}; leave this empty to show that again.`;
-  $('nameNew').dataset.owner = dev.address;
+  $('modalBody').firstElementChild.textContent = `Only this app uses it. The heater still calls itself ${called}. Leave this empty to go back to that and take it off your list of heaters.`;
+  $('modalBody').firstElementChild.dataset.owner = connectedTo();
   $('nameNew').value = now || '';
   $('nameNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
 }
-$('renameBtn').addEventListener('click', renameHeater);
+$('renameBtn').addEventListener('click', () => { const d = S.snap && S.snap.device; if (d) renameHeater(d.address, d.name); });
+async function switchTo(address) {
+  closeModal();
+  await bridge.call('clear_error');
+  const res = await bridge.call('connect', address);      // ends a running programme first, or says why it can't switch
+  if (res && res.ok) return;
+  S.lastError = res && res.error;
+  toast((res && res.error) || 'Couldn’t switch heaters: no response.', 'error');
+}
+function heaterRow(address) {
+  const li = document.createElement('li'), go = document.createElement('button'), edit = document.createElement('button');
+  li.className = 'heater-row';
+  go.className = 'device';
+  go.innerHTML = '<span class="device-name"></span><span class="device-addr"></span>';
+  const name = heaterName(address, address), bt = bluetoothName(address);
+  go.firstChild.textContent = name;
+  go.lastChild.textContent = bt === address ? address : `${bt} · ${address}`;
+  go.addEventListener('click', () => switchTo(address));
+  edit.className = 'link-name';
+  edit.innerHTML = '<svg class="ico"><use href="#i-edit"/></svg>';
+  edit.title = `Rename ${name}`;
+  edit.setAttribute('aria-label', edit.title);
+  edit.addEventListener('click', () => renameHeater(address, bt));
+  li.append(go, edit);
+  return li;
+}
+$('switchBtn').addEventListener('click', () => {
+  const dev = S.snap && S.snap.device;
+  if (!dev) return;
+  const name = heaterName(dev.address, dev.name), p = prog(), ends = { turbo: 'Turbo', burn_off: 'The burn-off' }[p.program];
+  const off = p.emergency === 'sending' || p.finishing === 'stop' || (p.program && (p.then === 'stop' || !isOn(st())));   // as on_exit ends it
+  openModal({ title: 'Switch heater', bodyHtml: '<p class="muted about-heater"></p><ul class="device-list"></ul>',
+    buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }] });
+  const about = $('modalBody').firstElementChild;
+  about.dataset.owner = dev.address;
+  about.textContent = (S.snap.demo ? '' : off ? `${name} is turned off first. ` : (ends ? `${ends} ends first and your setting goes back. ` : '')
+    + `${name} carries on with what it is doing. `) + 'The app shows and controls one heater at a time, and so does its emergency stop.';
+  $('modalBody').lastElementChild.append(...otherHeaters(dev.address).map(heaterRow));
+});
 function renderConnection() {
   const snap = S.snap || { link: 'idle', devices: [] };
   const link = snap.link;
@@ -2395,6 +2434,7 @@ function renderConnection() {
   } else if (link !== 'idle' && link !== 'scanning') sub = name;
   else if (S.cfg && S.cfg.last_device_name) sub = `Last used: ${heaterName(S.cfg.last_device, S.cfg.last_device_name)}`;
   $('linkSub').textContent = sub;
+  $('switchBtn').hidden = !['connected', 'reconnecting'].includes(link) || !otherHeaters(connectedTo()).length;
   $('linkAction').textContent = link === 'idle' || link === 'scanning' ? 'Find heaters'
     : (link === 'connected' ? 'Disconnect' : 'Cancel');
 
@@ -2432,6 +2472,10 @@ function renderConnection() {
     rb.hidden = !(link === 'idle' && lastAddr && !snap.scanning);
     if (!rb.hidden) rb.textContent = `Reconnect to ${lastName}`;
     rb.disabled = busy;
+    const mine = $('myHeaters'), ready = link === 'idle' ? otherHeaters(lastAddr) : [];
+    mine.hidden = !ready.length;
+    const readySig = ready.map((a) => [a, heaterName(a), bluetoothName(a)]).join('|');
+    if (mine.dataset.sig !== readySig) { mine.dataset.sig = readySig; mine.lastElementChild.replaceChildren(...ready.map(heaterRow)); }
     $('scanBtn').textContent = snap.scanning ? 'Searching…' : 'Find heaters';
     const devs = snap.devices || [];
     $('devicesBox').hidden = !(snap.scanning || devs.length) || busy;
@@ -2732,8 +2776,8 @@ function apply(snap) {
   S.snap = snap;
   const choices = $('turboChoices');
   if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) dropModal();
-  const naming = $('nameNew');
-  if (naming && naming.dataset.owner !== snap.device?.address) dropModal();
+  const about = document.querySelector('#modalBody .about-heater');
+  if (about && !$('modalBackdrop').hidden && about.dataset.owner !== connectedTo()) dropModal();
   useUnits();
   if (S.cfg && snap.last_device != null) {
     if (snap.last_device !== S.cfg.last_device) {
@@ -2742,6 +2786,7 @@ function apply(snap) {
     }
     S.cfg.last_device = snap.last_device;
     S.cfg.last_device_name = snap.last_device_name || '';
+    if (snap.last_device && snap.last_device_name) S.cfg.bluetooth_names = { ...S.cfg.bluetooth_names, [snap.last_device]: snap.last_device_name };
   }
   const s = snap.state;
   const pa = S.prevAlert;

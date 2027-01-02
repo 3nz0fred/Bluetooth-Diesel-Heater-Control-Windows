@@ -82,7 +82,10 @@
         <button class="link-name" id="renameBtn" aria-label="Name this heater" title="Name this heater" hidden><svg class="ico"><use href="#i-edit"/></svg></button>
       </div>
       <div class="link-sub" id="linkSub">No heater selected</div>
-      <button class="btn btn-quiet btn-small" id="linkAction">Find heaters</button>
+      <div class="link-actions">
+        <button class="btn btn-quiet btn-small" id="linkAction">Find heaters</button>
+        <button class="btn btn-quiet btn-small" id="switchBtn" hidden>Switch</button>
+      </div>
     </div>
     <div class="theme-picker-wrap">
       <div class="theme-menu" id="themeMenu" role="dialog" aria-label="Choose a look" hidden></div>
@@ -118,6 +121,10 @@
             <button class="btn btn-primary" id="reconnectBtn" hidden>Reconnect</button>
             <button class="btn btn-primary" id="scanBtn">Find heaters</button>
             <button class="btn btn-quiet" id="demoBtn">Try the demo heater</button>
+          </div>
+          <div class="my-heaters" id="myHeaters" hidden>
+            <h2>Your heaters</h2>
+            <ul class="device-list"></ul>
           </div>
         </div>
         <div class="devices" id="devicesBox" hidden>

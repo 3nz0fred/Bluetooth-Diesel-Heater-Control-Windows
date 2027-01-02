@@ -51,6 +51,7 @@ DEFAULTS = {
     "last_device": "",
     "last_device_name": "",
     "heater_names": {},           # your own names: {Bluetooth address: name}
+    "bluetooth_names": {},        # what each heater connected to calls itself, newest first
     "poll_interval_s": 1.0,
     "style": "simple",            # legacy: simple | colourful
     "fan_only_opt_in": False,     # experimental fan-only on boards not known to support it
@@ -133,7 +134,7 @@ def coerce(key: str, value, current):
     if key == "poll_interval_s":
         v = _finite(value)
         return current if v is None else min(10.0, max(0.25, v))
-    if key == "heater_names":
+    if key in ("heater_names", "bluetooth_names"):
         return heater_names(value) if isinstance(value, dict) else current
     if key in ("mac_override", "last_device", "last_device_name", "hints_dismissed"):
         return value.strip() if isinstance(value, str) else current
