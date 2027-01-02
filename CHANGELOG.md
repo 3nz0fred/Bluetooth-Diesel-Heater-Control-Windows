@@ -10,6 +10,10 @@ revision it was built from (Settings → About, and the .exe's file properties).
 ### Added
 - Give each heater your own name: the pencil beside its name in the side panel. It is used on the dashboard, in the list of heaters and in messages, with the Bluetooth name and address still shown in the list, so two heaters with the same Bluetooth name are easy to tell apart. The log and support report leave it out.
 - Switch between your named heaters: press Switch beside Disconnect and pick one. The app connects straight to it without searching. A running Turbo or burn-off is ended first, and if the app can't reach the heater to end it, it says so and stays. The heaters you named are also listed when nothing is connected, where you can rename one or take it off the list.
+- Each heater keeps its own PIN, Neo password and typed Bluetooth address, so you can switch between heaters with different PINs. Settings says which heater they are for. The PIN you have set now stays in use for every heater until you give one its own.
+
+### Fixed
+- The demo heater works when you have set a PIN of your own. Before, it never answered.
 
 ## [3.4.0-beta.13] - 2027-01-01
 

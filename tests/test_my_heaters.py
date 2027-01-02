@@ -8,6 +8,7 @@ from heater_app import config
 from heater_app.api import Api
 from heater_app.controller import HeaterController
 from heater_app.program_store import ProgramStore
+from heater_app.protocols.aa import build
 from tests.test_controller import CFG, wait_for
 from tests.test_link_safety import Heater
 
@@ -149,3 +150,102 @@ def test_a_heater_that_is_not_there_leaves_the_first_one_to_pick_again(two):
     assert wait_for(lambda: c.snapshot()["link"] == "idle" and c.snapshot()["error"])
     t[B].fail_connect = None
     assert api.connect(A)["ok"] and wait_for(lambda: c.snapshot()["fresh"] and c.snapshot()["device"]["address"] == A)
+
+
+class PinHeater(Heater):
+    """Answers only when asked with its own PIN."""
+
+    def __init__(self, pin):
+        super().__init__()
+        self.pin = pin
+
+    async def write(self, uuid, data):
+        d = bytes(data)
+        self.silent = d != build(1, 0, self.pin)
+        await super().write(uuid, build(1, 0) if not self.silent else d)
+        self.writes[-1] = d
+
+
+def pins(t, since=0):
+    """The PINs this heater was asked with."""
+    return {d[2] * 100 + d[3] for d in t.writes[since:] if d[:2] == b"\xaa\x55"}
+
+
+def test_each_heater_is_asked_with_its_own_pin(two):
+    c, t, api = two(pin=1111, heater_details={B: {"pin": 4321}})
+    t.update({A: PinHeater(1111), B: PinHeater(4321)})
+    go(c, A)
+    go(c, B)
+    go(c, A)
+    assert pins(t[A]) == {1111} and pins(t[B]) == {4321}                    # without one of its own: the PIN set before
+
+
+def test_a_pin_is_changed_for_one_heater_only(two):
+    c, t, api = two()
+    t[B] = PinHeater(4321)
+    go(c, A)
+    out = api.set_config({"pin": "4321", "low_fuel_pct": 20}, B)
+    assert "notice" not in out and out["pin"] == 1234 and out["low_fuel_pct"] == 20     # the other one: no reconnect here
+    assert out["heater_details"] == {B: {"pin": 4321}}
+    n = len(t[B].writes)
+    go(c, B)
+    assert pins(t[B], n) == {4321}
+    t[B].pin = 2222
+    out = api.set_config({"pin": "2222"}, B)
+    assert "reconnect" in out["notice"].lower() and out["heater_details"][B]["pin"] == 2222
+    assert wait_for(lambda: 2222 in pins(t[B]))
+    for bad in ("abc", "12345", None):
+        assert api.set_config({"pin": bad}, A)["heater_details"] == {B: {"pin": 2222}}
+    api.set_config({"pin": "1"}, "DEMO")                                    # the demo heater has nothing to keep
+    assert c.config["heater_details"] == {B: {"pin": 2222}} and c.config["pin"] == 1234
+
+
+def test_a_pin_the_heater_took_is_kept_for_that_heater(two):
+    c, t, api = two(heater_details={B: {"pin": 7}})
+    api._c = type("C", (), {"for_heater": lambda self, a, f: f(), "change_pin": lambda self, new: {"ok": True, "pin": int(new)},
+                            "factory_reset": lambda self: {"ok": True, "pin": 1234}})()
+    assert api.heater_action(A, "change_pin", ["4321"])["ok"]
+    assert api._cfg["pin"] == 1234 and config.with_details(api._cfg, A)["pin"] == 4321 and config.with_details(api._cfg, B)["pin"] == 7
+    assert api.heater_action(B, "factory_reset", [])["ok"] and config.with_details(api._cfg, B)["pin"] == 1234
+
+
+def test_details_survive_a_restart_and_bad_ones_are_dropped(tmp_path):
+    p = tmp_path / "settings.json"
+    config.save({**config.DEFAULTS, "heater_details": {A: {"pin": 4321, "neo_password": 5, "mac_override": ""}}}, p)
+    assert config.load(p)["heater_details"] == {A: {"pin": 4321, "neo_password": 5, "mac_override": ""}}
+
+    def keep(v):
+        return config.coerce("heater_details", v, {})
+    assert keep({A: {"pin": "0042", "neo_password": -1, "theme": "dark"}, B: {"pin": "x"}, "": {"pin": 1}, "C": 5}) == {A: {"pin": 42}}
+    assert keep([]) == {} and len(keep({str(i): {"pin": i} for i in range(60)})) == 50
+
+
+def test_a_typed_address_stays_with_the_heater_it_was_typed_for(two):
+    c, t, api = two(mac_override="11:22:33:44:55:66", last_device=A)
+    assert config.with_details(c.config, A)["mac_override"] and not config.with_details(c.config, B)["mac_override"]
+    go(c, B)
+    assert config.with_details(c.config, A)["mac_override"] == "11:22:33:44:55:66"
+    assert not config.with_details(c.config, B)["mac_override"] and not c.config["mac_override"]
+
+
+def test_settings_are_for_the_heater_tried_last(two):
+    c, t, api = two()
+    assert c.snapshot()["details_for"] == ""
+    go(c, A)
+    assert c.snapshot()["details_for"] == A
+    t[B].fail_connect = OSError("away")
+    api.connect(B)
+    assert wait_for(lambda: c.snapshot()["link"] == "idle" and c.snapshot()["error"])
+    assert c.snapshot()["details_for"] == B                                 # where its PIN can be put right
+    c2, *_ = two(last_device=A)
+    assert c2.snapshot()["details_for"] == A
+
+
+def test_the_demo_heater_works_whatever_pin_was_set(tmp_path):
+    from heater_app.simulator import SimTransport
+    c = HeaterController({**config.DEFAULTS, **CFG, "pin": 4321}, transport_factory=lambda a: SimTransport(time_scale=30))
+    try:
+        c.start_demo()
+        assert wait_for(lambda: c.snapshot()["fresh"])
+    finally:
+        c.shutdown()

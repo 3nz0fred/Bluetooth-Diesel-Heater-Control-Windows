@@ -2020,15 +2020,22 @@ function pressAction(spec, done) {
 $('syncNow').addEventListener('click', () => pressAction(Sections.find(caps().settings, 'sync_clock'), 'Heater clock set to this PC’s time.'));
 $('pumpBtn').addEventListener('click', () => pressAction(Sections.find(caps().settings, 'fuel_pump')));
 
-async function saveConfig(patch) {
-  const before = Object.assign({}, S.cfg);
-  S.cfg = await bridge.call('set_config', patch);
+/* The PIN, password and typed address of the heater the settings page is about (config.with_details) */
+function details(address) {
+  const c = S.cfg, own = (c.heater_details || {})[address] || {};
+  return { pin: c.pin, neo_password: c.neo_password, mac_override: !c.last_device || c.last_device === address ? c.mac_override : '', ...own };
+}
+const detailsFor = () => (S.snap && S.snap.details_for) || '';
+async function saveConfig(patch, address = '') {
+  const before = details(address);
+  S.cfg = await bridge.call('set_config', patch, address || null);
+  const now = details(address);
   if (S.cfg.notice) { toast(S.cfg.notice); delete S.cfg.notice; }
   for (const k of Object.keys(patch)) {
     if (['pin', 'neo_password'].includes(k)) {
       const parsed = /^\d+$/.test(String(patch[k]).trim()) ? parseInt(String(patch[k]).trim(), 10) : null;
-      if (parsed === null || Number(S.cfg[k]) !== parsed) {
-        if (Number(before[k]) === Number(S.cfg[k])) {
+      if (parsed === null || Number(now[k]) !== parsed) {
+        if (Number(before[k]) === Number(now[k])) {
           toast(k === 'pin' ? 'The PIN must be a number from 0 to 9999.' : 'The Neo password must be a whole number.', 'error');
         }
       }
@@ -2055,7 +2062,20 @@ function updateFanOptInUi() {
   row('cfgMac').hidden = !!c && S.snap.family !== 'CBFF';
   row('cfgClock').hidden = !!c && !clock;
   $('syncNow').disabled = !clock || !free();
+  labelDetails();
   $('clockHelp').textContent = `Sets the heater's clock from this PC on connecting and every hour, so its timer starts on time.${clock && clock.help ? ` ${clock.help}` : ''}`;
+}
+function fillDetails() {
+  const address = S.detailsOf = detailsFor(), d = details(address);
+  $('cfgPin').value = String(d.pin).padStart(4, '0');
+  $('cfgNeo').value = d.neo_password;
+  $('cfgMac').value = d.mac_override || '';
+  labelDetails();
+}
+function labelDetails() {
+  const text = S.detailsOf ? `For ${heaterName(S.detailsOf, bluetoothName(S.detailsOf))} only. Each heater keeps its own.` : '';
+  $('detailsFor').hidden = !text || (S.snap && S.snap.demo) || ['cfgPin', 'cfgNeo', 'cfgMac'].every((id) => $(id).closest('.row').hidden);
+  if ($('detailsFor').textContent !== text) $('detailsFor').textContent = text;
 }
 function fillAppSettings() {
   const c = S.cfg;
@@ -2071,9 +2091,7 @@ function fillAppSettings() {
   $('cfgUnits').value = c.units || '';
   $('cfgClock12').value = c.clock_12h ? '12' : '24';
   document.querySelectorAll('.track-only').forEach((x) => { x.hidden = c.track_fuel_soot === false; });
-  $('cfgPin').value = String(c.pin).padStart(4, '0');
-  $('cfgNeo').value = c.neo_password;
-  $('cfgMac').value = c.mac_override || '';
+  fillDetails();
   const poll = String(c.poll_interval_s);
   $('cfgPoll').value = ['0.5', '1', '2', '5'].includes(poll) ? poll : String(parseFloat(poll));
   $('cfgFan').checked = !!c.fan_only_opt_in;
@@ -2252,9 +2270,9 @@ function renderUsageSettings() {
 $('cfgAuto').addEventListener('change', (e) => saveConfig({ auto_connect: e.target.checked }));
 $('cfgClock').addEventListener('change', (e) => saveConfig({ auto_sync_clock: e.target.checked }));
 if ($('cfgUpdateCheck')) $('cfgUpdateCheck').addEventListener('change', (e) => saveConfig({ update_check: e.target.checked }));
-$('cfgPin').addEventListener('change', (e) => saveConfig({ pin: e.target.value }));
-$('cfgNeo').addEventListener('change', (e) => saveConfig({ neo_password: e.target.value }));
-$('cfgMac').addEventListener('change', (e) => saveConfig({ mac_override: e.target.value }));
+$('cfgPin').addEventListener('change', (e) => saveConfig({ pin: e.target.value }, S.detailsOf));
+$('cfgNeo').addEventListener('change', (e) => saveConfig({ neo_password: e.target.value }, S.detailsOf));
+$('cfgMac').addEventListener('change', (e) => saveConfig({ mac_override: e.target.value }, S.detailsOf));
 $('cfgPoll').addEventListener('change', (e) => saveConfig({ poll_interval_s: e.target.value }));
 
 /* ---------------- diagnostics ---------------- */
@@ -2783,10 +2801,12 @@ function apply(snap) {
     if (snap.last_device !== S.cfg.last_device) {
       S.cfg.burn_off_on_start = $('cfgBoStart').checked = !!snap.burn_off_on_start;
       S.cfg.burn_off_on_stop = $('cfgBoStop').checked = !!snap.burn_off_on_stop;
+      bridge.call('get_config').then((c) => { S.cfg.mac_override = c.mac_override; S.cfg.heater_details = c.heater_details; fillDetails(); }).catch(() => {});
     }
     S.cfg.last_device = snap.last_device;
     S.cfg.last_device_name = snap.last_device_name || '';
     if (snap.last_device && snap.last_device_name) S.cfg.bluetooth_names = { ...S.cfg.bluetooth_names, [snap.last_device]: snap.last_device_name };
+    if (S.detailsOf !== detailsFor()) fillDetails();
   }
   const s = snap.state;
   const pa = S.prevAlert;

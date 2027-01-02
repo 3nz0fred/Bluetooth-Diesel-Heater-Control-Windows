@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from typing import Callable, Optional
 
 from . import support
-from .config import heater_names
+from .config import heater_names, set_details, with_details
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
@@ -137,6 +137,7 @@ class HeaterController:
         self._device: Optional[dict] = None
         self._action_owner = ContextVar("heater_action_owner", default=None)
         self._burn_device = config.get("last_device")
+        self._tried = config.get("last_device") or ""     # the last real heater asked for, reached or not
         self._demo = False
         self._proto: Optional[Protocol] = None
         self._transport = None
@@ -204,6 +205,7 @@ class HeaterController:
                 "log": [e for e in self._log if e["seq"] > since],
                 "devices": list(self._devices), "scanning": self._scanning, "error": self._error,
                 "notice": self._notice,
+                "details_for": self._tried,
                 "last_device": self.config.get("last_device", ""),
                 "last_device_name": self.config.get("last_device_name", ""),
                 "burn_off_on_start": bool(self.config.get("burn_off_on_start")),
@@ -897,8 +899,12 @@ class HeaterController:
         with self._lock:
             self._link = link
 
+    def own_config(self) -> dict:
+        """The settings with the PIN, password and typed address of the heater this is about."""
+        return with_details(self.config, (self._device or {}).get("address") or self._tried)
+
     def _mac(self) -> Optional[str]:
-        override = (self.config.get("mac_override") or "").strip()
+        override = (self.own_config().get("mac_override") or "").strip()
         return override or getattr(self._transport, "mac", None)
 
     async def _write(self, uuid: str, data: bytes, note: str) -> None:
@@ -986,6 +992,8 @@ class HeaterController:
                 self._info("Switch cancelled. Reconnecting to the original heater to confirm the programme ending.")
             self._link, self._error = "connecting", None
             self._device, self._demo = {"address": address, "name": name}, demo
+            if not demo:
+                self._tried = address
             self._proto, self._status_at, self._fresh = None, None, False
             self._history.clear()
             self._described = ""
@@ -1102,6 +1110,11 @@ class HeaterController:
             return True
         self._info(f"Detected {FAMILY_LABELS.get(proto.family, proto.family)}")
         if not demo and self._save:
+            if self.config.get("mac_override"):        # typed before each heater had its own: see with_details
+                owner = self.config.get("last_device") or address
+                if "mac_override" not in (self.config.get("heater_details") or {}).get(owner, {}):
+                    set_details(self.config, owner, {"mac_override": self.config["mac_override"]})
+                self.config["mac_override"] = ""
             self.config["last_device"], self.config["last_device_name"] = address, name
             if name != address:
                 others = {a: n for a, n in (self.config.get("bluetooth_names") or {}).items() if a != address}
@@ -1144,7 +1157,7 @@ class HeaterController:
                 matched = None
                 for _attempt in range(attempts):
                     try:
-                        for frame in detect.probe_frames(family, self.config, mac, advert):
+                        for frame in detect.probe_frames(family, self.own_config(), mac, advert):
                             await self._write(write_uuid, frame, f"probe {family}")
                             await asyncio.sleep(FRAME_GAP_S)
                     except asyncio.CancelledError:
@@ -1178,7 +1191,7 @@ class HeaterController:
                         break
                 if matched is None:
                     continue
-                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.config, mac, (write_uuid, notify_uuid), advert)
+                proto = detect.make("DEMO" if self._demo and family == "AA" else family, self.own_config(), mac, (write_uuid, notify_uuid), advert)
                 if self.usage is not None:
                     proto.clock_set = self.usage.clock_set
                     if hasattr(proto, "restore_timers"):

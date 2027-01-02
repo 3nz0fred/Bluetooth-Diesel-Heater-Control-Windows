@@ -39,9 +39,10 @@ DEFAULTS = {
     "look_surface": "glass",      # glass | flat
     "look_custom": "#ff8a3d",
     "track_fuel_soot": True,      # False: the tank shows full and the burner clean, nothing is estimated
-    "pin": 1234,
+    "pin": 1234,                  # these three: for a heater without its own in heater_details
     "neo_password": 100000000,
     "mac_override": "",
+    "heater_details": {},         # {Bluetooth address: its own pin, neo_password, mac_override}, newest first
     "units": "",                  # what this app shows: metric | imperial | us; "": temperatures as the heater, fuel in litres
     "clock_12h": False,           # show times as 1:05 PM; the heater is always sent 24-hour time
     "label_fuel": True,           # the fuel estimate on the heater picture
@@ -75,6 +76,8 @@ DEFAULTS = {
 }
 
 NAME_LENGTH, NAMES_KEPT = 30, 50
+DETAILS = ("pin", "neo_password", "mac_override")
+DEMO = "DEMO"                     # the address of the simulated heater
 INT_RANGES = {"burn_off_minutes": (1, 60), "turbo_minutes": (0, 240), "low_fuel_pct": (5, 50)}
 BOOLS = (
     "auto_connect", "auto_sync_clock", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
@@ -103,6 +106,48 @@ def heater_names(value: dict) -> dict:
             if name:
                 out[address] = name
     return out
+
+
+def _heater_details(value: dict) -> dict:
+    out: dict = {}
+    for address, own in value.items():
+        if len(out) < NAMES_KEPT and isinstance(address, str) and address and isinstance(own, dict):
+            good = {k: coerce(k, own[k], None) for k in DETAILS if k in own}
+            good = {k: v for k, v in good.items() if v is not None}
+            if good:
+                out[address] = good
+    return out
+
+
+def with_details(cfg: dict, address: str) -> dict:
+    """The settings to use with one heater: its own PIN, password and typed address where it has them."""
+    if address == DEMO:
+        return {**cfg, **{k: DEFAULTS[k] for k in DETAILS}}
+    last = cfg.get("last_device")
+    out = {**cfg, **(cfg.get("heater_details") or {}).get(address, {})}
+    if last and address != last and "mac_override" not in (cfg.get("heater_details") or {}).get(address, {}):
+        out["mac_override"] = ""          # typed before each heater had its own: it was for the last one
+    return out
+
+
+def set_details(cfg: dict, address: str, details: dict) -> None:
+    """Keep these for one heater. Values that aren't acceptable are left out."""
+    if address == DEMO:
+        return
+    own = cfg.get("heater_details") or {}
+    good = _heater_details({address: details}).get(address, {})
+    if good:
+        others = {a: d for a, d in own.items() if a != address}
+        cfg["heater_details"] = _heater_details({address: {**own.get(address, {}), **good}, **others})
+
+
+def change(cfg: dict, patch: dict, address: Optional[str] = None) -> None:
+    """Apply a patch of known settings; with an address, the PIN, password and typed address are for that heater alone."""
+    for key, value in (patch or {}).items():
+        if key in DETAILS and address:
+            set_details(cfg, address, {key: value})
+        elif key in DEFAULTS:
+            cfg[key] = coerce(key, value, cfg.get(key, DEFAULTS[key]))
 
 
 def coerce(key: str, value, current):
@@ -136,6 +181,8 @@ def coerce(key: str, value, current):
         return current if v is None else min(10.0, max(0.25, v))
     if key in ("heater_names", "bluetooth_names"):
         return heater_names(value) if isinstance(value, dict) else current
+    if key == "heater_details":
+        return _heater_details(value) if isinstance(value, dict) else current
     if key in ("mac_override", "last_device", "last_device_name", "hints_dismissed"):
         return value.strip() if isinstance(value, str) else current
     return current

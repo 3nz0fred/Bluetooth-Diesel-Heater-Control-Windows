@@ -77,7 +77,7 @@ def test_changing_pin_while_connected_reconnects(tmp_path):
         time_scale=30, heater=SimHeater(pin=heater_pin[0])))
     api = Api(ctrl, cfg, save=lambda c: None, export_dir=tmp_path)
     try:
-        api.start_demo()
+        api.connect("AA:BB:CC:DD:EE:01")
         assert wait_for(lambda: api.get_snapshot(0)["fresh"])
         heater_pin[0] = 4321                     # the heater's PIN was changed on its own panel
         out = api.set_config({"pin": "4321"})

@@ -11,7 +11,6 @@ from typing import Callable, Optional
 
 from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config, support
 
-CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
           "set_level", "set_temp", "set_setting", "set_timers", "scene", "change_pin", "factory_reset", "prime_pump", "clear_error", "get_config", "set_config",
           "log_text", "export_log", "support_report", "save_support_report", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
@@ -91,6 +90,8 @@ class Api:
         if method not in self.FIGURES + ("set_timers", "scene", "change_pin", "factory_reset", "power", "set_mode", "set_level", "set_temp", "set_setting", "prime_pump",
                           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop"):
             return {"ok": False, "error": "Unknown heater action."}
+        if method in ("change_pin", "factory_reset"):
+            args = [*args, address]
         return self._c.for_heater(address, lambda: getattr(self, method)(*args))
 
     def get_snapshot(self, since=0):
@@ -129,16 +130,16 @@ class Api:
     def scene(self, action, scene, temp=None, diff=None):
         return self._c.scene(action, scene, temp, diff)
 
-    def change_pin(self, new):
-        return self._keep_pin(self._c.change_pin(new))
+    def change_pin(self, new, address=None):
+        return self._keep_pin(self._c.change_pin(new), address)
 
-    def factory_reset(self):
-        return self._keep_pin(self._c.factory_reset())
+    def factory_reset(self, address=None):
+        return self._keep_pin(self._c.factory_reset(), address)
 
-    def _keep_pin(self, res):
+    def _keep_pin(self, res, address):
         """The heater has it: save it here too, without a reconnect."""
         if "pin" in res:
-            self._cfg["pin"] = res["pin"]
+            config.change(self._cfg, {"pin": res["pin"]}, address)
             try:
                 self._save(self._cfg)
             except OSError:
@@ -197,11 +198,13 @@ class Api:
     def get_config(self):
         return dict(self._cfg)
 
-    def set_config(self, patch):
-        before = {k: self._cfg.get(k) for k in CREDENTIALS}
-        for key, value in (patch or {}).items():
-            if key in config.DEFAULTS:
-                self._cfg[key] = config.coerce(key, value, self._cfg.get(key, config.DEFAULTS[key]))
+    def set_config(self, patch, address=None):
+        """`address`: the heater a PIN, password or typed address in the patch belongs to."""
+        def in_use():
+            cfg = self._c.own_config() if self._c is not None else self._cfg
+            return [cfg.get(k) for k in config.DETAILS]
+        before = in_use()
+        config.change(self._cfg, patch, address)
         try:
             self._save(self._cfg)
         except OSError:
@@ -209,8 +212,7 @@ class Api:
         if self._c is not None:
             self._c.apply_options()
         out = dict(self._cfg)
-        changed = any(self._cfg.get(k) != v for k, v in before.items())
-        if changed and self._c is not None and self._c.reconnect():
+        if in_use() != before and self._c is not None and self._c.reconnect():
             out["notice"] = "Saved. Reconnecting to the heater to use the new details."
         return out
 

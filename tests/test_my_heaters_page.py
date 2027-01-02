@@ -30,7 +30,11 @@ addEventListener('load', async () => {
     await show('burnoff'); await wait(() => S.snap.program.program === 'burn_off'); $('switchBtn').click(); out.stops = $('modalBody').innerText;
     await show('other'); out.pickerDropped = await wait(() => $('modalBackdrop').hidden);
     out.fromOther = ($('switchBtn').click(), mine($('modalBody'))); closeModal();
+    const pin = () => [$('cfgPin').value, $('detailsFor').textContent];
+    await wait(() => $('cfgPin').value === '4321'); out.pinOther = pin();
+    $('cfgPin').value = '77'; $('cfgPin').dispatchEvent(new Event('change')); await wait(() => S.cfg.heater_details[S.snap.device.address].pin === 77); out.pinSaved = pin();
     await show('idle'); await wait(() => list().length === 2);
+    await wait(() => $('cfgPin').value === '1234'); out.pinBack = pin();
     out.list = list(); out.ready = mine($('myHeaters')); out.readyShown = $('myHeaters').checkVisibility();
     $('myHeaters').querySelector('.link-name').click(); out.renames = [$('modalBody').innerText, $('nameNew').value];
     $('nameNew').value = ''; [...$('modalFoot').children].pop().click(); out.forgotten = await wait(() => !$('myHeaters').checkVisibility());
@@ -50,7 +54,7 @@ addEventListener('load', async () => {
 def page(tmp_path_factory):
     heater = gen_heaters.snap(*SAMPLES["fdik"])
     near = [{"address": a, "name": "BYD-1", "rssi": -50, "heater_hint": True} for a in (A, B)]
-    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}, "bluetooth_names": {B: "BYD-1"}}, {"calls": []}, threading.Event()
+    now, cfg, got, done = {"m": "on", "seq": 1}, {**config.DEFAULTS, "last_device": A, "last_device_name": "BYD-1", "heater_names": {B: "Workshop"}, "bluetooth_names": {B: "BYD-1"}, "heater_details": {B: {"pin": 4321}}}, {"calls": []}, threading.Event()
 
     class Page(SimpleHTTPRequestHandler):
         def __init__(self, *a):
@@ -77,11 +81,11 @@ def page(tmp_path_factory):
             if name == "connect":
                 got["calls"].append(body["args"])
             if name == "set_config":
-                for k, v in body["args"][0].items():
-                    cfg[k] = config.coerce(k, v, cfg[k])
+                config.change(cfg, *body["args"])
             now["seq"] += 1
             s = {**heater, "device": {"address": B if now["m"] == "other" else A, "name": "BYD-1"}, "demo": now["m"] == "demo", "notice": None, "seq": now["seq"],
-                 "burn_off_on_start": False, "burn_off_on_stop": False, "last_device": A, "last_device_name": "BYD-1"}
+                 "burn_off_on_start": False, "burn_off_on_stop": False, "last_device": A, "last_device_name": "BYD-1",
+                 "details_for": B if now["m"] == "other" else A}
             if now["m"] in ("turbo", "burnoff"):
                 kind, then = {"turbo": ("turbo", "restore"), "burnoff": ("burn_off", "stop")}[now["m"]]
                 s["state"] = {**s["state"], "power_on": True, "phase": "running"}
@@ -149,3 +153,9 @@ def test_your_heaters_are_ready_to_pick_and_can_be_taken_off_the_list(page):
     assert page["readyShown"] and page["ready"] == [f"Workshop BYD-1 · {B}"]      # the last one has its own Reconnect button
     assert page["renames"][1] == "Workshop" and "off your list" in page["renames"][0]
     assert page["forgotten"] and page["noSwitch"]
+
+
+def test_the_pin_shown_is_the_one_of_this_heater(page):
+    assert page["pinOther"][0] == "4321" and "Workshop" in page["pinOther"][1]
+    assert page["pinSaved"][0] == "0077"
+    assert page["pinBack"][0] == "1234" and "Fred <b>van</b>" in page["pinBack"][1]     # the other one's is untouched
