@@ -484,6 +484,7 @@ class HeaterController:
     def _override(self) -> None:
         with self._lock:
             self.programs.user_override()
+            self._persist_program()        # now: a switch may come before the next reading
 
     def _emergency_busy(self) -> bool:
         with self._lock:

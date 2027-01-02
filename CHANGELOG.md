@@ -9,6 +9,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - If a Turbo's start doesn't reach a heater that is off, its level is put back. Before, the heater could stay set to full power for its next start.
+- Choosing a level yourself ends a Turbo for good. Before, switching heaters straight afterwards could bring the Turbo back.
 
 ## [3.4.1] - 2027-01-02
 
