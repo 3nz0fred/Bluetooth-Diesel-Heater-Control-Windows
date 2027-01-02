@@ -59,6 +59,7 @@ POWER_REVERSAL_S = 3.0
 NOT_FRESH = "Waiting for the first reading from the heater. Try again in a moment."
 STILL_RESPONDING = "The heater is still responding to the last start/stop. Try again in a moment."
 AGAIN = "Try again in a moment."
+PIN_BUSY = "Cannot switch heaters. The PIN change or factory reset on {name} has not finished. " + AGAIN
 SWITCHING = "Switching heaters. Wait until it is done."
 HEATER_CHANGED = "The heater changed. Check the current heater and try again."
 EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
@@ -252,6 +253,8 @@ class HeaterController:
                     return None
                 pending = self.programs
                 name = self._called(self._device["address"], self._device["name"])
+                if self._quiet and self._link == "connected":
+                    return PIN_BUSY.format(name=name)
             else:
                 saved = self._program_store.load() if self._program_store else None
                 if not saved or saved["address"] == address:
@@ -778,14 +781,20 @@ class HeaterController:
             p.end_pin_try()
             self._cmd_tasks.discard(task)
 
+    def _still(self, p: Protocol) -> None:
+        if self._proto is not p:
+            raise RuntimeError("The heater connection changed.")
+
     async def _ask_pin(self, p: Protocol, pin: int) -> Optional[bool]:
         """True: the heater takes this PIN; False: it refused; None: no answer."""
         with self._lock:
             frames = p.try_pin(pin)
         for f in frames:
+            self._still(p)
             await self._write(p.write_uuid, f, "PIN check")
         for _ in range(30):
             await asyncio.sleep(0.1)
+            self._still(p)
             if p.pin_answer is not None:
                 return p.pin_answer
         return None
@@ -806,6 +815,7 @@ class HeaterController:
 
     async def _factory_reset(self, p: Protocol) -> int:
         for f in p.cmd_factory_reset():
+            self._still(p)
             await self._write(p.write_uuid, f, "factory reset")
         await asyncio.sleep(self.RESET_WAIT_S)
         if await self._ask_pin(p, FACTORY_PIN):
