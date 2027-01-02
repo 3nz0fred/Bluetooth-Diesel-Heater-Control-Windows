@@ -730,9 +730,11 @@ class HeaterController:
         with self._lock:
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
-            changed = self._target_changed()
+            changed, leaving = self._target_changed(), self._leaving
         if changed:
             return {"ok": False, "error": HEATER_CHANGED}
+        if leaving:
+            return {"ok": False, "error": SWITCHING}
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
         if not fresh:
@@ -1533,12 +1535,12 @@ class HeaterController:
             return {"ok": False, "error": NOT_FRESH}
         if p.stop_only and not stop:
             return {"ok": False, "error": p.stop_only}
-        if override:
-            with self._lock:
+        with self._lock:
+            if self._leaving and not stop:
+                return {"ok": False, "error": SWITCHING}
+            if override:
                 if self._proto is not p or self._target_changed():
                     return {"ok": False, "error": "The heater connection changed."}
-                if self._leaving and not stop:
-                    return {"ok": False, "error": SWITCHING}
                 self._override()
         if replaces:
             self._loop.call_soon_threadsafe(self._cancel_steps)

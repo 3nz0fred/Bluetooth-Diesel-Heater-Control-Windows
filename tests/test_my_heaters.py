@@ -321,7 +321,7 @@ def test_nothing_can_be_started_on_the_heater_you_are_leaving(two):
     assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
     t[A].deaf = True                                                        # slow to put its level back: the switch waits
     assert api.connect(B)["ok"] and wait_for(lambda: c.programs.restore_owed())
-    for res in (c.turbo(10), c.burn_off_now(), c.power(True), c.set_level(9), c.prime_pump(True), c.cancel_program()):
+    for res in (c.turbo(10), c.burn_off_now(), c.power(True), c.set_level(9), c.prime_pump(True), c.cancel_program(), c.set_timers([])):
         assert not res["ok"] and "Switching" in res["error"], res
     assert c.programs.active is None
     assert c.stop_heater()["ok"]                                            # a stop always goes through
