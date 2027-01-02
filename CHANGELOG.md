@@ -9,6 +9,7 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - Connecting again before a slow disconnect has finished works properly. Before, the app could lose track of the heater: it didn't reconnect after a dropped link, and the end of a running Turbo could be lost, leaving the heater on full power.
+- Disconnecting or closing the app right after pressing Turbo no longer loses the end of that Turbo.
 - Saving a new PIN, Neo password or Bluetooth address while the app is disconnecting no longer connects to the heater again.
 
 ## [3.4.0] - 2027-01-02

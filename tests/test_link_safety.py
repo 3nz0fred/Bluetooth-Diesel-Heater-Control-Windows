@@ -638,3 +638,26 @@ def test_picking_another_heater_while_disconnecting_leaves_it_in_your_hands(leav
     time.sleep(.5)
     assert c.snapshot()["device"]["address"] == B
     assert c.stop_heater()["ok"] and wait_for(lambda: not t[B].on)
+
+
+@pytest.mark.parametrize("leave", ("disconnect", "shutdown"))
+def test_leaving_just_after_pressing_turbo_keeps_its_ending(tmp_path, leave):
+    t = Heater()
+    store = ProgramStore(tmp_path / "programme.json")
+    c = HeaterController(dict(CFG), transport_factory=lambda a: t, program_store=store)
+    try:
+        connected(c)
+        pressed = threading.Thread(target=c.turbo, args=(10,))
+        pressed.start()
+        assert wait_for(lambda: t.level == 10) and pressed.is_alive()
+        getattr(c, leave)()
+        pressed.join(5)
+        assert t.level == 10 and store.load()["address"] == ADDR
+    finally:
+        c.shutdown()
+    again = HeaterController(dict(CFG), transport_factory=lambda a: t, program_store=store)
+    try:
+        connected(again)
+        assert again.cancel_program()["ok"] and wait_for(lambda: t.level == 5)
+    finally:
+        again.shutdown()
