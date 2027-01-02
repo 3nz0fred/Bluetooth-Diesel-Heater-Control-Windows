@@ -38,6 +38,8 @@ if (-not $NoShortcuts) {
     foreach ($lnkPath in @($startMenu, $desktop)) {
         $sc = $shell.CreateShortcut($lnkPath)
         $sc.TargetPath = $exeDst
+        # CreateShortcut also opens an existing link. Do not retain an old --demo or --dev launch.
+        $sc.Arguments = ''
         $sc.WorkingDirectory = $TargetDir
         if (Test-Path $icoDst) { $sc.IconLocation = $icoDst }
         $sc.Save()

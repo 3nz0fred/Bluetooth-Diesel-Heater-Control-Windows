@@ -17,6 +17,97 @@ def js(expression, *args):
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 
 
+def test_turbo_choice_belongs_to_one_live_heater():
+    live = dict(device={"address": "A"}, link="connected", fresh=True, status_age=0,
+                state={"phase": "running"}, programmes_supported=True)
+    cases = [live] + [dict(live, **change) for change in (
+        {"device": {"address": "B"}}, {"fresh": False}, {"link": "reconnecting"},
+        {"stop_only": "restricted"}, {"controls_locked": "locked"}, {"programmes_supported": False})]
+    assert js("a.map(s => S.canPickTurbo(s, 'A'))", *cases) == [True] + [False] * 6
+
+
+def test_held_shortcut_and_delayed_target_cannot_follow_a_switch():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    hold = source[source.index("function bindHoldButton"):source.index("function openTurboSheet")]
+    nudge = source[source.index("function nudgeTarget"):source.index("$('tMinus').addEventListener")]
+    code = """
+    const events = {}, sent = [], timers = [];
+    const S = {snap:{device:{address:'A'}}, pending:{}, targetDraft:null};
+    const st=()=>({set_temp:20}), countsF=()=>false, dialRange=()=>[5,35], safeRender=()=>{};
+    const free=()=>true, sendTarget=v=>sent.push(v);
+    const setTimeout=f=>timers.push(f), clearTimeout=()=>{}, requestAnimationFrame=()=>0;
+    const btn={style:{setProperty(){}},classList:{add(){},remove(){}},setPointerCapture(){},
+        addEventListener(k,f){events[k]=f}};
+    """ + hold + nudge + """
+    bindHoldButton(btn,()=>true,()=>sent.push('hold'));
+    events.pointerdown({button:0});
+    nudgeTarget(1);
+    S.snap.device.address='B';
+    timers.splice(0).forEach(f=>f());
+    const stale=sent.splice(0);
+    events.pointerdown({button:0});
+    nudgeTarget(1);
+    timers.splice(0).forEach(f=>f());
+    events.keydown({key:'Enter',preventDefault(){}});
+    events.keydown({key:'Enter',repeat:true,preventDefault(){}});
+    console.log(JSON.stringify([stale,sent]));
+    """
+    result = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True)
+    stale, current = json.loads(result.stdout)
+    assert stale == []
+    assert current == ["hold", 21, "hold"]
+
+
+def test_every_action_on_a_heater_names_the_heater_it_was_meant_for():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    action = source[source.index("async function runAction"):source.index("$('estopBtn').addEventListener")]
+    code = """
+    const sent = [], S = {snap:{device:{address:'A'}}}, toast=()=>{}, safeRender=()=>{};
+    const bridge = {call: async (...a) => { sent.push(a); return {ok:true}; }};
+    """ + action + """
+    (async () => {
+      for (const m of ['turbo','reset_soot','set_tank','scene','factory_reset','set_fuel_type']) await runAction(m, [1], 'x');
+      await runAction('change_pin', ['1'], 'x', 'B');
+      console.log(JSON.stringify(sent));
+    })();
+    """
+    sent = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert sent == [["heater_action", "A", m, [1]] for m in ("turbo", "reset_soot", "set_tank", "scene", "factory_reset")] \
+        + [["set_fuel_type", 1], ["heater_action", "B", "change_pin", ["1"]]]         # the fuel type is this app's setting
+    assert "bridge.call('change_pin'" not in source
+
+
+def test_a_timer_draft_belongs_to_one_heater():
+    code = "global.window = {}; global.Fmt = {key: () => ''}; (function (module) {" + (WEB / "timers.js").read_text(encoding="utf-8") + """
+    })();
+    const nodes = {}, calls = [];
+    const node = () => ({querySelector: () => node(), hidden:false, dataset:{}, append(){}, addEventListener(k,f){this[k]=f}, setAttribute(){}, style:{}, classList:{add(){},toggle(){}}});
+    const $ = (id) => nodes[id] ||= node();
+    global.document = {createElement: node};
+    const spec = {count:4, modes:[], fixed:false, per_day:false, reported:true, run_time:true, run_step:30};
+    const S = {deviceKey:'A', snap:{family:'CBFF', device:{address:'A'}}};
+    Fmt.timeField = node;
+    window.Timers.init({$, S, caps:()=>({timers:spec}), st:()=>({timers:[]}), live:()=>true, controllable:()=>true, unit:()=>'C',
+      toast(){}, bridge:{call: async (...a) => { calls.push(a); return {ok:true}; }}});
+    (async () => {
+      window.Timers.render();
+      nodes.timerAdd.click();
+      const dirty = !nodes.timerUndo.hidden;
+      await nodes.timerSave.click();
+      S.deviceKey = 'B'; S.snap.device.address = 'B';
+      nodes.timerAdd.click();
+      await nodes.timerSave.click();
+      window.Timers.render();
+      console.log(JSON.stringify([dirty, calls.map(c => [c[0], c[1], c[2]]), nodes.timerUndo.hidden]));
+    })();
+    """
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    dirty, calls, clean = json.loads(out.stdout)
+    assert dirty and clean                                       # the new heater starts from its own timers
+    assert calls == [["heater_action", "A", "set_timers"]] * 2
+
+
 def specs(*keys):
     return [{"key": k, "group": "installer" if k == "pump_type" else ""} for k in keys]
 

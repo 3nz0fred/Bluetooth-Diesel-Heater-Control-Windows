@@ -103,7 +103,10 @@ class Fake:
     """An AirHeaterBLE or V2.1 heater with a PIN that can only be changed in pairing mode."""
     then = None                      # answers left once it has taken a new PIN
 
-    def __init__(self, v21=False):
+    def __init__(self, v21=False, mode_mask=None, max_code=0):
+        self.mode_mask, self.max_code = mode_mask, max_code
+        self.status = IDLE
+        self.withdraw_level = False
         self.v21, self.pin, self.pairing, self.writes, self.reset = v21, 1234, False, [], False
         self.sample, self.answers = OFF66, None      # answers: how many more it gives; None: no limit
 
@@ -139,7 +142,17 @@ class Fake:
                     self.pin, self.pairing, self.answers = pin, False, self.then
                 self._say(build_feaa(0x86, 0x00, bytes((int(pin == self.pin),))))
             elif d[6:8] == b"\x00\x00":
-                self._say(IDLE)
+                self._say(self.status)
+            elif d[6:8] == b"\x00\x03" and self.mode_mask is not None:
+                details = bytearray(21)
+                details[19] = self.max_code
+                details[18] = 0x80 | self.mode_mask
+                self._say(build_feaa(0x80, 0x03, bytes(details)))
+            elif self.withdraw_level and d[6:8] == bytes((1, 0)):
+                self.withdraw_level = False
+                details = bytearray(21)
+                details[18] = 0x82
+                self._say(build_feaa(0x80, 3, bytes(details)))
             elif d[6:8] == b"\x03\x03":
                 self.pin, self.reset = 1234, True
         elif d[:2] == b"\xaa\x55":
@@ -173,6 +186,134 @@ def connected():
     yield make
     for c in made:
         c.shutdown()
+
+
+@pytest.mark.parametrize("action", ["turbo", "burn_off_now"])
+def test_v21_no_manual_heat_refuses_programme_without_writes(connected, action):
+    c, t = connected(v21=True, mode_mask=0b0110)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["temperature", "ventilation"])
+    assert c.snapshot(0)["fresh"]
+    before = len(t.writes)
+    result = getattr(c, action)(5)
+    # Only count run commands. Polling and clock sync may run concurrently.
+    commands = [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+    assert (result["ok"], commands, c.programs.busy()) == (False, [], False)
+
+
+@pytest.mark.parametrize("code,maximum", [(1, 4), (2, 5), (0, 10)])
+def test_manual_programmes_use_supported_level_maximum(connected, code, maximum):
+    c, t = connected(v21=True, mode_mask=1, max_code=code)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
+    before = len(t.writes)
+    assert c.turbo(5)["ok"]
+    runs = [d for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+    assert [(d[7], d[8], d[9]) for d in runs] == [(0, 1, maximum), (1, 1, maximum)]
+    assert c.programs.busy()
+
+
+def test_late_v21_details_enable_only_a_new_request(connected):
+    c, t = connected(v21=True)
+    assert wait_for(lambda: c.snapshot()["fresh"])
+    before = len(t.writes)
+    assert not c.snapshot()["programmes_supported"]
+    assert not c.turbo(5)["ok"]
+    details = bytearray(21)
+    details[18:20] = bytes((0x81, 1))
+    c._loop.call_soon_threadsafe(t.on_frame, build_feaa(0x80, 3, bytes(details)))
+    assert wait_for(lambda: c.snapshot()["programmes_supported"])
+    assert not any(d[:2] == b"\xfe\xaa" and d[6] == 1 for d in t.writes[before:])
+    assert c.turbo(5)["ok"]
+    runs = [d for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+    assert [(d[7], d[9]) for d in runs] == [(0, 4), (1, 4)]
+
+
+def test_programme_rechecks_support_before_power_on(connected):
+    c, t = connected(v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
+    t.withdraw_level = True
+    before = len(t.writes)
+    result = c.turbo(5)
+    assert not result["ok"]
+    assert [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1] == [0]
+
+
+def test_emergency_after_level_cancels_pending_power_on(connected):
+    from concurrent.futures import ThreadPoolExecutor
+    c, t = connected(v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
+    before = len(t.writes)
+
+    def powers():
+        return [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        start = pool.submit(c.turbo, 5)
+        assert wait_for(lambda: bool(powers()))
+        assert powers() == [0]
+        assert c.emergency_stop()["ok"]
+        assert not start.result(timeout=5)["ok"]
+    time.sleep(0.6)
+    assert len(powers()) >= 2 and all(power == 0 for power in powers())
+
+
+def test_manual_refusal_preserves_existing_programme(connected):
+    c, t = connected(v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["level"])
+    assert c.turbo(5)["ok"]
+    before = c.programs.save_state()
+    details = bytearray(21)
+    details[18] = 0x82
+    c._loop.call_soon_threadsafe(t.on_frame, build_feaa(0x80, 3, bytes(details)))
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["temperature"])
+    assert not c.burn_off_now(5)["ok"]
+    assert c.programs.save_state() == before
+
+
+@pytest.mark.parametrize("after_send", [False, True])
+def test_auto_burn_rechecks_mask(connected, after_send):
+    c, t = connected({"burn_off_on_start": True}, v21=True, mode_mask=1)
+    assert wait_for(lambda: c.snapshot()["programmes_supported"])
+    before = len(t.writes)
+    running = bytearray(IDLE)
+    running[10:13] = bytes((2, 1, 3))
+    running[-1] = sum(running[:-1]) & 255
+    details = bytearray(21)
+    details[18] = 0x82
+    t.status = bytes(running)
+
+    def powers():
+        return [d[7] for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+
+    def reports():
+        if not after_send:
+            t.on_frame(t.status)
+        t.on_frame(build_feaa(0x80, 3, bytes(details)))
+
+    if after_send:
+        c._loop.call_soon_threadsafe(t.on_frame, t.status)
+        assert wait_for(lambda: powers() == [1])
+    c._loop.call_soon_threadsafe(reports)
+    assert wait_for(lambda: c.snapshot()["state"]["phase"] == "running" and not c.snapshot()["programmes_supported"])
+    time.sleep(0.6)
+    assert powers() == ([1] if after_send else [])
+    assert c.programs.busy() == after_send
+    assert c.stop_heater(True)["ok"]
+    assert powers() == ([1, 0] if after_send else [0])
+
+
+def test_v21_automatic_burns_never_replace_stop_on_restricted_heater(connected):
+    c, t = connected({"burn_off_on_start": True, "burn_off_on_stop": True}, v21=True, mode_mask=6)
+    assert wait_for(lambda: c.snapshot(0)["caps"]["modes"] == ["temperature", "ventilation"])
+    running = bytearray(IDLE)
+    running[10:13] = bytes((2, 2, 21))
+    running[-1] = sum(running[:-1]) & 255
+    before = len(t.writes)
+    t.status = bytes(running)
+    assert wait_for(lambda: c.snapshot(0)["state"]["phase"] == "running")
+    assert not c.programs.busy()
+    assert c.stop_heater()["ok"]
+    runs = [d for d in t.writes[before:] if d[:2] == b"\xfe\xaa" and d[6] == 1]
+    assert [d[7] for d in runs] == [0]
 
 
 @pytest.mark.parametrize("family", [False, True])

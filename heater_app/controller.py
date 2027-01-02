@@ -11,8 +11,10 @@ import re
 import threading
 import time
 from collections import deque
+from contextvars import ContextVar
 from typing import Callable, Optional
 
+from . import support
 from .program_store import ProgramStore, deserialize_engine
 from .programs import ProgramEngine
 from .protocols import detect
@@ -55,8 +57,10 @@ FRAME_GAP_S = 0.15
 POWER_REVERSAL_S = 3.0
 NOT_FRESH = "Waiting for the first reading from the heater. Try again in a moment."
 STILL_RESPONDING = "The heater is still responding to the last start/stop. Try again in a moment."
+HEATER_CHANGED = "The heater changed. Check the current heater and try again."
 EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
 SLEEP_FINISH_S = 1.8
+NOTIFY_TIMEOUT_S = 10.0         # subscribing to the heater's readings; without a limit a lost answer hangs the app
 CONNECT_TIMEOUT_S = 45.0        # finding the heater (20 s) plus connecting (20 s), see transport.py
 STEP_CONFIRM_S = 3.0            # how long one level/target step may take to show in the readings
 STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
@@ -65,6 +69,7 @@ STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-o
 FACTORY_PIN = 1234
 CLOCK_SYNC_EVERY_S = 3600.0      # as AirHeaterBLE does; the other makers' apps do it at other times
 MAX_RECONNECT_DELAY_S = 15.0
+STATUS_WATCHDOG_S = 30.0        # connected, but no reading for this long: the link is treated as lost
 QUIET_EMERGENCY_S = 4.0         # no answer for this long during an emergency stop: reconnect
 STOP_UNCONFIRMED = ("The stop for {name} was not confirmed, so the heater may still be running. Check the "
                     "heater itself. The stop is saved and is sent when this app next connects to it.")
@@ -110,7 +115,9 @@ class HeaterController:
         self._program_store = program_store
         self._cmd_tasks: set = set()
         self._step_tasks: set = set()    # level/target changes being made step by step
+        self._programme_pending = None  # protocol, control and reading before an unconfirmed press
         self._step_unsettled = False     # a step was sent whose effect hasn't been seen
+        self._pressed = (0, 0.0)         # reading number and time of the last programme press
         self._emergency_epoch = 0        # bumped by every emergency stop
         self._awake = False
         self._factory = transport_factory or default_factory
@@ -119,12 +126,16 @@ class HeaterController:
         self._seq = 0
         self._seen_sig: Optional[tuple] = None   # what the last snapshot showed
         self._log: deque = deque(maxlen=2000)
+        self._events: deque = deque(maxlen=support.KEPT_EVENTS)     # the log without polls and bytes, for the support report
+        self._described = ""
         self._history: deque = deque(maxlen=3600)
         self._link = "idle"
         self._error: Optional[str] = None
         self._devices: list = []
         self._scanning = False
         self._device: Optional[dict] = None
+        self._action_owner = ContextVar("heater_action_owner", default=None)
+        self._burn_device = config.get("last_device")
         self._demo = False
         self._proto: Optional[Protocol] = None
         self._transport = None
@@ -155,8 +166,15 @@ class HeaterController:
         self._notice: Optional[str] = None     # about a programme saved by an earlier session
         self._quiet = False            # no questions while the heater's PIN is being changed
         self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="heater-ble")
+        self._thread = threading.Thread(target=self._run_loop, daemon=True, name="heater-ble")
         self._thread.start()
+
+    def _run_loop(self) -> None:
+        try:
+            self._loop.run_forever()
+        finally:
+            # Release the Windows completion port before interpreter teardown.
+            self._loop.close()
 
     # ------------------------------------------------------------------ public
     def snapshot(self, since: int = 0) -> dict:
@@ -175,6 +193,7 @@ class HeaterController:
                 "state": p.state.to_dict() if p else None,
                 "caps": p.capabilities().to_dict() if p else None,
                 "shown": shown(p, self.config),
+                "programmes_supported": p.supports_programmes() if p else False,
                 "open_modes": p.open_modes() if p else [], "stop_only": p.stop_only if p else None,
                 "status_age": round(time.monotonic() - self._status_at, 1) if self._status_at else None,
                 "fresh": self._fresh,
@@ -186,6 +205,8 @@ class HeaterController:
                 "notice": self._notice,
                 "last_device": self.config.get("last_device", ""),
                 "last_device_name": self.config.get("last_device_name", ""),
+                "burn_off_on_start": bool(self.config.get("burn_off_on_start")),
+                "burn_off_on_stop": bool(self.config.get("burn_off_on_stop")),
             }
 
     def _note_visible_changes(self) -> None:
@@ -211,20 +232,59 @@ class HeaterController:
         self._submit(self._scan(timeout))
         return {"ok": True}
 
+    def _switch_warning(self, address: str) -> Optional[str]:
+        # One programme slot. Replacing its owner would discard an unconfirmed ending.
+        with self._lock:
+            if self._device:
+                if self._demo or self._device["address"] == address:
+                    return None
+                pending = self.programs
+                name = self._device["name"]
+            else:
+                saved = self._program_store.load() if self._program_store else None
+                if not saved or saved["address"] == address:
+                    return None
+                pending = ProgramEngine(lambda: self.config)
+                try:
+                    pending.load_state(deserialize_engine(saved["engine"]))
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    return "Could not read the saved programme. Check the previous heater before switching."
+                name = saved.get("name") or "the previous heater"
+            # A connected heater can finish its active programme as part of switching.
+            # A disconnected one cannot, even if the restore hasn't started yet.
+            active = pending.active
+            if (pending.restore_owed() or
+                    (active and active.then == "restore" and active.restore is not None
+                     and (not self._device or self._link != "connected" or not self._fresh))):
+                return (f"Cannot switch heaters. {name} has not confirmed its previous setting. "
+                        "Reconnect to it to finish restoring the setting.")
+            if not pending.stop_owed():
+                return None
+        return (f"Cannot switch heaters. {name} may still be running. "
+                "Check it at the controller and reconnect to it to confirm the stop.")
+
     def connect(self, address: str, name: Optional[str] = None, resume: bool = False,
                 retry: bool = False) -> dict:
         """`retry`: keep trying until it works or the user cancels (automatic connects)."""
+        warning = self._switch_warning(address)
+        if warning:
+            self._set_error(warning)
+            return {"ok": False, "error": warning}
         self._submit(self._begin_connect(address, name or address, demo=False, resume=resume,
                                          retry=retry or resume))
         return {"ok": True}
 
     def start_demo(self) -> dict:
+        warning = self._switch_warning("DEMO")
+        if warning:
+            self._set_error(warning)
+            return {"ok": False, "error": warning}
         self._submit(self._begin_connect("DEMO", "Demo heater 8 kW", demo=True))
         return {"ok": True}
 
     def disconnect(self) -> dict:
         try:
-            self._submit(self._disconnect()).result(18)
+            self._submit(self._disconnect("you pressed Disconnect")).result(18)
         except Exception as e:  # pragma: no cover - best effort
             return {"ok": False, "error": _desc(e)}
         return {"ok": True}
@@ -289,10 +349,38 @@ class HeaterController:
     def clear_log(self) -> None:
         with self._lock:
             self._log.clear()
+            self._events.clear()
+
+    def report_events(self) -> list:
+        with self._lock:
+            return [list(e) for e in self._events]
+
+    def report_history(self) -> list:
+        with self._lock:
+            return list(self._history)
 
     def log_entries(self) -> list:
         with self._lock:
             return list(self._log)
+
+    def idle(self) -> bool:
+        with self._lock:
+            return self._device is None
+
+    def for_heater(self, address, action):
+        """Keep each concurrent bridge call bound to its original connection."""
+        with self._lock:
+            if not address or not self._device or self._device["address"] != address:
+                return {"ok": False, "error": HEATER_CHANGED}
+            token = self._action_owner.set(self._device)
+        try:
+            return action()
+        finally:
+            self._action_owner.reset(token)
+
+    def _target_changed(self):
+        owner = self._action_owner.get()
+        return owner is not None and owner is not self._device
 
     def power(self, on: bool) -> dict:
         on = bool(on)
@@ -309,7 +397,7 @@ class HeaterController:
         if last and last[0] != on and time.monotonic() - last[1] < POWER_REVERSAL_S:
             # e.g. a double-clicked Stop: never flip a combustion heater straight back
             return {"ok": False, "error": STILL_RESPONDING}
-        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off", override=True)
+        res = self._command(lambda p: p.cmd_power(on), "power on" if on else "power off", override=True, stop=not on)
         if res["ok"]:
             self._last_power = (on, time.monotonic())
             if on:
@@ -322,6 +410,8 @@ class HeaterController:
         if self._emergency_busy():
             return {"ok": False, "error": EMERGENCY_BUSY}
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
             epoch = self._emergency_epoch
@@ -332,6 +422,8 @@ class HeaterController:
         if not p.capabilities().supports_priming:
             return {"ok": False, "error": "Fuel pump priming is not supported by this heater."}
         if start:
+            if p.stop_only:
+                return {"ok": False, "error": p.stop_only}
             if busy:
                 return {"ok": False, "error": "Wait for the active programme to finish before priming."}
             if (p.state.error_code or 0) not in (0, *p.capabilities().prime_faults) or p.state.phase == "fault":
@@ -354,7 +446,7 @@ class HeaterController:
                 self._add_log("error", b"", f"{'prime pump' if start else 'stop priming'} failed: {msg}")
                 return {"ok": False, "error": msg}
             return {"ok": True}
-        return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming")
+        return self._command(lambda proto: proto.cmd_prime(start), "prime pump" if start else "stop priming", stop=not start)
 
     # user changes win over any running programme (turbo, burn-off, shutdown)
     def set_mode(self, mode: str) -> dict:
@@ -406,7 +498,8 @@ class HeaterController:
             if not math.isfinite(m) or m < 0 or m > 240:
                 return {"ok": False, "error": "Turbo duration must be between 0 and 240 minutes."}
             minutes = m or None
-        return self._program_call(lambda s, now: self.programs.start_turbo(s, now, minutes), "turbo")
+        return self._program_call(lambda p, now: self.programs.start_turbo(p.state, now, minutes),
+                                  "turbo", requires_level=True)
 
     def burn_off_now(self, minutes=None) -> dict:
         if minutes is not None:
@@ -418,16 +511,16 @@ class HeaterController:
                 return {"ok": False, "error": "Burn-off duration must be between 1 and 60 minutes."}
             minutes = m
         return self._program_call(
-            lambda s, now: self.programs.start_burn_off(s, now, minutes),
-            "burn-off")
+            lambda p, now: self.programs.start_burn_off(p.state, now, minutes),
+            "burn-off", requires_level=True)
 
     def stop_heater(self, skip_burn_off: bool = False) -> dict:
         """The Stop button: the shutdown sequence (burn-off first if enabled)."""
         return self._program_call(
-            lambda s, now: self.programs.request_stop(s, now, bool(skip_burn_off)), "stop")
+            lambda p, now: self.programs.request_stop(p.state, now, skip_burn_off or not p.can_auto_burn()), "stop")
 
     def cancel_program(self) -> dict:
-        return self._program_call(lambda s, now: self.programs.cancel(s, now), "cancel programme")
+        return self._program_call(lambda p, now: self.programs.cancel(p.state, now), "cancel programme")
 
     def emergency_stop(self) -> dict:
         """Fuel off now: cancels every programme and queued command, bypasses the latch
@@ -435,7 +528,10 @@ class HeaterController:
         with self._lock:
             p, link = self._proto, self._link
             known = self._device is not None
-        waiting = known and link in ("connecting", "detecting", "reconnecting")
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
+            waiting = known and (link in ("connecting", "detecting", "reconnecting")
+                                 or (link == "connected" and self._user_disconnect))
         if not waiting and (p is None or link != "connected"):
             return {"ok": False, "error": "Not connected to a heater."}
         if p is not None and p.controls_locked:
@@ -443,6 +539,8 @@ class HeaterController:
         if waiting:
             # can't send now: arm it so the stop goes out with the first reading after reconnect
             with self._lock:
+                if self._proto is not p or self._target_changed():
+                    return {"ok": False, "error": "The heater connection changed."}
                 self.programs.emergency_stop(time.monotonic())
                 self._emergency_epoch += 1
             self._loop.call_soon_threadsafe(self._cancel_commands)
@@ -464,6 +562,8 @@ class HeaterController:
             u = self.usage
             if u is None:
                 return {"ok": False, "error": "Connect to a heater first."}
+            if self._target_changed():
+                return {"ok": False, "error": HEATER_CHANGED}
             fn(u)
         return {"ok": True}
 
@@ -488,7 +588,7 @@ class HeaterController:
     def _offers(self, key: str) -> bool:
         with self._lock:
             p = self._proto
-            return (self._link == "connected" and p is not None and self._fresh and not p.controls_locked
+            return (self._link == "connected" and p is not None and self._fresh and not p.controls_locked and not p.stop_only
                     and any(s.key == key for s in p.capabilities().settings))
 
     def _tell_heater(self, res: dict, key: str, value: int, what: str) -> None:
@@ -529,9 +629,7 @@ class HeaterController:
         def apply(u: UsageTracker) -> None:
             u.set_rates(float(lph_min), float(lph_max))
             if self._proto is not None:
-                s = self._proto.state
-                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                u.rate_lph = u._rate_for(lvl)
+                u.refresh_rate(self._proto.state, *self._proto.capabilities().level_range)
         return self._usage_call(apply)
 
     def reset_run_total(self) -> dict:
@@ -552,9 +650,7 @@ class HeaterController:
                 return {"ok": True}
             u.set_fuel_type(fuel_type)
             if self._proto is not None:
-                s = self._proto.state
-                lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                u.rate_lph = u._rate_for(lvl)
+                u.refresh_rate(self._proto.state, *self._proto.capabilities().level_range)
         return {"ok": True}
 
     def reset_soot(self) -> dict:
@@ -572,11 +668,10 @@ class HeaterController:
                 self.usage.set_fuel_type(ft)
                 self.usage.tracking = bool(self.config.get("track_fuel_soot", True))
                 if p is not None:
-                    s = p.state
-                    lvl = int(max(1, min(10, s.gear or s.set_level or 5)))
-                    self.usage.rate_lph = self.usage._rate_for(lvl)
+                    self.usage.refresh_rate(p.state, *p.capabilities().level_range)
             if not bool(self.config.get("diagnostics_log", True)):
                 self._log.clear()
+                self._events.clear()
 
     def set_setting(self, key: str, value) -> dict:
         if self._emergency_busy():
@@ -612,10 +707,15 @@ class HeaterController:
         with self._lock:
             p, link, fresh = self._proto, self._link, self._fresh
             busy = self.programs.busy()
+            changed = self._target_changed()
+        if changed:
+            return {"ok": False, "error": HEATER_CHANGED}
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
         if not fresh:
             return {"ok": False, "error": NOT_FRESH}
+        if p.stop_only:
+            return {"ok": False, "error": p.stop_only}
         if not getattr(p.capabilities(), cap):
             return {"ok": False, "error": "This heater doesn't support that over Bluetooth."}
         if busy:
@@ -732,7 +832,7 @@ class HeaterController:
         if not self._thread.is_alive():
             return
         try:
-            self._submit(self._disconnect()).result(18)
+            self._submit(self._disconnect("the app closed")).result(18)
             self._submit(self._drain()).result(3)
         except Exception:
             pass
@@ -766,6 +866,16 @@ class HeaterController:
         with self._lock:
             self._log.append({"seq": self._next_seq(), "t": time.time(), "dir": direction,
                               "hex": bytes(data).hex(" "), "note": note})
+            if direction != "rx" and note and not (direction == "tx" and (note in support.POLLS or note.startswith("probe "))):
+                self._event({"tx": "Sent: ", "error": "Error: "}.get(direction, "") + note)
+
+    def _event(self, text: str) -> None:
+        if bool(self.config.get("diagnostics_log", True)):
+            p = self._proto
+            label = FAMILY_LABELS.get(p.family, p.family) if p else None
+            for name in ((self._device or {}).get("name"), self.config.get("last_device_name")):
+                text = support.hide_name(text, name, label)
+            self._events.append((time.time(), text))
 
     def _info(self, note: str) -> None:
         self._add_log("info", b"", note)
@@ -818,6 +928,10 @@ class HeaterController:
     async def _begin_connect(self, address: str, name: str, demo: bool, resume: bool = False,
                              retry: bool = False) -> None:
         """Single-flight: a new connect supersedes (and cleans up) any in progress."""
+        warning = self._switch_warning(address)
+        if warning:
+            self._set_error(warning)
+            return
         await self._cancel_connect()
         self._gen += 1
         self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume, retry=retry))
@@ -844,18 +958,29 @@ class HeaterController:
             same = bool(self._device) and self._device["address"] == address
         if not same and not resume:
             await self._finish_programs()  # leaving a heater: don't park it at full power
-            if self.programs.stop_owed() and self._device and not self._demo:
-                self._set_error(STOP_UNCONFIRMED.format(name=self._device["name"]))
+            if self.programs.restore_owed():
+                await self._await_confirmation()
+            warning = self._switch_warning(address)
+            if warning:
+                self._persist_program()
+                self._set_error(warning)
+                return
         elif self.usage is not None:
             self.usage.save()
         await self._teardown()
         if gen != self._gen:
             return
         with self._lock:
+            # A stop can arrive while the old BLE transport is closing. Reattach to its owner.
+            if not same and self._device and not self._demo and (self.programs.stop_owed() or self.programs.restore_owed()):
+                address, name = self._device["address"], self._device["name"]
+                same, demo, retry = True, False, True
+                self._info("Switch cancelled. Reconnecting to the original heater to confirm the programme ending.")
             self._link, self._error = "connecting", None
             self._device, self._demo = {"address": address, "name": name}, demo
             self._proto, self._status_at, self._fresh = None, None, False
             self._history.clear()
+            self._described = ""
             self._reassembler = self._make_reassembler(None)
         self._last_power = None
         self._last_heater_tank = None
@@ -904,7 +1029,7 @@ class HeaterController:
         """One attempt to connect and identify the heater. False: try again."""
         self._lost = False
         try:
-            chars = await asyncio.wait_for(t.connect(address, self._on_frame, self._on_disconnect),
+            chars = await asyncio.wait_for(t.connect(address, *self._link_callbacks(t)),
                                            CONNECT_TIMEOUT_S)
         except asyncio.CancelledError:
             await self._close(t)
@@ -998,7 +1123,7 @@ class HeaterController:
             try:
                 try:
                     if notify_uuid not in notifying:
-                        await t.start_notify(notify_uuid)
+                        await asyncio.wait_for(t.start_notify(notify_uuid), NOTIFY_TIMEOUT_S)
                         notifying.add(notify_uuid)
                 except asyncio.CancelledError:
                     raise
@@ -1061,6 +1186,13 @@ class HeaterController:
                     for f in backlog:
                         if proto.parse(f):
                             self._status_at, self._fresh = time.monotonic(), True
+                    # Bind automatic burns before the first live status can start a programme.
+                    if self._device and not self._demo:
+                        address = self._device["address"]
+                        if self._burn_device and self._burn_device != address:
+                            self.config["burn_off_on_start"] = False
+                            self.config["burn_off_on_stop"] = False
+                        self._burn_device = address
                     self._proto = proto
                 for f in proto.take_pending():
                     await self._write(write_uuid, f, "handshake")
@@ -1100,6 +1232,9 @@ class HeaterController:
         if p is not None:
             with self._lock:
                 ok = p.parse(data)
+                # FDIK can report a setting before power. Unknown power confirms neither on nor off.
+                if p.toggle_power and p.state.power_on is None:
+                    ok = False
                 actions = []
                 if ok:
                     note = "status"
@@ -1113,7 +1248,8 @@ class HeaterController:
                     if self.usage is not None:
                         burn_off_active = (self.programs.active is not None
                                            and self.programs.active.kind in ("burn_off", "shutdown"))
-                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=p.capabilities().level_range[1])
+                        low, top = p.capabilities().level_range
+                        self.usage.update(p.state, mono, burn_off_active=burn_off_active, top=top, low=low, wall=now)
                         self.usage.set_clock(p.clock_set)
                         self.usage.set_timers(getattr(p, "saved_timers", None))
                         own = heater_tank(p.state.settings)
@@ -1121,11 +1257,22 @@ class HeaterController:
                             if self._last_heater_tank not in (None, own[1]):       # changed at the heater
                                 self._sync_tank(self.usage, own[1])
                             self._last_heater_tank = own[1]
-                    actions = self.programs.tick(p.state, mono)
+                    # The pre-press reading can match a cancellation target while a step is in flight.
+                    pending = self._programme_pending
+                    waiting = (pending is not None and pending[0] is p
+                               and p.step_value(pending[1]) == pending[2] and self._press_open(p))
+                    actions = self.programs.tick(p.state, mono, allow_burn=p.can_auto_burn(),
+                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting)
+                    auto = self.programs.active if actions else None
+                    limits = p.capabilities().level_range if auto else None
                     epoch = self._emergency_epoch
                     busy = self.programs.busy()
                     v = p.state.voltage
-                    bad_v = v is not None and v < 5.0
+                    bad_v = support.blank_volts(v)       # a gap, not 0 V
+                    described = support.describe(p.state)
+                    if described != self._described:
+                        self._described = described
+                        self._event(described)
                     first_bad = bad_v and not self._voltage_ignored
                     self._voltage_ignored = bad_v
                     if first_bad:
@@ -1135,7 +1282,7 @@ class HeaterController:
                         s = p.state
                         self._history.append({
                             "seq": self._next_seq(), "t": now, "cabin": s.cabin_temp,
-                            "case": None if bad_v and not s.case_temp else s.case_temp, "voltage": None if bad_v else s.voltage,
+                            "case": None if bad_v and s.case_temp in (0, -17.8) else s.case_temp, "voltage": None if bad_v else s.voltage,
                             "target": s.set_temp if s.mode == "temperature" else None})
                 pending = p.take_pending()
                 problem = p.problem
@@ -1144,7 +1291,7 @@ class HeaterController:
             if ok:
                 self._keep_awake(busy)
             if actions:
-                self._spawn(self._run_program_actions(p, actions, "programme", epoch))
+                self._spawn(self._run_program_actions(p, actions, "programme", epoch, auto, limits))
             elif ok:
                 self._auto_sync_clock(p, epoch)
             if problem and problem != self._error:
@@ -1159,7 +1306,7 @@ class HeaterController:
         controls the heater goes first: this waits for a reading with nothing else to do."""
         with self._lock:
             if (time.monotonic() < self._clock_due or self._link != "connected" or not self.config.get("auto_sync_clock")
-                    or p.controls_locked or self.programs.emergency_active() or p.state.phase == "priming"):
+                    or p.controls_locked or p.stop_only or self.programs.emergency_active() or p.state.phase == "priming"):
                 return
             self._clock_due = time.monotonic() + CLOCK_SYNC_EVERY_S
             if not any(s.key == "sync_clock" for s in p.capabilities().settings):
@@ -1205,8 +1352,8 @@ class HeaterController:
                     self._on_disconnect()
                     return
                 await self._resend_emergency(p)
-            if quiet > 30.0:
-                self._info("No reply from the heater for 30 s — reconnecting…")
+            if quiet > STATUS_WATCHDOG_S:
+                self._info(f"No reply from the heater for {STATUS_WATCHDOG_S:.0f} s — reconnecting…")
                 self._on_disconnect()      # the reconnect closes the old link first
                 return
             try:
@@ -1235,9 +1382,27 @@ class HeaterController:
         except Exception as e:
             self._add_log("error", b"", f"Emergency stop: {_desc(e)}")
 
+    def _link_callbacks(self, transport):
+        # Reconnect reuses the transport. Only the current subscription can confirm power.
+        token = self._link_token = object()
+
+        def current():
+            return self._link_token is token and self._transport is transport and not self._user_disconnect
+
+        def frame(raw):
+            if current():
+                self._on_frame(raw)
+
+        def disconnected():
+            if current():
+                self._on_disconnect()
+
+        return frame, disconnected
+
     def _on_disconnect(self) -> None:
         if self._user_disconnect or self._transport is None:
             return
+        self._link_token = None
         self._lost = True              # whoever is setting this link up must not call it connected
         with self._lock:
             if self._link == "detecting":
@@ -1273,10 +1438,14 @@ class HeaterController:
             await self._close(t)       # never leave the old session holding the heater's only slot
             self._lost = False
             try:
-                await asyncio.wait_for(t.connect(dev["address"], self._on_frame, self._on_disconnect),
+                await asyncio.wait_for(t.connect(dev["address"], *self._link_callbacks(t)),
                                        CONNECT_TIMEOUT_S)
                 if p is not None:
-                    await t.start_notify(p.notify_uuid)
+                    if p.toggle_power:
+                        with self._lock:
+                            p.state.power_on = None
+                            self._fresh = False
+                    await asyncio.wait_for(t.start_notify(p.notify_uuid), NOTIFY_TIMEOUT_S)
                     for f in p.handshake():
                         await self._write(p.write_uuid, f, "handshake")
                         await asyncio.sleep(FRAME_GAP_S)
@@ -1303,9 +1472,12 @@ class HeaterController:
 
     # commands -------------------------------------------------------------
     def _command(self, builder, label: str, epoch: Optional[int] = None, override: bool = False,
-                 run=None, timeout_s: float = 0.0) -> dict:
+                 run=None, timeout_s: float = 0.0, stop: bool = False) -> dict:
+        """stop: it ends something, so a heater that can only be stopped takes it too."""
         replaces = override or epoch is not None     # a user or programme change, not a heater setting
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link = self._proto, self._link
             if epoch is None:
                 epoch = self._emergency_epoch
@@ -1319,8 +1491,13 @@ class HeaterController:
             fresh = self._fresh
         if not fresh:  # never build a command from unknown or stale heater state
             return {"ok": False, "error": NOT_FRESH}
+        if p.stop_only and not stop:
+            return {"ok": False, "error": p.stop_only}
         if override:
-            self._override()
+            with self._lock:
+                if self._proto is not p or self._target_changed():
+                    return {"ok": False, "error": "The heater connection changed."}
+                self._override()
         if replaces:
             self._loop.call_soon_threadsafe(self._cancel_steps)
         fut = self._submit(run(p, epoch) if run else self._run_command(p, builder, label, epoch))
@@ -1341,7 +1518,8 @@ class HeaterController:
             return {"ok": False, "error": msg}
         return {"ok": True}
 
-    async def _run_command(self, p: Protocol, builder, label: str, epoch: Optional[int] = None) -> None:
+    async def _run_command(self, p: Protocol, builder, label: str, epoch: Optional[int] = None,
+                           programme_range=None, programme_actions=(), auto=None) -> None:
         if self._cmd_lock is None:
             self._cmd_lock = asyncio.Lock()
         task = asyncio.current_task()
@@ -1350,18 +1528,48 @@ class HeaterController:
             async with self._cmd_lock:  # one command's frames never interleave with another's
                 if epoch is not None and epoch != self._emergency_epoch:
                     raise RuntimeError("Cancelled by the emergency stop.")
-                with self._lock:
-                    frames = builder(p)
+                if self._proto is not p:
+                    raise RuntimeError("The heater connection changed.")
+                if auto is not None:
+                    with self._lock:
+                        if self.programs.active is not auto:
+                            raise RuntimeError("The automatic burn was cancelled or replaced.")
+                        if (not self._fresh or self._link != "connected" or p.state.phase != "running"
+                                or not p.can_auto_burn() or p.capabilities().level_range != programme_range):
+                            # Only discard the unsent automatic start that still owns this request.
+                            self.programs.user_override()
+                            self._persist_program()
+                            raise RuntimeError("Heating controls changed before automatic burn.")
+                if programme_actions and programme_actions[0][0] == "level" and not p.can_auto_burn():
+                    if ("power", False) not in programme_actions:
+                        raise RuntimeError("Level control is unavailable for the programme.")
+                    # A V2.1 restore can itself carry power-on. Only the stop is still eligible.
+                    with self._lock:
+                        frames = p.cmd_power(False)
+                elif self._relative_action(p, programme_actions):
+                    frames = await self._relative_programme(p, programme_actions, label, epoch)
+                else:
+                    with self._lock:
+                        frames = builder(p)
                 try:
                     for i, frame in enumerate(frames):
                         if i:
                             await asyncio.sleep(0.25)
+                        if self._proto is not p:
+                            raise RuntimeError("The heater connection changed.")
+                        if programme_range is not None and (
+                            not self._fresh or p.controls_locked or p.stop_only or not p.supports_programmes()
+                            or p.capabilities().level_range != programme_range
+                        ):
+                            raise RuntimeError("Heating controls changed during the programme request.")
                         p.note_sending(frame)
                         await self._write(p.write_uuid, frame, label)
                 except BaseException:
                     p.commands_cancelled()
                     raise
             await asyncio.sleep(0.3)
+            if self._proto is not p:
+                return
             try:  # just to refresh the readings sooner: never makes the command 'fail'
                 await self._write(p.write_uuid, p.status_request(), "status request")
             except Exception as e:
@@ -1540,6 +1748,129 @@ class HeaterController:
             self._cmd_tasks.discard(task)
             self._step_tasks.discard(task)
 
+    @staticmethod
+    def _relative_action(p, actions):
+        if not actions:
+            return None
+        kind, value = actions[0]
+        kind = "temperature" if kind == "temp" else kind
+        return (kind, value) if kind in p.stepped else None
+
+    async def _relative_programme(self, p, actions, label, epoch):
+        """Inside the command lock. Only a confirmed step may precede another or a start."""
+        kind, value = self._relative_action(p, actions)
+        stopping = ("power", False) in actions
+        task = asyncio.current_task()
+        if not stopping:
+            self._step_tasks.add(task)
+        try:
+            # Never let an optional restore hold up Stop on a silent controller.
+            if stopping:
+                try:
+                    if not self._press_open(p):
+                        await asyncio.wait_for(self._programme_steps(p, kind, value, label, epoch), 1.0)
+                except Exception as exc:
+                    self._info(f"Restore unconfirmed before Stop: {_desc(exc)}")
+            else:
+                owner = self.programs.active
+                try:
+                    await self._programme_steps(p, kind, value, label, epoch, owner)
+                except Exception as exc:
+                    with self._lock:
+                        if (owner is None or self.programs.active is not owner
+                                or self._proto is not p or epoch != self._emergency_epoch):
+                            raise
+                        # Preserve the owed ending after a possible partial change.
+                        self.programs.cancel(p.state, time.monotonic())
+                        if owner.kind != "shutdown":
+                            raise
+                        self._info(f"Skipping shutdown burn and sending Stop: {_desc(exc)}")
+                        self._last_power = (False, time.monotonic())
+                        return self._frames_for(p, [("power", False)])
+            with self._lock:
+                if self._proto is not p or epoch != self._emergency_epoch:
+                    raise RuntimeError("The heater connection or command changed.")
+                return self._frames_for(p, actions[1:])
+        finally:
+            self._step_tasks.discard(task)
+
+    def _press_open(self, p) -> bool:
+        """Whether the last press may still be on its way into the readings. Several readings after
+        the time a step may take settle it: it was lost, or had no effect."""
+        seq, at = self._pressed
+        if (self._step_unsettled and p.step_sequence(self._status_seq) - seq >= 3
+                and time.monotonic() - at >= STEP_CONFIRM_S - 0.05):
+            self._step_unsettled = False
+        return self._step_unsettled
+
+    async def _programme_steps(self, p, kind, value, label, epoch, owner=None):
+        with self._lock:
+            target = p.step_target(kind, value)
+            initial_power = p.state.power_on
+        if self._programme_pending == (p, kind, target) and self._press_open(p):
+            await self._wait_status(p, lambda pr: pr.step_value(kind) != target or not self._press_open(pr),
+                                    self._status_seq, STEP_CONFIRM_S, 0.3)
+        moved = retried = False
+        for _ in range(200):
+            with self._lock:
+                now = p.step_value(kind)
+                if owner is not None and self.programs.active is not owner:
+                    raise RuntimeError("The programme was cancelled or replaced.")
+                if (self._proto is not p or epoch != self._emergency_epoch or not self._fresh
+                        or self._link != "connected" or p.controls_locked or p.stop_only
+                        or p.state.power_on != initial_power or now is None
+                        or p.state.phase in ("cooldown", "shutting_down", "fault", "ventilation", "priming", "cleaning")
+                        or (kind == "level" and not p.supports_programmes())
+                        or target != p.step_target(kind, value)):
+                    raise RuntimeError("Heating controls changed during the programme request.")
+                # A finishing retry can run seconds later on the same stale reading.
+                if self._programme_pending == (p, kind, now) and self._press_open(p):
+                    raise RuntimeError("Waiting for the previous programme step to be confirmed.")
+                if now == target:
+                    return
+                seq = self._status_seq
+                delta = 1 if target > now else -1
+                frame = p.cmd_step(kind, delta > 0)
+                self._programme_pending = (p, kind, now)
+                self._pressed = (p.step_sequence(seq), time.monotonic())
+                self._step_unsettled = True
+            await self._write(p.write_uuid, frame, label)
+            confirmed = await self._wait_status(
+                p, lambda pr: pr.step_value(kind) != now or pr.state.power_on != initial_power,
+                seq, STEP_CONFIRM_S, 0.3)
+            # The first changed reading can acknowledge the original press alone.
+            # Observe the retry too before declaring success or stepping again.
+            if retried and confirmed:
+                after = self._status_seq
+                observed = p.step_sequence(after)
+                settled = await self._wait_status(
+                    p, lambda pr: pr.step_sequence(self._status_seq) - observed >= 3,
+                    after, STEP_CONFIRM_S, 0.3)
+                if not settled:
+                    raise RuntimeError("Could not verify the level after retrying. Check the heater.")
+            with self._lock:
+                value_now = p.step_value(kind)
+                if (confirmed and p.state.power_on == initial_power
+                        and (value_now == now + delta or (retried and value_now == now + 2 * delta))):
+                    self._step_unsettled = False
+                    self._programme_pending = None
+                    moved, retried = True, False
+                    continue
+                if confirmed or self._press_open(p):
+                    # Readings from before the silence prove nothing: count from here.
+                    self._pressed = (p.step_sequence(self._status_seq), self._pressed[1])
+                    raise RuntimeError(f"The heater did not confirm the expected {kind} step. Check its current setting.")
+                if not retried:                # it answers, but didn't move: the press may have been lost
+                    retried = True
+                    continue
+                if delta > 0:
+                    p.note_step_limit(kind, now)
+                    if moved:                  # as high as this heater goes
+                        return
+                    raise RuntimeError(f"The heater stayed at {kind} {now}, which may be its highest.")
+                raise RuntimeError(f"The heater stayed at {kind} {now}.")
+        raise RuntimeError("Too many programme steps.")
+
     def _cancel_steps(self) -> None:
         for task in list(self._step_tasks):
             task.cancel()
@@ -1568,8 +1899,11 @@ class HeaterController:
                     frames += p.cmd_power(bool(value))
                     s.power_on, s.phase = bool(value), ("self_test" if value else "cooldown")
                 elif kind == "level":
-                    frames += p.cmd_level(int(value))
-                    s.mode, s.set_level = "level", int(value)
+                    # A subsequent power frame repeats this level on some controllers.
+                    low, high = p.capabilities().level_range
+                    level = max(low, min(high, int(value)))
+                    frames += p.cmd_level(level)
+                    s.mode, s.set_level = "level", level
                 elif kind == "temp":
                     frames += p.cmd_temp(float(value))
                     s.mode, s.set_temp = "temperature", float(value)
@@ -1580,8 +1914,10 @@ class HeaterController:
         finally:
             p.state = real
 
-    def _program_call(self, fn, label: str) -> dict:
+    def _program_call(self, fn, label: str, *, requires_level: bool = False) -> dict:
         with self._lock:
+            if self._target_changed():
+                return {"ok": False, "error": "The heater connection changed."}
             p, link, fresh = self._proto, self._link, self._fresh
         if link != "connected" or p is None:
             return {"ok": False, "error": "Not connected to a heater."}
@@ -1592,13 +1928,22 @@ class HeaterController:
         with self._lock:
             if self.programs.emergency_active():
                 return {"ok": False, "error": EMERGENCY_BUSY}
+            if p is not self._proto:
+                return {"ok": False, "error": "The heater connection changed."}
+            # Check before starting a programme. Stop and cancellation must remain available.
+            if requires_level and (p.stop_only or not p.supports_programmes()):
+                return {"ok": False, "error": p.stop_only or "This programme requires manual heating levels."}
             saved = self.programs.save_state()
             try:
-                actions = fn(p.state, time.monotonic())
-                frames = self._frames_for(p, actions) if actions else []
+                actions = fn(p, time.monotonic())
+                relative = self._relative_action(p, actions)
+                if relative and ("power", False) not in actions and p.step_value(relative[0]) is None:
+                    raise ValueError(f"Switch to {relative[0]} mode and wait for the heater to report it first.")
+                frames = self._frames_for(p, actions) if actions and not relative else []
             except ValueError as e:  # e.g. not during fan-only / cool-down / shutdown, or invalid step
                 self.programs.load_state(saved)
                 return {"ok": False, "error": str(e)}
+            programme_range = p.capabilities().level_range if requires_level else None
             powers = [bool(v) for k, v in actions if k == "power"]
             last = self._last_power
             if True in powers and last and not last[0] and time.monotonic() - last[1] < POWER_REVERSAL_S:
@@ -1610,16 +1955,22 @@ class HeaterController:
         # From here on never roll the engine back: frames may have gone out, and the engine
         # re-sends stops/restores until the heater matches, and drops starts that never
         # happened. (Rolling back once erased an emergency stop pressed mid-call.)
-        res = self._command(lambda _proto: frames, label, epoch)
+        async def dispatch(current, command_epoch):
+            if current is not p:
+                raise RuntimeError("The heater connection changed.")
+            await self._run_command(p, lambda _: frames, label, command_epoch, programme_range, actions)
+
+        res = self._command(None, label, epoch, run=dispatch, timeout_s=STEP_TIMEOUT_S if relative else 0, stop=True)
         if res["ok"] and powers:
             self._last_power = (powers[-1], time.monotonic())
         self._persist_program()
         return res
 
     async def _run_program_actions(self, p: Protocol, actions, label: str,
-                                   epoch: Optional[int] = None) -> None:
+                                   epoch: Optional[int] = None, auto=None, limits=None) -> None:
         try:
-            await self._run_command(p, lambda proto: self._frames_for(proto, actions), label, epoch)
+            await self._run_command(p, lambda proto: self._frames_for(proto, actions), label, epoch,
+                                    limits, actions, auto)
             powers = [bool(v) for k, v in actions if k == "power"]
             if powers:
                 self._last_power = (powers[-1], time.monotonic())
@@ -1630,6 +1981,8 @@ class HeaterController:
 
     async def _emergency(self, p: Protocol) -> None:
         with self._lock:
+            if p is not self._proto:
+                raise RuntimeError("The heater connection changed.")
             self._emergency_epoch += 1     # anything queued before this point is void
             self.programs.emergency_stop(time.monotonic())
         self._cancel_commands()            # nothing queued may follow the stop
@@ -1640,7 +1993,7 @@ class HeaterController:
             except ValueError:             # e.g. HeaterCC: a stop toggle is already on its way
                 frames = []
         self._last_power = (False, time.monotonic())
-        self._info("EMERGENCY STOP: fuel off and every programme cancelled. "
+        self._info("EMERGENCY STOP: sending fuel off, every programme cancelled. "
                    "The fan keeps running to cool the heater.")
         for frame in frames:
             p.note_sending(frame)
@@ -1707,14 +2060,14 @@ class HeaterController:
             return (p is not None and p.kind in ("turbo", "burn_off")
                     and p.duration_s is not None and not self.programs.emergency_active())
 
-    async def _disconnect(self) -> None:
+    async def _disconnect(self, why: str) -> None:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
+        if self._device is None and self._link == "idle":
+            return  # A second disconnect during shutdown must not clear a saved ending.
         unconfirmed = None
         if self._has_timed_programme() and not self._demo:
             self._persist_program()
-            if self.usage is not None:
-                self.usage.save()
             self._keep_awake(False)
         else:
             await self._finish_programs()
@@ -1727,9 +2080,14 @@ class HeaterController:
                 self._program_store.clear()
         await self._teardown()
         with self._lock:
+            if self._device and not self._demo and self.programs.stop_owed():
+                self._persist_program()
+                unconfirmed = STOP_UNCONFIRMED.format(name=self._device["name"])
+            if self.usage is not None:
+                self.usage.save()
             self._link, self._proto, self._device = "idle", None, None
             self._demo, self._status_at, self._fresh = False, None, False
             self._last_heater_tank = None
-        self._info("Disconnected")
+        self._info(f"Disconnected: {why}")
         if unconfirmed:
             self._set_error(unconfirmed)

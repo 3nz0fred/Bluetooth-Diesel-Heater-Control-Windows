@@ -25,6 +25,7 @@ MAX_LEVEL = 10
 OFF_PHASES = ("cooldown", "standby", "off", "priming", "shutting_down")
 EMERGENCY_RETRY_S = 1.0
 EMERGENCY_MAX_ATTEMPTS = 10
+TOGGLE_MAX_ATTEMPTS = 5       # one start/stop button: each press must wait 6 s for its answer
 EMERGENCY_WATCH_S = 8.0       # keep watching for a start that was already on its way
 EMERGENCY_SHOW_S = {"confirmed": 30.0, "failed": 300.0}
 FINISH_RETRY_S = 5.0
@@ -184,6 +185,9 @@ class ProgramEngine:
                 or bool(f and f["kind"] == "stop" and f["state"] == "running")
                 or bool(self.active and self.active.then == "stop"))
 
+    def restore_owed(self) -> bool:
+        return self._pending_restore() is not None
+
     def retry_owed(self, now: float) -> None:
         """Resumed in a new session: an unconfirmed or failed ending gets its full number of tries again."""
         if self.emergency_active():
@@ -215,7 +219,8 @@ class ProgramEngine:
             self._start_at = None
         return self._start_at is not None
 
-    def _finish_tick(self, s: HeaterState, now: float) -> List[Action]:
+    def _finish_tick(self, s: HeaterState, now: float, confirm_restore: bool = True,
+                     toggle_waiting: Optional[bool] = None) -> List[Action]:
         f = self._finishing
         if not f or f["state"] == "failed":
             return []
@@ -224,11 +229,11 @@ class ProgramEngine:
         elif not is_heating(s):
             done = True  # stopped elsewhere: a restore now could restart some heaters
         else:
-            done = _matches(s, f["action"])
+            done = confirm_restore and _matches(s, f["action"])
         if done:
             self._finishing = None
             return []
-        if now - f["last"] < FINISH_RETRY_S:
+        if now - f["last"] < FINISH_RETRY_S or (f["kind"] == "stop" and toggle_waiting):
             return []
         if f["attempts"] >= FINISH_MAX_ATTEMPTS:
             f["state"] = "failed"
@@ -247,7 +252,10 @@ class ProgramEngine:
             self._burned_this_cycle = False
         return started
 
-    def tick(self, s: HeaterState, now: float) -> List[Action]:
+    def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True,
+             confirm_restore: bool = True, toggle_waiting: Optional[bool] = None) -> List[Action]:
+        """toggle_waiting: None, or for a heater whose start and stop are one button, whether its last press is
+        still unanswered. No stop can go out then, so it doesn't use up a try."""
         e = self._emergency
         if e and e["state"] == "sending":
             self._seen, self._was_running = True, s.phase == "running"
@@ -255,7 +263,9 @@ class ProgramEngine:
                 if now - e["at"] >= EMERGENCY_WATCH_S:
                     e.update(state="confirmed", at=now)
                 return []
-            if e["attempts"] >= EMERGENCY_MAX_ATTEMPTS:
+            if toggle_waiting:
+                return []
+            if e["attempts"] >= (EMERGENCY_MAX_ATTEMPTS if toggle_waiting is None else TOGGLE_MAX_ATTEMPTS):
                 e.update(state="failed", at=now)
                 return []
             if now - e["last"] >= EMERGENCY_RETRY_S:
@@ -265,7 +275,7 @@ class ProgramEngine:
             return []
 
         self._start_pending(s, now)
-        actions = self._finish_tick(s, now)
+        actions = self._finish_tick(s, now, confirm_restore, toggle_waiting)
         self._cool_from = (self._cool_from if self._cool_from is not None else s.case_temp) \
             if s.phase == "cooldown" else None
 
@@ -286,7 +296,7 @@ class ProgramEngine:
                     actions += self._finish(p, now)
 
         started = self._note_running(s)
-        if (started and not self._burned_this_cycle and self._settings().get("burn_off_on_start")
+        if (started and allow_burn and not self._burned_this_cycle and self._settings().get("burn_off_on_start")
                 and s.mode != "start_stop" and self.active is None and not actions and not self._finishing):
             self._burned_this_cycle = True
             actions += self.start_burn_off(s, now, reason="start")

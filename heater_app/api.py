@@ -2,22 +2,23 @@
 Every return value must be JSON-serialisable."""
 from __future__ import annotations
 
+import platform
 import re
 import time
 import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config
+from . import APP_NAME, BUILD_DATE, LICENSE, REVISION, __version__, config, support
 
 CREDENTIALS = ("pin", "neo_password", "mac_override")
 PUBLIC = ("get_snapshot", "scan", "connect", "start_demo", "disconnect", "power", "set_mode",
           "set_level", "set_temp", "set_setting", "set_timers", "scene", "change_pin", "factory_reset", "prime_pump", "clear_error", "get_config", "set_config",
-          "export_log", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
+          "log_text", "export_log", "support_report", "save_support_report", "clear_log", "app_info", "third_party_notices", "open_url", "set_dark_titlebar",
           "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop",
           "refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "reset_run_total",
           "set_fuel_type", "reset_soot",
-          "get_update_state", "check_updates", "download_update", "cancel_update", "install_update")
+          "get_update_state", "set_beta_updates", "check_updates", "download_update", "cancel_update", "install_update")
 _MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}(?::|-)){3}([0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2}(?::|-)[0-9A-Fa-f]{2})\b")
 # Some heaters carry their address in their name, such as BYD-AABBCCDDEEFF (but leave UUIDs alone).
 _BARE_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{4}-)[0-9A-Fa-f]{6,}([0-9A-Fa-f]{6})(?![0-9A-Fa-f])")
@@ -42,6 +43,9 @@ def _redact_hcalory_pin(hex_str: str) -> str:
 def _redact_rx_hex(hex_str: str) -> str:
     """Replies that repeat a PIN or password: Hcalory's sign-in and Sunster Neo's settings."""
     parts = _redact_hcalory_pin(hex_str).split()
+    if len(parts) > 2 and parts[0].lower() == "5d" and int(parts[1], 16) == len(parts) - 2:     # a Neo's serial number
+        hide = range(3, 11) if len(parts) >= 23 else range(2, len(parts))
+        return " ".join("**" if i in hide or i >= len(parts) - 2 else x for i, x in enumerate(parts))
     if len(parts) >= 23 and parts[0].lower() == "5c" and int(parts[1], 16) == len(parts) - 2:
         for i in (17, 18, 19, 20, -2, -1):       # the check bytes would give it away
             parts[i] = "**"
@@ -74,9 +78,21 @@ class Api:
         self._save = save
         self._export_dir = Path(export_dir) if export_dir else Path.home() / "Documents" / "Bluetooth Diesel Heater Control"
         self._updater = updater
+        self._report = ""    # the support report last shown
         self._window = None  # set by main for title-bar theming
 
     # -- heater -------------------------------------------------------------
+    FIGURES = ("refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "reset_run_total", "reset_soot")
+
+    def heater_action(self, address, method, args):
+        """Every action on one heater comes through here, with the address it was meant for."""
+        if method in self.FIGURES and not address and self._c.idle():
+            return getattr(self, method)(*args)              # the last heater's figures, with nothing connected
+        if method not in self.FIGURES + ("set_timers", "scene", "change_pin", "factory_reset", "power", "set_mode", "set_level", "set_temp", "set_setting", "prime_pump",
+                          "turbo", "burn_off_now", "stop_heater", "cancel_program", "emergency_stop"):
+            return {"ok": False, "error": "Unknown heater action."}
+        return self._c.for_heater(address, lambda: getattr(self, method)(*args))
+
     def get_snapshot(self, since=0):
         return self._c.snapshot(since)
 
@@ -220,19 +236,44 @@ class Api:
         return {"ok": True}
 
     # -- diagnostics ----------------------------------------------------------
+    def log_text(self):
+        """The log as it is copied and exported, without what identifies the heater or opens it."""
+        snap = self._c.snapshot(0)
+        state = snap.get("state")
+        if state and state.get("info"):
+            state = {**state, "info": {k: "**" if k in support.PRIVATE_INFO else v for k, v in state["info"].items()}}
+        lines = [f"{APP_NAME} {__version__} (revision {REVISION}) diagnostics log",
+                 f"Device: {_redact_mac(str(snap.get('device')))}", f"Protocol: {snap.get('family_label')}",
+                 f"State: {state}", ""]
+        for e in self._c.log_entries():
+            stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
+            hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else _redact_rx_hex(e["hex"])
+            lines.append(f"{stamp}  {e['dir'].upper():5}  {hx:<150}  {_redact_mac(e['note'])}".rstrip())
+        return {"ok": True, "text": "\n".join(lines) + "\n"}
+
     def export_log(self):
         try:
             self._export_dir.mkdir(parents=True, exist_ok=True)
             path = self._export_dir / time.strftime("heater-log-%Y%m%d-%H%M%S.txt")
-            snap = self._c.snapshot(0)
-            lines = [f"{APP_NAME} {__version__} (revision {REVISION}) diagnostics log",
-                     f"Device: {_redact_mac(str(snap.get('device')))}", f"Protocol: {snap.get('family_label')}",
-                     f"State: {snap.get('state')}", ""]
-            for e in self._c.log_entries():
-                stamp = time.strftime("%H:%M:%S", time.localtime(e["t"])) + f".{int(e['t'] % 1 * 1000):03d}"
-                hx = _redact_tx_hex(e["hex"]) if e["dir"] == "tx" else _redact_rx_hex(e["hex"])
-                lines.append(f"{stamp}  {e['dir'].upper():5}  {hx:<150}  {_redact_mac(e['note'])}".rstrip())
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            path.write_text(self.log_text()["text"], encoding="utf-8")
+            return {"ok": True, "path": str(path)}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def support_report(self):
+        recording = bool(self._cfg.get("diagnostics_log", True))
+        self._report = support.report(self._c.snapshot(0), self._c.report_history(), self._c.report_events(), __version__, REVISION,
+                                      f"Windows {platform.version()}", time.time(), recording)
+        return {"ok": True, "text": self._report}
+
+    def save_support_report(self):
+        """Saves exactly what was shown."""
+        if not self._report:
+            return {"ok": False, "error": "Open the report first."}
+        try:
+            self._export_dir.mkdir(parents=True, exist_ok=True)
+            path = self._export_dir / time.strftime("heater-support-%Y%m%d-%H%M%S.txt")
+            path.write_text(self._report, encoding="utf-8", newline="\n")
             return {"ok": True, "path": str(path)}
         except OSError as e:
             return {"ok": False, "error": str(e)}
@@ -260,6 +301,9 @@ class Api:
         if self._updater is None:
             return {"state": "idle", "current_version": __version__, "supported": False, "error": None}
         return self._updater.snapshot()
+
+    def set_beta_updates(self, enabled, acknowledgement=False):
+        return self._updater.set_beta(enabled, acknowledgement) if self._updater else {"ok": False}
 
     def check_updates(self, silent=False):
         if self._updater is None:

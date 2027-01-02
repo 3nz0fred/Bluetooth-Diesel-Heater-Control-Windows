@@ -1,4 +1,4 @@
-"""HeaterCC and FDIK have one button for start and stop, so a second Stop must never start the heater (twin of OneButtonStopTest.kt)."""
+"""HeaterCC and FDIK have one button for start and stop, so a second Stop must never start the heater (twin of RepeatedStopTest.kt)."""
 import asyncio
 import time
 

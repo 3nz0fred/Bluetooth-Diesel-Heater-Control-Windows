@@ -331,6 +331,7 @@
 
         <div class="sheet" id="programSheet">
           <h2><svg class="ico h-ico"><use href="#i-burn"/></svg>Burn-off and turbo</h2>
+          <p class="muted small">Connecting to a different heater turns off both automatic burn-off options. Enable them again only if you want them on that heater.</p>
           <p class="muted small">Burn-off runs the heater at full power to clear soot. Keep the app open and the PC awake while it runs. If the PC goes to sleep, the app first puts the heater back to your setting (or stops it, for a shutdown).</p>
           <div class="row">
             <div class="row-text"><span class="row-label">Burn-off length (1–60 min)</span></div>
@@ -401,7 +402,7 @@
             </div>
             <div class="row row-stack track-only">
               <div class="row-text"><span class="row-label">Fuel type</span>
-                <span class="row-help" id="fuelTypeHelp">Adjusts runtime estimate, fuel weight, and soot profile.</span></div>
+                <span class="row-help" id="fuelTypeHelp">Sets the weight of the fuel and its colour in the tank.</span></div>
               <div class="choice-chips" id="fuelTypeChips" role="radiogroup" aria-label="Fuel type">
                 <button class="choice-chip" type="button" data-fuel-type="diesel">Diesel</button>
                 <button class="choice-chip" type="button" data-fuel-type="red_diesel">Red Diesel</button>
@@ -506,10 +507,10 @@
             </div>
             <div class="row" id="rateRow" hidden>
               <div class="row-text"><span class="row-label" id="rateLabel">Fuel use (litres per hour)</span>
-                <span class="row-help" id="rateHelp">At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.</span></div>
+                <span class="row-help" id="rateHelp">At minimum and maximum power. Most 5 kW and “8 kW” heaters: 0.13 to 0.40.</span></div>
               <div class="row-ctl">
                 <input class="input input-sm" id="lphMin" inputmode="decimal" aria-label="Litres per hour at level 1">
-                <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at level 10">
+                <input class="input input-sm" id="lphMax" inputmode="decimal" aria-label="Litres per hour at maximum power">
               </div>
             </div>
           </details>
@@ -556,7 +557,8 @@
         <div class="head-actions">
           <label class="check"><input type="checkbox" id="cfgDiagLog"> Keep a log</label>
           <label class="check"><input type="checkbox" id="showPolls" checked> Include status polling</label>
-          <button class="btn btn-quiet btn-small" id="copyLog"><svg class="ico"><use href="#i-copy"/></svg>Copy</button>
+          <button class="btn btn-primary btn-small" id="supportReport">Support report</button>
+          <button class="btn btn-quiet btn-small" id="copyLog"><svg class="ico"><use href="#i-copy"/></svg>Copy log</button>
           <button class="btn btn-quiet btn-small" id="exportLog"><svg class="ico"><use href="#i-download"/></svg>Export log</button>
           <button class="btn btn-quiet btn-small" id="clearLog">Clear</button>
         </div>
@@ -594,6 +596,18 @@
         <div class="settings-col">
         <div class="sheet" id="updatePanel">
           <h2>Updates</h2>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="betaUpdates">Include beta updates</label>
+              <span class="row-help">Both switches must be on for beta updates. Turning either off waits for a newer stable release.</span></div>
+            <label class="switch"><input type="checkbox" id="betaUpdates"><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><label class="row-label" for="betaAcknowledged">I accept the beta risks</label>
+              <span class="row-help" id="betaRemark"></span></div>
+            <label class="switch"><input type="checkbox" id="betaAcknowledged"><span></span></label>
+          </div>
+          <p id="updateChannel"></p>
+          <p id="betaWarning" hidden>Beta installed. Verify heater operation at its physical controller.</p>
           <p class="muted small" id="updateStatus">Check GitHub Releases for a newer Windows version.</p>
           <pre class="modal-pre update-notes" id="updateNotes" hidden></pre>
           <div class="update-progress" id="updateProgress" hidden>
@@ -630,7 +644,7 @@
 </div>
 
 <div class="modal-backdrop" id="modalBackdrop" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-head">
       <h2 id="modalTitle"></h2>
       <button class="btn btn-quiet btn-small" id="modalClose" aria-label="Close"><svg class="ico"><use href="#i-x"/></svg></button>

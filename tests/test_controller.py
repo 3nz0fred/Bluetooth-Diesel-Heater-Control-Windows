@@ -1,3 +1,4 @@
+import json
 import asyncio
 import time
 
@@ -257,7 +258,11 @@ def test_timed_out_command_is_never_sent_later(make_ctrl):
 
 
 class NeoTransport(FakeTransport):
-    """Sunster Neo GATT layout: answers the startup handshake and polls."""
+    """Sunster Neo GATT layout: answers the startup handshake and polls. reply_5c: its settings, 20 bytes."""
+
+    def __init__(self, reply_5c=bytes([0, 0, 8, 36]) + bytes(16), state=160, **kw):
+        super().__init__(**kw)
+        self.reply_5c, self.state = reply_5c, state
 
     async def connect(self, address, on_frame, on_disconnect):
         await super().connect(address, on_frame, on_disconnect)
@@ -274,12 +279,12 @@ class NeoTransport(FakeTransport):
         loop = asyncio.get_running_loop()
         reply = None
         if data[0] == 0x29 and data[2] == 0x5C:
-            reply = self._framed(0x5C, bytes([0, 0, 8, 36]) + bytes(16))
+            reply = self._framed(0x5C, self.reply_5c)
         elif data[0] == 0x29 and data[2] == 0xFF:
             reply = self._framed(0xA5, bytes([1, 0, 2, 22, 0x05, 0xDC]))
         elif data[0] == 0xA5:
             st = bytearray(39)
-            st[0], st[1], st[3], st[6], st[15] = 0x5A, 0x25, 160, 126, 22
+            st[0], st[1], st[3], st[6], st[15] = 0x5A, 0x25, self.state, 126, 22
             st[32:34], st[34], st[35] = (1500).to_bytes(2, "big"), 2, 18
             reply = bytes(st)
         if reply:
@@ -293,6 +298,45 @@ def test_neo_polls_with_altitude_from_settings_reply(make_ctrl):
     assert c.snapshot(0)["family"] == "NEO"
     polls = [w for w in t.writes if w[0] == 0xA5]
     assert polls and all(p[6:8] == b"\x05\xdc" for p in polls)   # never altitude 0
+
+
+def neo_settings_reply(kind=1, own=100000000):
+    return bytes((kind, 1, 8, 36, 10, 55, 5, 220, 17, 148, 3, 1, 0, 1, 1)) + own.to_bytes(4, "big") + b"\0"
+
+
+def neo_orders(t):
+    """What went to the heater beyond asking it things."""
+    return [w for w in t.writes if w[0] != 0x29 and not (w[0] == 0xA5 and w[3] == 0)]
+
+
+@pytest.mark.parametrize("reply,why", [(neo_settings_reply(kind=2), "air heater"), (neo_settings_reply(own=12345678), "password")])
+def test_only_stop_reaches_a_heater_that_can_only_be_stopped(make_ctrl, reply, why):
+    c, t = make_ctrl(NeoTransport(reply, state=5))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and c.snapshot(0)["stop_only"], 8)
+    week = [dict(enabled=False, on=390, off=450)] * 7
+    for press in (lambda: c.power(True), lambda: c.set_mode("level"), lambda: c.set_level(5), lambda: c.set_temp(21),
+                  lambda: c.set_setting("max_heat", 1), lambda: c.set_setting("reset_fuel", 0), lambda: c.set_timers(week),
+                  lambda: c.turbo(5), lambda: c.burn_off_now(5)):
+        r = press()
+        assert not r["ok"] and why in r["error"], r
+    for keep in (c.refill(None), c.set_tank(20)):         # the app's own records still work, and claim nothing about the heater
+        assert keep["ok"] and "notice" not in keep
+    assert neo_orders(t) == []
+    assert c.stop_heater()["ok"] and [w[3] for w in neo_orders(t)][:1] == [0x5C]
+
+
+def test_the_right_neo_password_gives_the_controls_back(make_ctrl):
+    c, t = make_ctrl(NeoTransport(neo_settings_reply(own=12345678), state=0))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and "password" in (c.snapshot(0)["error"] or ""), 8)
+    c.config["neo_password"] = 12345678
+    c.disconnect()
+    assert wait_for(lambda: c.snapshot(0)["link"] == "idle")
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"] and c.snapshot(0)["open_modes"], 8)
+    s = c.snapshot(0)
+    assert s["stop_only"] is None and s["error"] is None and c.set_level(5)["ok"]
 
 
 @pytest.mark.parametrize("exc,expected", [
@@ -617,6 +661,20 @@ def test_sleep_finishes_programmes_like_closing(make_ctrl):
     assert c.snapshot(0)["program"]["program"] is None
 
 
+@pytest.mark.parametrize("volts,case,kept", [
+    (0.0, 0, (None, None)), (0.0, -17.8, (None, None)), (6553.5, 90, (None, 90)), (12.6, 0, (12.6, 0)), (None, 90, (None, 90))])
+def test_history_leaves_a_gap_where_the_heater_measured_nothing(make_ctrl, volts, case, kept):
+    c, t = _connected(make_ctrl)
+    p = c._proto
+    def parse(data):
+        p.state.voltage, p.state.case_temp = volts, case
+        return True
+    p.parse, c._last_hist = parse, 0
+    c._handle_frame(b"\0")
+    last = c.snapshot(0)["history"][-1]
+    assert (last["voltage"], last["case"]) == kept
+
+
 def test_demo_end_to_end():
     c = HeaterController(dict(CFG), transport_factory=lambda addr: SimTransport(time_scale=60))
     try:
@@ -633,6 +691,153 @@ def test_demo_end_to_end():
         c.shutdown()
 
 
+class SixLevelTransport(FakeTransport):
+    """MVP1 reports everything together. FDIK sends the level separately."""
+    def __init__(self, family):
+        super().__init__()
+        self.fdik = family == "FDIK"
+        self.level = self.shown = 3
+        self.presses = []
+        self.withhold_level = False
+        self.withhold_power = False
+        self.drop_on_down = False
+        self.drop_on_up = False
+        self.change_mode = False
+        self.off = False
+        self.stops = 0
+
+    async def connect(self, address, on_frame, on_disconnect):
+        await super().connect(address, on_frame, on_disconnect)
+        return {uuid16(0xFFF1): {"notify"}, uuid16(0xFFF2): {"write"}}
+
+    async def write(self, uuid, data):
+        from test_fdik import report
+        from test_hcalory import _status, build_hcalory
+        self.writes.append(bytes(data))
+        poll, up, down = (map(bytes.fromhex, ("aa5502cc00cd", "aa5503bb02bf", "aa5503bb03c0"))
+                          if self.fdik else map(build_hcalory, (0, 3, 4)))
+        if self.fail_connect:
+            raise OSError("out of range")
+        if data == (bytes.fromhex("aa5503bb01be") if self.fdik else build_hcalory(1)):
+            self.off = not self.off if self.fdik else True
+            self.stops += 1
+        elif data in (up, down):
+            self.presses.append(self.level)
+            self.level = max(1, min(6, self.level + (1 if data == up else -1)))
+            if (self.drop_on_down and data == down) or (self.drop_on_up and data == up):
+                self.drop_on_down = self.drop_on_up = False
+                self.shown = self.level
+                self.fail_connect = OSError("out of range")
+                self.on_disconnect()
+        elif data == poll:
+            later = asyncio.get_running_loop().call_later
+            if self.fdik:
+                if not self.withhold_power:
+                    later(0.01, self.on_frame, report(0xBD, 0 if self.off else 1, 50, 12))
+                if not self.withhold_level:
+                    setting = (1, 21) if self.change_mode and self.presses else (0, self.shown)
+                    later(0.02, self.on_frame, report(0xDD, *setting, 3))
+            else:
+                later(0.01, self.on_frame, _status(state=0 if self.off else 0x85, setting=self.shown))
+            self.shown = self.level
+
+
+@pytest.mark.parametrize("interrupt", ["mode", "emergency", "cancel"])
+def test_automatic_ramp_interruption(make_ctrl, interrupt):
+    c, t = make_ctrl(SixLevelTransport("FDIK"), {"burn_off_on_start": True})
+    t.off = True
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: (c.snapshot()["state"] or {}).get("set_level") == 3, 12)
+    t.change_mode = interrupt == "mode"
+    time.sleep(2)
+    t.off = False
+    assert wait_for(lambda: t.presses == [3])
+    if interrupt == "emergency":
+        assert c.emergency_stop()["ok"]
+        assert wait_for(lambda: t.off)
+    elif interrupt == "cancel":
+        result = c.cancel_program()
+        assert result["ok"], (result, t.presses)
+        assert wait_for(lambda: t.level == 3 and not c.programs.busy(), 18)
+    else:
+        assert wait_for(lambda: c.snapshot()["state"]["mode"] == "temperature")
+    time.sleep(1.5)
+    assert t.presses == ([3, 4] if interrupt == "cancel" else [3])
+    assert t.stops == int(interrupt == "emergency")
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_six_level_programme_round_trip(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    assert c.turbo(5)["ok"]
+    assert t.level == 6
+    assert c.cancel_program()["ok"]
+    assert t.level == 3 and t.presses == [3, 4, 5, 6, 5, 4]
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_restore_reconnect_after_first_decrement(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    assert c.turbo(5)["ok"]
+    t.drop_on_down = True
+    assert not c.cancel_program()["ok"]
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert t.level == 5 and t.presses == [3, 4, 5, 6]
+    assert not c.connect("AA:BB:CC:DD:EE:01", "Other heater")["ok"]
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot()["fresh"] and t.level == 3 and not c.programs.busy(), 25)
+    assert t.presses == [3, 4, 5, 6, 5, 4]
+
+
+@pytest.mark.parametrize("family", ["FDIK", "HCALORY"])
+def test_shutdown_interrupted_on_first_increase(make_ctrl, family):
+    c, t = make_ctrl(SixLevelTransport(family), {"burn_off_on_stop": True})
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == family and c.snapshot()["state"]["set_level"] == 3, 12)
+    t.drop_on_up = True
+    c.stop_heater()
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert t.presses == [3] and t.stops == 0
+    t.fail_connect = None
+    assert wait_for(lambda: t.off and not c.programs.busy(), 16)
+    assert t.stops == 1 and t.presses == [3]
+
+
+@pytest.mark.parametrize("panel_off", [True, False])
+def test_fdik_reconnect_needs_new_power_report_before_toggle(make_ctrl, panel_off):
+    c, t = make_ctrl(SixLevelTransport("FDIK"))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    old_frame = t.on_frame
+    t.fail_connect = OSError("gone")
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert c.emergency_stop()["queued"]
+    t.off = panel_off
+    t.withhold_power = True
+    t.fail_connect = None
+    assert wait_for(lambda: c.snapshot()["link"] == "connected")
+    c._loop.call_soon_threadsafe(old_frame, bytes.fromhex("aa55bd01320cfb"))
+    time.sleep(1.6)
+    assert t.stops == 0 and t.off == panel_off and c.programs.emergency_active()
+    t.withhold_power = False
+    assert wait_for(lambda: not c.programs.emergency_active(), 10)
+    assert t.stops == int(not panel_off) and t.off
+
+
+def test_fdik_phase_alone_cannot_confirm_a_press(make_ctrl):
+    c, t = make_ctrl(SixLevelTransport("FDIK"))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    t.withhold_level = True
+    assert not c.turbo(5)["ok"]
+    assert t.presses == [3]
+
+
 class SteppingAbba(FakeTransport):
     """A HeaterCC heater that takes one step at a time, shows it one reading late and stops at level 6."""
 
@@ -640,6 +845,9 @@ class SteppingAbba(FakeTransport):
         super().__init__()
         self.mode, self.value, self.top, self.on = mode, value, top, on
         self.shown = (mode, value)
+        self.freeze = False
+        self.lose = 0                    # how many presses never reach the heater
+        self.reported_before_press = []
 
     async def connect(self, address, on_frame, on_disconnect):
         await super().connect(address, on_frame, on_disconnect)
@@ -647,20 +855,54 @@ class SteppingAbba(FakeTransport):
 
     async def write(self, uuid, data):
         self.writes.append(bytes(data))
+        if data in (abba_build(0xBB, 0xA2), abba_build(0xBB, 0xA3)):
+            self.reported_before_press.append(self.shown[1])
+            if self.lose:
+                self.lose -= 1
+                return
         if data == abba_build(0xBB, 0xA2):
             self.value = min(self.top, self.value + 1)
         elif data == abba_build(0xBB, 0xA3):
             self.value = max(1, self.value - 1)
         elif data == abba_build(0xBB, 0xAC):
             self.mode, self.value = 0, 3                       # the heater picks its own level
-        elif data == abba_build(0xCC, 0):
+        elif data == abba_build(0xCC, 0) and not self.silent:
             f = bytearray(ABBA_RUNNING_L7)
             f[4], f[5], f[6] = self.on, *self.shown
-            self.shown = (self.mode, self.value)
+            if not self.freeze:
+                self.shown = (self.mode, self.value)
             asyncio.get_running_loop().call_later(0.01, self.on_frame, bytes(f))
 
     def steps(self):
         return [d[4] for d in self.writes if d[3] == 0xBB]
+
+
+@pytest.mark.parametrize("same_address", [True, False])
+def test_saved_restore_matches_address_not_display_name(tmp_path, same_address):
+    from heater_app.program_store import ProgramStore
+    from heater_app.programs import ProgramEngine
+    from heater_app.protocols.base import HeaterState
+
+    path = tmp_path / "programme.json"
+    address = "AA:BB:CC:DD:EE:FF"
+    engine = ProgramEngine(lambda: CFG)
+    state = HeaterState(power_on=True, phase="running", mode="level", set_level=8)
+    engine.start_turbo(state, time.monotonic(), 5)
+    state.set_level = 10
+    engine.cancel(state, time.monotonic())
+    ProgramStore(path).save(address, "Test heater", engine.save_state())
+    t = SteppingAbba(value=10, top=10)
+    c = HeaterController(dict(CFG), transport_factory=lambda _: t, program_store=ProgramStore(path))
+    try:
+        if not same_address:
+            assert not c.connect("AA:BB:CC:DD:EE:01", "Test heater")["ok"]
+            assert ProgramStore(path).load()["address"] == address and not t.writes
+        assert c.connect(address, "Test heater")["ok"]
+        assert wait_for(lambda: c.snapshot()["fresh"], 10)
+        assert wait_for(lambda: t.value == 8 and not c.programs.busy(), 12)
+        assert t.steps() == [0xA3, 0xA3]
+    finally:
+        c.shutdown()
 
 
 def _abba(make_ctrl, **kw):
@@ -668,6 +910,139 @@ def _abba(make_ctrl, **kw):
     c.connect("AA:BB:CC:DD:EE:FF")
     assert wait_for(lambda: (s := c.snapshot(0))["family"] == "ABBA" and s["fresh"] and s["link"] == "connected", 10)
     return c, t
+
+
+@pytest.mark.parametrize("method", ["turbo", "burn_off_now"])
+def test_programme_gives_up_when_the_reading_never_moves(make_ctrl, method, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.freeze = True
+    result = getattr(c, method)(5)
+    assert t.steps() == [0xA2, 0xA2]                 # one more try, in case the first was lost
+    assert not result["ok"]
+    assert c.programs.active is None
+
+
+def test_programme_waits_for_missing_reply_without_repeating(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 0.8)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.silent = True
+    assert not c.turbo(5)["ok"]
+    assert t.steps() == [0xA2]
+    assert c.programs.active is None
+
+
+def test_programme_waits_then_stops_if_shutdown_burn_stalls(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=7, top=10)
+    c.config["burn_off_on_stop"] = True
+    t.freeze = True
+    assert c.stop_heater()["ok"]
+    assert t.steps() == [0xA2, 0xA2, 0xA1]
+    assert c.programs.active is None
+
+
+def test_delayed_restore_reports_first_step_only_at_retry(make_ctrl):
+    c, t = _abba(make_ctrl, value=9, top=10)
+    assert c.turbo(5)["ok"]
+    t.freeze = True
+    write = t.write
+
+    async def delayed(uuid, data):
+        if data == abba_build(0xBB, 0xA3) and t.steps().count(0xA3) == 1:
+            t.shown = (t.mode, t.value)
+            t.freeze = False
+        await write(uuid, data)
+
+    t.write = delayed
+    result = c.cancel_program()
+    assert result["ok"]
+    assert t.value == 9, (t.steps(), t.value)
+
+
+def test_two_lost_presses_can_recover_after_higher_reading(make_ctrl):
+    c, t = _abba(make_ctrl, value=5, top=10)
+    t.lose = 2
+    assert not c.turbo(5)["ok"]
+    assert c.snapshot()["caps"]["level_range"][1] == 5
+    t.value = 6
+    assert wait_for(lambda: c.snapshot()["caps"]["level_range"][1] == 10, 5)
+
+
+def test_programme_restore_waits_for_readings_then_finishes(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    import heater_app.programs as programs
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.0)
+    monkeypatch.setattr(programs, "FINISH_RETRY_S", 1.0)
+    c, t = _abba(make_ctrl, value=8, top=10)
+    assert c.turbo(5)["ok"]
+    t.silent = True
+    assert not c.cancel_program()["ok"]
+    time.sleep(1.5)
+    assert t.steps() == [0xA2, 0xA2, 0xA3]           # no reading, no second press
+    t.silent = False
+    assert wait_for(lambda: c.programs._finishing is None, 8)
+    assert t.value == 8
+
+
+def test_programme_on_a_heater_with_fewer_levels_runs_and_restores(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=5, top=8)
+    assert c.turbo(5)["ok"]
+    assert t.value == 8 and c.programs.active.kind == "turbo"
+    assert tuple(c.snapshot(0)["caps"]["level_range"]) == (1, 8)
+    assert c.cancel_program()["ok"]
+    assert t.value == 5
+    before = len(t.steps())
+    assert c.turbo(5)["ok"]                          # the limit is known now
+    assert t.steps()[before:] == [0xA2] * 3
+
+
+def test_programme_from_the_highest_level_works_once_the_limit_is_known(make_ctrl, monkeypatch):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=8, top=8)
+    assert "may be its highest" in c.turbo(5)["error"]
+    assert c.turbo(5)["ok"]
+
+
+@pytest.mark.parametrize("lost_on", ["way up", "way back"])
+def test_programme_survives_a_lost_press(make_ctrl, monkeypatch, lost_on):
+    import heater_app.controller as controller
+    monkeypatch.setattr(controller, "STEP_CONFIRM_S", 1.5)
+    c, t = _abba(make_ctrl, value=8, top=10)
+    t.lose = int(lost_on == "way up")
+    assert c.turbo(5)["ok"]
+    assert t.value == 10
+    t.lose = int(lost_on == "way back")
+    assert c.cancel_program()["ok"]
+    assert t.value == 8
+
+
+def test_programme_confirms_each_step_and_restores(make_ctrl):
+    c, t = _abba(make_ctrl, value=7, top=10)
+    assert c.turbo(5)["ok"]
+    assert c.snapshot(0)["state"]["set_level"] == 10
+    assert c.cancel_program()["ok"]
+    assert c.snapshot(0)["state"]["set_level"] == 7
+    assert t.reported_before_press == [7, 8, 9, 10, 9, 8]
+
+
+def test_stop_interrupts_unconfirmed_programme_step(make_ctrl):
+    import threading
+    c, t = _abba(make_ctrl, value=7, top=10)
+    t.freeze = True
+    worker = threading.Thread(target=c.turbo, args=(5,))
+    worker.start()
+    assert wait_for(lambda: t.steps() == [0xA2])
+    assert c.stop_heater(skip_burn_off=True)["ok"]
+    worker.join(3)
+    assert not worker.is_alive()
+    assert t.steps() == [0xA2, 0xA1]
 
 
 def test_levels_are_stepped_one_at_a_time_and_confirmed(make_ctrl):
@@ -833,3 +1208,85 @@ def test_an_older_heater_is_never_sent_a_clock(make_ctrl):
     assert wait_for(lambda: c._status_seq > 3)
     assert not [w for w in t.writes if w[4] == 10]
     assert "not supported" in c.set_setting("sync_clock", 0)["error"]
+
+
+def test_heating_time_survives_disconnecting_and_connecting_again(tmp_path):
+    path = tmp_path / "usage.json"
+    c = HeaterController(dict(CFG), transport_factory=lambda addr: FakeTransport(), usage_path=path)
+
+    def seen():
+        return (c.snapshot(0)["usage"] or {}).get("session_run_s", 0)
+    try:
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: seen() > 1.0, 8)
+        c.disconnect()
+        saved = json.loads(path.read_text())["AA:BB:CC:DD:EE:FF"]["burn"]["run_s"]
+        assert saved > 1.0                             # saved on leaving, not only every 30 s
+        c.connect("AA:BB:CC:DD:EE:FF")
+        assert wait_for(lambda: c.snapshot(0)["fresh"])
+        assert seen() >= saved
+    finally:
+        c.shutdown()
+
+
+def test_the_log_says_who_closed_the_connection(make_ctrl):
+    c, t = _connected(make_ctrl)
+    c.disconnect()
+    assert any(e["note"] == "Disconnected: you pressed Disconnect" for e in c.snapshot(0)["log"])
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot(0)["fresh"])
+    c.shutdown()
+    assert any(e["note"] == "Disconnected: the app closed" for e in c.snapshot(0)["log"])
+
+
+class Refusing(SixLevelTransport):
+    """An FDIK heater whose link refuses the first presses of its one start/stop button."""
+    def __init__(self, refuse):
+        super().__init__("FDIK")
+        self.refuse, self.tried = refuse, 0
+
+    async def write(self, uuid, data):
+        if bytes(data) == bytes.fromhex("aa5503bb01be"):
+            self.tried += 1
+            if self.tried <= self.refuse:
+                raise OSError("could not be started")
+        await super().write(uuid, data)
+
+
+@pytest.mark.parametrize("refuse", [3, 99])
+def test_a_one_button_heater_gets_five_real_presses_of_an_emergency_stop(make_ctrl, monkeypatch, refuse):
+    """A press must wait for the last one; that waiting used to use up the tries, and the heater stayed on."""
+    monkeypatch.setattr("heater_app.protocols.abba.ToggleProtocol.TOGGLE_CONFIRM_S", 0.6)
+    monkeypatch.setattr("heater_app.programs.EMERGENCY_RETRY_S", 0.1)
+    monkeypatch.setattr("heater_app.programs.EMERGENCY_WATCH_S", 0.3)
+    c, t = make_ctrl(Refusing(refuse))
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["family"] == "FDIK" and c.snapshot()["state"]["set_level"] == 3, 12)
+    c.emergency_stop()
+    assert wait_for(lambda: c.snapshot()["program"]["emergency"] in ("confirmed", "failed"), 8)
+    assert (c.snapshot()["program"]["emergency"], t.off, t.tried) == (("confirmed", True, 4) if refuse == 3 else ("failed", False, 5))
+
+
+def test_a_subscription_that_never_answers_does_not_hang_the_app(make_ctrl, monkeypatch):
+    monkeypatch.setattr("heater_app.controller.NOTIFY_TIMEOUT_S", 0.3, raising=False)
+
+    class Stuck(FakeTransport):
+        stuck = 0
+
+        async def start_notify(self, uuid):
+            if self.stuck:
+                self.stuck -= 1
+                await asyncio.Event().wait()
+
+    c, t = make_ctrl(Stuck())
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["fresh"])
+    t.stuck = 1
+    c._loop.call_soon_threadsafe(t.on_disconnect)
+    assert wait_for(lambda: c.snapshot()["link"] == "reconnecting")
+    assert wait_for(lambda: c.snapshot()["link"] == "connected" and c.snapshot()["fresh"], 4)
+    c.disconnect()
+    assert wait_for(lambda: c.snapshot()["link"] == "idle")
+    t.stuck = 1
+    c.connect("AA:BB:CC:DD:EE:FF")
+    assert wait_for(lambda: c.snapshot()["link"] == "connected" and c.snapshot()["fresh"], 20)   # the other types are tried first

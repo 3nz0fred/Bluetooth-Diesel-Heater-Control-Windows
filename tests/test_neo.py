@@ -186,3 +186,24 @@ def test_voltage_of_a_24_volt_system():
     f[6] = 126                                                      # byte 5 isn't part of the voltage here
     p.parse(bytes(f))
     assert p.state.voltage == 12.6
+
+
+def _pump(p, state, tenths):
+    f = bytearray(_status_5a25(state=state))
+    f[16] = tenths
+    assert p.parse(bytes(f))
+    return p.state.info["Fuel pump"], p.state.pump_on
+
+
+def test_a_board_that_never_reports_its_pump_is_not_called_off():
+    p = NeoProtocol()
+    assert _pump(p, 0, 0) == ("0.0 Hz", False)
+    assert _pump(p, 3, 0) == ("0.0 Hz", False)           # ignition: the glow plug goes first
+    assert _pump(p, 5, 0) == ("Not reported", None)      # a Sunster HTB1 sends 0 for the whole burn
+    assert _pump(p, 6, 0) == ("0.0 Hz", False)
+
+
+def test_a_board_that_reports_its_pump_is_believed_at_zero_too():
+    p = NeoProtocol()
+    assert _pump(p, 5, 23) == ("2.3 Hz", True)
+    assert _pump(p, 5, 0) == ("0.0 Hz", False)

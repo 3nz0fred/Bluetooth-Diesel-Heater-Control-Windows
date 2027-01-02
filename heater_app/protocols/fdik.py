@@ -39,6 +39,10 @@ class FDIKProtocol(ToggleProtocol):
     def __init__(self) -> None:
         super().__init__()
         self._since_fault = 0
+        self._setting_seq = 0
+
+    def step_sequence(self, status_seq: int) -> int:
+        return self._setting_seq
 
     def status_request(self) -> bytes:
         return _build(0xCC, 0)
@@ -113,6 +117,7 @@ class FDIKProtocol(ToggleProtocol):
         elif kind == SETTING:
             if a not in (0, 1) or (a == 0 and not 1 <= b <= 6):
                 return False
+            self._setting_seq += 1
             if a:
                 s.mode, s.set_temp, s.gear = "temperature", b, c
             else:

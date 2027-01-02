@@ -57,6 +57,7 @@ const bridge = (() => {
 
 /* ---------------- units & colour ---------------- */
 const st = () => (S.snap && S.snap.state) || null;
+const programmesSupported = () => !!S.snap?.programmes_supported && !S.snap.stop_only && !S.snap.controls_locked;
 const caps = () => (S.snap && S.snap.caps) || null;
 const shown = () => (S.snap && S.snap.shown) || {};
 const useUnits = () => Fmt.use(shown(), S.cfg && S.cfg.clock_12h);
@@ -224,11 +225,11 @@ function toast(msg, kind = 'info') {
 function safeRender() {
   try { render(); } catch (e) { console.error('render failed', e); }
 }
-async function cmd(method, args, pendKey, pendValue, label) {
+async function cmd(method, args, pendKey, pendValue, label, owner = S.snap?.device?.address) {
   if (pendKey) S.pending[pendKey] = { value: pendValue, at: Date.now(), label };
   safeRender(); // a drawing bug must never stop a command being sent
   let res;
-  try { res = await bridge.call(method, ...args); } catch (e) { res = { ok: false, error: String(e) }; }
+  try { res = await bridge.call('heater_action', owner, method, args); } catch (e) { res = { ok: false, error: String(e) }; }
   if (!res || !res.ok) {
     if (pendKey) delete S.pending[pendKey];
     toast(`Couldn't ${label}: ${(res && res.error) || 'no response'}`, 'error');
@@ -261,7 +262,23 @@ function settlePending() {
 }
 
 /* ---------------- navigation ---------------- */
+const betaRemarks = [
+    "I know I should’ve stayed on stable. When this annoys me, please remind me I ticked this twice.",
+    "I’ve read the warning. I’ve ignored the warning. I look forward to asking why nobody warned me.",
+    "I could’ve stayed on stable. Instead, I’ve chosen to find out what the next changelog is about.",
+    "I understand that ‘Why did I do this?’ is a perfectly normal part of the beta experience.",
+    "Yes, I’m sure. Please save this answer for when I inevitably claim I wasn’t asked.",
+    "I understand that stable was right there, completely free, and I deliberately chose this instead.",
+    "I have considered the consequences and decided they are a problem for future me.",
+    "I accept that the developer may respond to my bug report with a screenshot of this setting.",
+    "I would like to participate in the exciting process of discovering why this hasn't been released yet.",
+    "I know I shouldn’t. This will annoy me. I’ll wish I’d stayed on stable. Anyway, where’s the download button?",
+];
+
 function showView(v) {
+  if (v === 'info' && S.view !== 'info') {
+    $('betaRemark').textContent = betaRemarks[Math.floor(Math.random() * betaRemarks.length)];
+  }
   S.view = v;
   document.querySelectorAll('.nav-item').forEach((b) => {
     if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -460,6 +477,11 @@ $('targetMark').addEventListener('pointerup', () => {
   S.drag = null;
   $('targetMark').classList.remove('is-dragging');
   sendTarget(v);
+});
+$('targetMark').addEventListener('pointercancel', () => {      // the system took the drag away: nothing was chosen
+  S.drag = null;
+  $('targetMark').classList.remove('is-dragging');
+  safeRender();
 });
 
 function _wob(t, a, b, c, seed = 0) {
@@ -721,6 +743,7 @@ function ensureDialFx() {
 
 /* ---------------- modals & hold-to-confirm ---------------- */
 function openModal({ title, bodyHtml, buttons = [] }) {
+  if ($('modalBackdrop').hidden) S.modalFrom = document.activeElement;
   $('modalTitle').textContent = title;
   $('modalBody').innerHTML = bodyHtml;
   const foot = $('modalFoot');
@@ -733,8 +756,34 @@ function openModal({ title, bodyHtml, buttons = [] }) {
     foot.append(btn);
   }
   $('modalBackdrop').hidden = false;
+  modalBox().focus();      // the box, not a button: a key already on its way must not answer the question
 }
-function closeModal() { $('modalBackdrop').hidden = true; }
+const modalBox = () => $('modalBackdrop').firstElementChild;
+/* Closed by the app itself: the keyboard goes to no button, so the next Enter can't press one meant for another heater. */
+function dropModal() {
+  $('modalBackdrop').hidden = true;
+  S.modalFrom = null;
+  if ($('modalBackdrop').contains(document.activeElement)) document.activeElement.blur();
+}
+function closeModal() {
+  const from = S.modalFrom, key = from && from.closest('[data-key]')?.dataset.key;
+  dropModal();
+  if (!key) { if (from && from.isConnected) from.focus(); return; }
+  // a heater setting: show its real value again, and go to its row (the page leaves a control alone while it has the keyboard)
+  S.settingsSig = '';
+  safeRender();
+  const row = document.querySelector(`[data-key="${key}"]`);
+  if (row) { row.tabIndex = -1; row.focus(); }
+}
+document.addEventListener('keydown', (e) => {
+  if ($('modalBackdrop').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+  if (e.key !== 'Tab') return;
+  const box = modalBox(), stops = [...box.querySelectorAll('button, input, select, textarea, a[href]')].filter((n) => !n.disabled);
+  const at = document.activeElement, first = stops[0], last = stops[stops.length - 1];
+  const to = !box.contains(at) ? first : e.shiftKey && (at === first || at === box) ? last : !e.shiftKey && at === last ? first : null;
+  if (to) { e.preventDefault(); to.focus(); }
+});
 $('modalClose').addEventListener('click', closeModal);
 $('modalBackdrop').addEventListener('click', (e) => { if (e.target === $('modalBackdrop')) closeModal(); });
 
@@ -759,28 +808,43 @@ function bindHoldButton(btn, needsHold, onFire) {
       if (p < 100 && timer) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    timer = setTimeout(() => { cancel(); onFire(); }, HOLD_MS);
+    const owner = S.snap?.device?.address;
+    timer = setTimeout(() => {
+      cancel();
+      if (owner && owner === S.snap?.device?.address && !btn.disabled && !btn.hidden && needsHold()) onFire();
+    }, HOLD_MS);
   });
   btn.addEventListener('pointerup', cancel);
   btn.addEventListener('pointercancel', cancel);
   btn.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && !btn.disabled) { e.preventDefault(); onFire(); }
+    if ((e.key === 'Enter' || e.key === ' ') && !btn.disabled && !btn.hidden) {
+      e.preventDefault();
+      if (!e.repeat) onFire();
+    }
   });
 }
 
 function openTurboSheet() {
+  const owner = S.snap?.device?.address;
+  if (!Sections.canPickTurbo(S.snap, owner)) return;
   const choices = [[15, '15 minutes'], [30, '30 minutes'], [60, '60 minutes'], [0, 'Until changed']];
   openModal({
     title: 'Turbo duration',
-    bodyHtml: '<p class="muted">Run at full power (level 10), then return to your previous setting.</p><div class="turbo-choices" id="turboChoices"></div>',
+    bodyHtml: '<p class="muted">Run at full power, then return to your previous setting.</p><div class="turbo-choices" id="turboChoices"></div>',
     buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }],
   });
   const box = $('turboChoices');
+  box.dataset.owner = owner;
   for (const [m, label] of choices) {
     const b = document.createElement('button');
     b.className = 'btn btn-quiet';
     b.textContent = label;
-    b.addEventListener('click', () => { closeModal(); holdQuick(); runAction('turbo', [m], 'start turbo'); });
+    b.addEventListener('click', () => {
+      closeModal();
+      if (!Sections.canPickTurbo(S.snap, owner) || !isOn(st()) || $('turboBtn').disabled || prog().program === 'turbo') return;
+      holdQuick();
+      runAction('turbo', [m], 'start turbo');
+    });
     box.append(b);
   }
 }
@@ -817,9 +881,12 @@ bindHoldButton($('powerBtn'), () => { const s = st(); return !!s && !isOn(s); },
   if (S.cfg && S.cfg.burn_off_on_stop && s.phase === 'running') runAction('stop_heater', [false], 'stop the heater');
   else cmd('stop_heater', [false], 'power', false, 'stop the heater');
 });
-async function runAction(method, args, label) {
+async function runAction(method, args, label, owner = S.snap?.device?.address) {
   let res;
-  try { res = await bridge.call(method, ...args); } catch (e) { res = { ok: false, error: String(e) }; }
+  try {
+    res = method === 'set_fuel_type' ? await bridge.call(method, ...args)      // this app's own setting
+      : await bridge.call('heater_action', owner, method, args);
+  } catch (e) { res = { ok: false, error: String(e) }; }
   if (!res || !res.ok) toast(`Couldn't ${label}: ${(res && res.error) || 'no response'}`, 'error');
   safeRender();
   return res;
@@ -829,7 +896,7 @@ $('estopBtn').addEventListener('click', async () => {
   if (res && res.ok) {
     toast(res.queued
       ? 'Emergency stop armed. It will be sent the moment the heater connects.'
-      : 'Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.', 'error');
+      : 'Emergency stop sent. Waiting for the heater to confirm.', 'error');
   }
 });
 const prog = () => (S.snap && S.snap.program) || {};
@@ -876,7 +943,11 @@ function nudgeTarget(dir) {
   const [lo, hi] = dialRange();
   S.targetDraft = Math.max(lo, Math.min(hi, next));
   clearTimeout(S.targetTimer);
-  S.targetTimer = setTimeout(() => sendTarget(S.targetDraft), 600);
+  const owner = S.snap?.device?.address;
+  S.targetTimer = setTimeout(() => {
+    if (owner && owner === S.snap?.device?.address && free()) sendTarget(S.targetDraft);
+    else S.targetDraft = null;
+  }, 600);
   safeRender();
 }
 $('tMinus').addEventListener('click', () => nudgeTarget(-1));
@@ -1000,8 +1071,8 @@ const fmtHours = (h) => {
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function _readingHtml([label, value, un, ico, chip, cls, extra], stale) {
-  return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}${stale ? '<span class="stale-tag">STALE</span>' : ''}</div>` +
-    `<div class="reading-value">${value}<span class="reading-unit">${un}</span></div>${extra || ''}</div>`;
+  return `<div class="reading ${cls || ''}${stale ? ' is-stale' : ''}"><div class="reading-label"><svg class="ico r-ico" style="--chip:${chip}"><use href="#${ico}"/></svg>${label}</div>` +
+    `<div class="reading-value">${value}<span class="reading-unit">${un}</span>${stale ? ' <span class="stale-tag">STALE</span>' : ''}</div>${extra || ''}</div>`;
 }
 function renderReadings(s) {
   const primary = [], more = [];
@@ -1010,20 +1081,19 @@ function renderReadings(s) {
   const age = S.snap ? S.snap.status_age : null;
   const stale = !!(S.snap && (S.snap.link === 'reconnecting' || (S.snap.link === 'connected' && age != null && age > 6)));
   if (s) {
-    primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', s.case_temp != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
-    const pv = (s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
-    if (pv != null && pv > 16.0) S.prevAlert.is24v = true;
-    const vThresh = S.prevAlert.is24v ? 23.6 : 11.8;
-    const vWarn = pv != null && pv < vThresh;
-    primary.push([S.scene ? 'Supply' : 'Supply voltage', pv != null ? pv.toFixed(1) : '--', 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
+    if (Readings.hasExchanger(S.snap?.family)) primary.push([S.scene ? 'Exchanger' : 'Heat exchanger', Readings.exchanger(s) != null ? fmtTemp(s.case_temp) : '--', unit(), 'i-waves', 'var(--ember)']);
+    const pv = Readings.volts(s.voltage);
+    const vWarn = pv != null && pv < Readings.supplyLimits(S.prevAlert.is24v, S.snap.family)[0];
+    primary.push([S.scene ? 'Supply' : 'Supply voltage', Readings.supplyText(pv, S.snap.family), 'V', 'i-battery', 'var(--teal)', vWarn ? 'is-warn' : '']);
     const track = !u || u.tracking;
+    const untimed = u && s.phase === 'unknown' && !u.total_run_s;       // a heater that never says when it heats can't be timed
     if (track) primary.push(['Fuel est.', u ? Fmt.left(u.fuel_left_l) : '--', u ? Fmt.volumeUnit() : '', 'i-drop', 'var(--teal)', u && u.low ? 'is-warn' : '']);
     if (S.scene && u) {
       if (track) {
         primary.push(['Soot est.', String(Math.round(u.soot_pct ?? 0)), '%', 'i-burn', 'var(--steel)', u.soot_due ? 'is-warn' : '']);
         primary.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
       }
-      primary.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      primary.push([u.session_est ? 'Heating time (est.)' : 'Heating time', untimed ? '--' : fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
     }
 
     if (s.co_ppm != null) more.push(['CO level', String(Math.round(s.co_ppm)), 'ppm', 'i-cloud', 'var(--hot)', s.co_ppm >= 50 ? 'is-warn' : '']);
@@ -1032,8 +1102,8 @@ function renderReadings(s) {
       more.push(['Run time left', `${Math.floor(s.remaining_min / 60)}:${String(s.remaining_min % 60).padStart(2, '0')}`, 'h', 'i-hourglass', 'var(--amber)']);
     }
     if (u) {
-      if (!S.scene) more.push(['Heating time', fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
-      more.push(['Total run time', `${(u.total_run_s / 3600).toFixed(1)}`, 'h', 'i-clock', 'var(--steel)']);
+      if (!S.scene) more.push([u.session_est ? 'Heating time (est.)' : 'Heating time', untimed ? '--' : fmtDur(u.session_run_s), '', 'i-clock', 'var(--violet)']);
+      more.push(['Total run time', untimed ? '--' : `${(u.total_run_s / 3600).toFixed(1)}`, untimed ? '' : 'h', 'i-clock', 'var(--steel)']);
       if (u.tracking && !S.scene) more.push(['Time left (est.)', isOn(s) ? fmtHours(u.hours_left) : '--', '', 'i-hourglass', 'var(--amber)']);
     }
     const extra = Readings.split(s.info, !S.scene || !$('tags').hidden);
@@ -1077,7 +1147,7 @@ function renderReadings(s) {
           `<div class="fuel-card-val ${u.low ? 'is-low' : ''}">${Fmt.volume(u.fuel_left_l)} · ${Math.round(u.fuel_pct)} % of ${tankLabel}</div>` +
           `<div class="fuel-card-sub">${weightLine}</div>` +
           (u.rate_lph ? `<div class="fuel-card-sub">Using about ${Fmt.rate(u.rate_lph)}</div>` : '') +
-          hourBars(u, s && ((isOn(s) && s.gear) || s.set_level)) +
+          hourBars(u, s && ((isOn(s) && s.gear) || (s.mode === 'temperature' || s.mode === 'start_stop' ? 0 : s.set_level))) +
           (u.low ? `<div class="fuel-card-sub" style="color:var(--hot);font-weight:700;">Fuel is low: refill soon.</div>` : '') +
           `<button class="btn btn-quiet btn-small fs-full" id="dashRefillBtn" type="button">Add fuel</button>`
           ) : `<div class="fuel-card-val">${tankLabel} tank</div><div class="fuel-card-sub">Fuel tracking is off, so this shows a full tank. You can turn it on in Settings.</div>`) +
@@ -1098,13 +1168,13 @@ function renderReadings(s) {
       const burn = prog === 'burn_off' || prog === 'shutdown' || (s && s.phase === 'cleaning');
       const due = !!(u.soot_due && !burn);
       sc.classList.toggle('is-danger', due);
-      const badgeTxt = burn ? 'Burning off' : due ? 'Burn-off due' : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
+      const badgeTxt = burn ? 'Burning off' : due ? (programmesSupported() ? 'Burn-off due' : 'High') : sp >= 40 ? 'Moderate' : sp >= 15 ? 'Light' : 'Clean';
       const advice = burn
         ? 'High-heat burn-off clearing carbon deposits.'
-        : due
+        : !programmesSupported() ? 'Estimated from heating time and power.' : due
           ? 'Run a Burn-off to keep the glow-plug screen clean.'
           : 'Low levels build soot; full power or Burn-off clears it.';
-      const none = !!caps() && !caps().modes.length;
+      const none = !programmesSupported();
       const sHtml =
         `<canvas class="soot-canvas" id="sootCanvas" width="192" height="192"></canvas>` +
         `<div class="fs-col">` +
@@ -1126,12 +1196,13 @@ function renderReadings(s) {
 }
 /* Hours the fuel would last at each level (the glass heater's fuel panel) */
 function hourBars(u, level) {
-  const k = u.factor * (FUEL_PROFILES[u.fuel_type] || FUEL_PROFILES.diesel).rateFactor;
-  const n = Math.max(2, caps() ? caps().level_range[1] : 10);          // the highest level is full power, also on heaters with fewer
-  const hrs = Array.from({ length: n }, (_, i) => u.fuel_left_l / ((u.lph_min + (u.lph_max - u.lph_min) * i / (n - 1)) * k));
+  const levels = programmesSupported() ? Readings.heatingLevels(caps(), st()?.phase) : [];
+  if (!levels.length) return '';
+  const hrs = Readings.hoursAtLevels(levels, u.fuel_left_l, u.lph_min, u.lph_max, u.factor);
   const top = Math.max(...hrs, 0.1);
-  return `<div class="bars" role="img" aria-label="Hours left at each level, from ${Math.round(hrs[0])} at level 1 to ${Math.round(hrs[n - 1])} at level ${n}">` + hrs.map((h, i) =>
-    `<div class="${i + 1 === level ? 'is-now' : ''}"><i style="height:${Math.max(3, h / top * 52).toFixed(0)}px"></i>${Math.round(h)} h<br>L${i + 1}</div>`).join('') + '</div>';
+  const description = levels.map((l, i) => `L${l}: ${Math.round(hrs[i])} h`).join(', ');
+  return `<div class="bars" role="img" aria-label="Estimated hours, ${description}">` + hrs.map((h, i) =>
+    `<div class="${levels[i] === level ? 'is-now' : ''}"><i style="height:${Math.max(3, h / top * 52).toFixed(0)}px"></i>${Math.round(h)} h<br>L${levels[i]}</div>`).join('') + '</div>';
 }
 $('fuelCard').addEventListener('click', (e) => {
   if (e.target.closest('#dashRefillBtn')) openRefillModal();
@@ -1142,11 +1213,11 @@ $('sootCard').addEventListener('click', (e) => {
 });
 
 const FUEL_PROFILES = {
-  diesel:        { rateFactor: 1.00, liquid: { dye: [1.9, 0.62, 0.09], abs: [0.55, 1.7, 4.8] }, label: 'Standard Diesel', density: 0.835, mj: 35.8, sootFactor: 1.00, soot: 'Regular burn-off', top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
-  red_diesel:    { rateFactor: 1.00, liquid: { dye: [1.7, 0.12, 0.12], abs: [0.5, 4.2, 4.0] }, label: 'Red Diesel',      density: 0.840, mj: 35.8, sootFactor: 1.05, soot: 'Regular burn-off', top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
-  winter_diesel: { rateFactor: 1.02, liquid: { dye: [1.7, 0.95, 0.28], abs: [0.5, 0.95, 2.9] }, label: 'Winter Diesel',   density: 0.815, mj: 35.0, sootFactor: 0.70, soot: 'Cold-flow safe',   top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
-  kerosene:      { rateFactor: 1.015, liquid: { dye: [0.5, 0.95, 1.25], abs: [1.5, 0.7, 0.45] }, label: 'Kerosene',        density: 0.800, mj: 35.3, sootFactor: 0.25, soot: 'Clean burn',       top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
-  hvo:           { rateFactor: 1.04, liquid: { dye: [0.45, 1.3, 0.75], abs: [2.2, 0.55, 1.4] }, label: 'HVO Renewable',   density: 0.780, mj: 34.4, sootFactor: 0.10, soot: 'Virtually smokeless', top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
+  diesel:        { liquid: { dye: [1.9, 0.62, 0.09], abs: [0.55, 1.7, 4.8] }, label: 'Standard Diesel', density: 0.835, mj: 35.8, top: '#fbbf24', mid: '#d97706', bot: '#92400e', glow: 'rgba(245, 158, 11, 0.55)' },
+  red_diesel:    { liquid: { dye: [1.7, 0.12, 0.12], abs: [0.5, 4.2, 4.0] }, label: 'Red Diesel',      density: 0.840, mj: 35.8, top: '#fb7185', mid: '#e11d48', bot: '#881337', glow: 'rgba(244, 63, 94, 0.55)' },
+  winter_diesel: { liquid: { dye: [1.7, 0.95, 0.28], abs: [0.5, 0.95, 2.9] }, label: 'Winter Diesel',   density: 0.815, mj: 35.0, top: '#fcd34d', mid: '#0ea5e9', bot: '#0369a1', glow: 'rgba(56, 189, 248, 0.52)' },
+  kerosene:      { liquid: { dye: [0.5, 0.95, 1.25], abs: [1.5, 0.7, 0.45] }, label: 'Kerosene',        density: 0.800, mj: 35.3, top: '#a5f3fc', mid: '#38bdf8', bot: '#0284c7', glow: 'rgba(56, 189, 248, 0.58)' },
+  hvo:           { liquid: { dye: [0.45, 1.3, 0.75], abs: [2.2, 0.55, 1.4] }, label: 'HVO Renewable',   density: 0.780, mj: 34.4, top: '#6ee7b7', mid: '#10b981', bot: '#047857', glow: 'rgba(16, 185, 129, 0.58)' },
 };
 
 const _fuelBubbles = Array.from({ length: 24 }, (_, i) => ({
@@ -1444,11 +1515,7 @@ function renderProgram(s) {
     card.classList.add('is-emergency');
     $('programIco').querySelector('use').setAttribute('href', '#i-estop');
     $('programTitle').textContent = 'Emergency stop';
-    $('programSub').textContent = {
-      sending: 'Sending stop until the heater confirms. Fuel is cut; the fan keeps cooling it.',
-      confirmed: 'The heater confirmed: fuel is off and the fan is cooling it down. This is normal.',
-      failed: "The heater didn't confirm the stop. Switch it off at the heater or its power isolator.",
-    }[p.emergency];
+    $('programSub').textContent = Readings.emergencyText(p.emergency, S.snap.link);
     setRing(p.emergency === 'confirmed' ? 1 : 0.25);
     $('programCancel').hidden = true;
   } else if (p.program) {
@@ -1470,10 +1537,11 @@ function renderProgram(s) {
       setSeq('burn');
     }
     if (!counting && p.total_s != null && s && s.phase !== 'running') sub += ' The timer starts once the heater is fully lit.';
-    sub += ' Keep this PC awake until it finishes.';
+    sub = (Readings.overdueText(p, S.snap.link) || sub) + ' Keep this PC awake until it finishes.';
     $('programSub').textContent = sub;
     setRing(p.total_s ? p.remaining_s / p.total_s : 1);
     $('programCancel').hidden = false;
+    $('programCancel').disabled = !controllable();
     $('programCancel').textContent = p.program === 'shutdown' ? 'Stop now' : (p.program === 'turbo' ? 'End turbo' : 'End burn-off');
   } else if (p.finishing === 'failed') {
     card.classList.add('is-emergency');
@@ -1486,7 +1554,8 @@ function renderProgram(s) {
     card.style.setProperty('--prog', 'var(--steel)');
     $('programIco').querySelector('use').setAttribute('href', p.finishing === 'stop' ? '#i-power' : '#i-bars');
     $('programTitle').textContent = p.finishing === 'stop' ? 'Making sure the heater stops' : 'Putting your setting back';
-    $('programSub').textContent = 'Waiting for the heater to confirm. The app re-sends it if needed.';
+    $('programSub').textContent = S.snap.link === 'connected' ? 'Waiting for the heater to confirm. The app re-sends it if needed.'
+      : "The heater is out of range and hasn't confirmed this. The app sends it again as soon as it reconnects.";
     setRing(0.5);
     $('programCancel').hidden = true;
   } else if (s && s.phase === 'cooldown') {
@@ -1522,6 +1591,8 @@ function renderQuick(s) {
     || Date.now() < (S.powerHoldUntil || 0) || Date.now() < (S.quickHoldUntil || 0)
     || ['cooldown', 'ventilation', 'priming', 'shutting_down', 'cleaning', 'waiting'].includes(phase)
     || (s && s.mode === 'start_stop');
+  $('turboBtn').hidden = !turboOn && !programmesSupported();
+  $('burnBtn').hidden = !burnOn && !programmesSupported();
   $('turboBtn').disabled = !ok || (blocked && !turboOn);
   $('burnBtn').disabled = !ok || (blocked && !burnOn);
   const pump = c && live() && Sections.find(c.settings, 'fuel_pump');
@@ -1530,6 +1601,7 @@ function renderQuick(s) {
   const pb = $('primeBtn');
   const showPrime = !!(c && c.supports_priming);
   pb.hidden = !showPrime;
+  $('quick').hidden = !showPrime && !pump && !turboOn && !burnOn && !programmesSupported();
   if (showPrime) {
     pb.classList.toggle('is-active', priming);
     $('primeTitle').textContent = S.pending.prime ? (priming ? 'Starting pump…' : 'Stopping pump…')
@@ -1683,8 +1755,8 @@ function miniPanes() {
 function bigPanes() {
   return [
     { title: 'Room and target', frac: 3, minSpan: 4, empty: [10, 25], tickUnit: '°', series: miniPanes()[0].series },
-    { title: 'Heat exchanger', frac: 1.4, minSpan: 20, empty: [0, 100], tickUnit: '°',
-      series: [{ name: 'Heat exchanger', get: tempSeries('case'), color: S.colors.ember, unit: unit(), digits: 0 }] },
+    ...(Readings.hasExchanger(S.snap?.family) ? [{ title: 'Heat exchanger', frac: 1.4, minSpan: 20, empty: [0, 100], tickUnit: '°',
+      series: [{ name: 'Heat exchanger', get: tempSeries('case'), color: S.colors.ember, unit: unit(), digits: 0 }] }] : []),
     { title: 'Supply voltage', frac: 1, minSpan: 1, empty: [11, 14],
       series: [{ name: 'Supply', get: (p) => p.voltage, color: S.colors.steel, unit: 'V' }] },
   ];
@@ -1699,7 +1771,7 @@ function renderLegend(box, entries) {
 let _chartSig = '';
 function renderCharts(force = false) {
   const lastH = S.history.length ? S.history[S.history.length - 1].seq : 0;
-  const sig = `${S.view}|${S.panelShown}|${S.scene}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${lookKey()}|${Fmt.key()}`;
+  const sig = `${S.snap?.family}|${S.view}|${S.panelShown}|${S.scene}|${S.history.length}|${lastH}|${S.range}|${S.hoverX}|${lookKey()}|${Fmt.key()}`;
   if (!force && sig === _chartSig) return;
   _chartSig = sig;
   const heatGrad = `background:linear-gradient(90deg, ${heatColor(10)}, ${heatColor(22)}, ${heatColor(32)})`;
@@ -1710,7 +1782,7 @@ function renderCharts(force = false) {
   if (S.view === 'history') {
     const tip = drawChart($('bigChart'), bigPanes(), S.range, S.hoverX);
     renderLegend($('seriesToggles'), [['Room', heatGrad], ['Target', `color:${S.colors.amber}`, true],
-      ['Heat exchanger', `background:${S.colors.ember}`], ['Supply voltage', `background:${S.colors.steel}`]]);
+      ...(Readings.hasExchanger(S.snap?.family) ? [['Heat exchanger', `background:${S.colors.ember}`]] : []), ['Supply voltage', `background:${S.colors.steel}`]]);
     const box = $('chartTip');
     if (tip && tip.rows.length) {
       const d = new Date(tip.t * 1000);
@@ -1745,7 +1817,7 @@ function renderHeaterSettings() {
   const daily = $('dailyRows');
   if (!usable) { box.innerHTML = daily.innerHTML = ''; $('dailyCard').hidden = true; S.settingsSig = ''; return; }
   const specs = c.settings, parts = Sections.of(specs, st().settings);
-  const sig = JSON.stringify(parts) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
+  const sig = JSON.stringify([S.deviceKey, parts]) + (S.snap.family || '') + Fmt.key() + c.pin_change + c.factory_reset;
   if (sig !== S.settingsSig) {
     S.settingsSig = sig;
     box.innerHTML = '';
@@ -1818,6 +1890,7 @@ function rowButton(row, label, onClick) {
 }
 function pinRow(c) {
   return rowButton(plainRow('Heater PIN', 'Gives the heater a new PIN. Phones and other apps will need it too.'), 'Change PIN', () => {
+    const owner = S.snap?.device?.address;
     openModal({
       title: 'Change the heater’s PIN',
       bodyHtml: '<p class="muted" id="pinHow"></p>'
@@ -1832,7 +1905,7 @@ function pinRow(c) {
           if (pin !== $('pinAgain').value.trim()) { $('pinError').textContent = 'The two PINs are not the same.'; return; }
           e.target.disabled = true;
           $('pinError').textContent = 'Asking the heater…';
-          const res = await bridge.call('change_pin', pin);
+          const res = await bridge.call('heater_action', owner, 'change_pin', [pin]);
           e.target.disabled = false;
           if (!res || !res.ok) { S.cfg = await bridge.call('get_config'); fillAppSettings(); if ($('pinError')) $('pinError').textContent = (res && res.error) || 'No response.'; return; }
           closeModal();
@@ -1845,8 +1918,9 @@ function pinRow(c) {
 }
 function resetRow() {
   return rowButton(plainRow('Factory reset', 'Puts every setting of the heater back, the PIN included.'), 'Reset', () => {
+    const owner = S.snap?.device?.address;
     askFirst('Reset the heater?', 'All its settings and timers go back to how it left the factory, and its PIN to 1234. This can’t be undone.', 'Reset the heater', async () => {
-      const res = await runAction('factory_reset', [], 'reset the heater');
+      const res = await runAction('factory_reset', [], 'reset the heater', owner);
       if (res && res.ok) await pinSaved(res, 'The heater has been reset.');
     });
   });
@@ -1875,7 +1949,8 @@ function settingRow(spec) {
   pending.textContent = 'Saving';
   pending.hidden = true;
   const label = spec.label.toLowerCase();
-  const now = (value) => cmd('set_setting', [spec.key, value], 'set:' + spec.key, value, label);
+  const owner = S.snap?.device?.address;
+  const now = (value) => cmd('set_setting', [spec.key, value], 'set:' + spec.key, value, label, owner);
   const send = (value) => (spec.confirm ? askFirst(spec.label, spec.confirm, 'Change it', () => now(value)) : now(value));
   if (spec.kind === 'choice') {
     const sel = document.createElement('select');
@@ -1967,7 +2042,8 @@ async function saveConfig(patch) {
 const FAN_LEVEL_FAMILIES = ['AA55', 'AA55-enc', 'AA66', 'AA66-enc', 'CBFF'];
 /* App settings that only make sense for some heaters: while one is connected, only its own are shown. */
 function updateFanOptInUi() {
-  const c = live() ? caps() : null; $('programSheet').hidden = !!c && !c.modes.length;
+  const c = live() ? caps() : null;
+  $('programSheet').hidden = !!S.snap && S.snap.link !== 'idle' && (!c || !programmesSupported());
   const row = (id) => $(id).closest('.row');
   const locked = !!(S.snap && S.snap.controls_locked);          // a refused PIN: show where to enter the right one
   if (locked && !S.pinShown) row('cfgPin').closest('details').open = true;
@@ -2131,7 +2207,7 @@ function renderUsageSettings() {
   $('usageRows').hidden = !u;
   $('rateRow').hidden = !u || !u.tracking;
   if (!u) return;
-  const c = live() ? caps() : null, own = c && Sections.tank(c.settings, st().settings);
+  const c = free() ? caps() : null, own = c && Sections.tank(c.settings, st().settings);
   $('gaugeRow').hidden = u.tracking || !(c && Sections.find(c.settings, 'reset_fuel'));
   $('fuelBig').innerHTML = `${Fmt.volume(u.fuel_left_l)}<small>${Math.round(u.fuel_pct)} % of ${Fmt.size(u.tank_l)}` +
     `${u.rate_lph ? `, using about ${Fmt.rate(u.rate_lph)}` : ''}</small>`;
@@ -2148,7 +2224,8 @@ function renderUsageSettings() {
     $('tankChips').innerHTML = sizes.map((n) => `<button class="choice-chip" type="button" role="radio" data-tank="${n}"></button>`).join('');
   }
   $('rateLabel').textContent = `Fuel use (${per} per hour)`;
-  $('rateHelp').textContent = `At level 1 and at the highest level. Typical 8 kW heater: ${Fmt.rateNumber(0.16)} to ${Fmt.rateNumber(0.52)}.`;
+  $('rateHelp').textContent = `At level 1 and at the highest level. Most 5 kW and “8 kW” heaters: ${Fmt.rateNumber(0.13)} to ${Fmt.rateNumber(0.40)}.`
+    + (u.by_pump ? ' While heating, the app uses this heater’s own pump speed instead.' : '');
   $('lphMin').setAttribute('aria-label', `${many} per hour at level 1`);
   $('lphMax').setAttribute('aria-label', `${many} per hour at the highest level`);
   const focus = document.activeElement;
@@ -2168,8 +2245,9 @@ function renderUsageSettings() {
   if (focus !== $('lphMin')) $('lphMin').value = Fmt.rateNumber(u.lph_min);
   if (focus !== $('lphMax')) $('lphMax').value = Fmt.rateNumber(u.lph_max);
   $('totalRun').textContent = `${(u.total_run_s / 3600).toFixed(1)} hours on this heater`;
-  $('fuelHelp').textContent = `Counted from heat output while the app is connected.` +
-    (Math.abs(u.factor - 1) > 0.01 ? ` Calibrated by ${(u.factor * 100).toFixed(0)} % from your refills.` : '');
+  const learnt = u.by_pump ? u.pump_factor : u.factor;
+  $('fuelHelp').textContent = `Counted from ${u.by_pump ? 'the fuel pump’s speed' : 'heat output'} while the app is connected.` +
+    (Math.abs(learnt - 1) > 0.01 ? ` Calibrated to ${(learnt * 100).toFixed(0)} % from your refills.` : '');
 }
 $('cfgAuto').addEventListener('change', (e) => saveConfig({ auto_connect: e.target.checked }));
 $('cfgClock').addEventListener('change', (e) => saveConfig({ auto_sync_clock: e.target.checked }));
@@ -2216,13 +2294,10 @@ function appendLog() {
 }
 $('showPolls').addEventListener('change', rebuildLog);
 $('copyLog').addEventListener('click', async () => {
-  const text = S.log.map((e) => {
-    const d = new Date(e.t * 1000);
-    const time = d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0');
-    return `${time}  ${e.dir.toUpperCase()}  ${e.hex}  ${e.note}`.trim();
-  }).join('\n');
+  const res = await bridge.call('log_text');
   try {
-    await navigator.clipboard.writeText(text);
+    if (!res.ok) throw new Error(res.error);
+    await navigator.clipboard.writeText(res.text);
     toast('Diagnostics log copied to clipboard.');
   } catch (e) {
     toast('Could not copy log to clipboard.', 'error');
@@ -2231,6 +2306,27 @@ $('copyLog').addEventListener('click', async () => {
 $('exportLog').addEventListener('click', async () => {
   const res = await bridge.call('export_log');
   toast(res.ok ? `Log saved to ${res.path}` : `Couldn't save the log: ${res.error}`, res.ok ? 'info' : 'error');
+});
+/* Shown before it goes anywhere: what is copied or saved is exactly what was read. */
+$('supportReport').addEventListener('click', async () => {
+  const res = await bridge.call('support_report');
+  if (!res.ok) { toast(`Couldn't make the report: ${res.error}`, 'error'); return; }
+  openModal({
+    title: 'Support report',
+    bodyHtml: '<p class="muted small">Nothing is sent from here. Read it, then copy or save it to share with someone who is helping you.</p><pre class="modal-pre" id="reportText" tabindex="0" aria-label="Report"></pre>',
+    buttons: [
+      { label: 'Close', onClick: closeModal },
+      { label: 'Save', onClick: async () => {
+        const r = await bridge.call('save_support_report');
+        toast(r.ok ? `Report saved to ${r.path}` : `Couldn't save the report: ${r.error}`, r.ok ? 'info' : 'error');
+      } },
+      { label: 'Copy', cls: 'btn btn-primary', onClick: async () => {
+        try { await navigator.clipboard.writeText(res.text); toast('Report copied.'); }
+        catch (e) { toast("Couldn't copy the report. Use Save instead.", 'error'); }
+      } },
+    ],
+  });
+  $('reportText').textContent = res.text;
 });
 $('clearLog').addEventListener('click', async () => {
   await bridge.call('clear_log');
@@ -2435,8 +2531,10 @@ function renderInfo() {
 
 /* ---------------- the glass heater ---------------- */
 /* Two dashboards share one set of controls: the live cutaway, and the classic panel (calm mode, or no WebGL 2). */
+const narrow = window.matchMedia('(max-width: 760px), (max-height: 480px)');   // a small window, or large Windows text: no room for the moving picture
+narrow.addEventListener('change', () => { arrange(); safeRender(); });
 function arrange() {
-  const live = !!S.sceneOk && !isCalm();
+  const live = !!S.sceneOk && !isCalm() && !narrow.matches;
   if (live === S.scene && S.arranged) return;
   S.scene = live; S.arranged = true;
   if (live) {
@@ -2489,16 +2587,17 @@ function heaterParts(s) {
   else if (ph === 'priming') p.pump = 1;
   if (s && s.pump_on != null) p.pump = s.pump_on ? p.pump || 0.3 : 0;
   if (s && s.glow_on != null) p.glow = s.glow_on ? 1 : 0;
-  p.heat = s && s.case_temp != null ? Math.max(0, Math.min(1.1, (s.case_temp - 20) / 190)) : p.flame * 0.7;
+  p.heat = s && Readings.exchanger(s) != null ? Math.max(0, Math.min(1.1, (s.case_temp - 20) / 190)) : p.flame * 0.7;
   return p;
 }
 function partWords(s, p, u) {
   const fuel = p.flame > 0.2, sent = Readings.split(s && s.info, true).parts;
-  const unsaid = (on, phase) => s && s.phase === phase && on == null && 'Not reported';
-  return { fan: Readings.word(sent.fan, p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
+  const mute = s && s.phase === 'unknown';                 // it doesn't say what it is doing, so nothing is "off"
+  const unsaid = (on, phase) => (mute || (s && s.phase === phase)) && on == null && 'Not reported';
+  return { fan: Readings.word(sent.fan, mute ? 'Not reported' : p.fan ? 'Running' : 'Off'), plug: Readings.word(sent.plug, unsaid(s && s.glow_on, 'self_test') || (p.glow > 0.3 ? 'On' : 'Off')),
     pump: Readings.word(sent.pump, unsaid(s && s.pump_on, 'ignition') || (p.pump ? 'Running' : 'Off')),
-    burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : 'Off',
-    exchanger: s && s.case_temp != null ? `${fmtTemp(s.case_temp)}°` : '--',
+    burner: fuel ? (s.phase === 'cleaning' ? 'Cleaning' : `Level ${s.gear || s.set_level || '--'}`) : s && s.phase === 'ignition' ? 'Lighting' : mute ? 'Not reported' : 'Off',
+    exchanger: !Readings.hasExchanger(S.snap?.family) ? '' : s && Readings.exchanger(s) != null ? `${fmtTemp(s.case_temp)}°` : '--',
     tank: S.cfg && S.cfg.label_fuel === false ? '' : Fmt.fuelTag(u), soot: S.cfg && S.cfg.label_soot === false ? '' : Fmt.sootTag(u) };
 }
 function renderScene() {
@@ -2509,7 +2608,7 @@ function renderScene() {
   const s = S.panelShown ? st() : null, u = S.panelShown && S.snap ? S.snap.usage : null, p = heaterParts(s);
   if (live) {
     const words = partWords(s, p, u);
-    for (const t of TAGS) if (t.lastChild.textContent !== words[t.dataset.part]) {
+    for (const t of TAGS) if (t.lastChild.textContent !== words[t.dataset.part] || t.hidden !== !words[t.dataset.part]) {
       t.lastChild.textContent = words[t.dataset.part];
       t.hidden = !words[t.dataset.part];
       Scene.poke();
@@ -2531,21 +2630,26 @@ function renderStill(s, u, p) {
   if ($('still').dataset.sig === sig) return;
   $('still').dataset.sig = sig;
   const fuel = (FUEL_PROFILES[u && u.fuel_type] || FUEL_PROFILES.diesel).mid, line = 'var(--muted)', off = 'var(--track)', heat = p.heat > 0.05 ? heatColor(8 + p.heat * 28) : off;
-  const L = 60 + 190 * p.flame, wheel = `<path d="M84 42V110${[-30, -18, -6, 6, 18, 30].map((y) => `M84 ${76 + y}Q66 ${76 + y} 54 ${68 + y * 0.6}`).join('')}"/>`;
+  const L = 60 + 180 * p.flame, wheel = `<path d="M84 42V110${[-30, -18, -6, 6, 18, 30].map((y) => `M84 ${76 + y}Q66 ${76 + y} 54 ${68 + y * 0.6}`).join('')}"/>`;
   const label = (x, name, v, y = 172) => `<text x="${x}" y="${y}">${name} <tspan class="v">${esc(v)}</tspan></text>`;
   $('still').innerHTML = `<rect x="24" y="16" width="616" height="116" rx="54" fill="color-mix(in srgb, var(--text) 5%, transparent)" stroke="${line}" stroke-width="2"/>
     <path d="M70 26H520" stroke="var(--text)" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
-    <g fill="none" stroke="${p.fan ? 'var(--frost)' : off}" stroke-width="4" stroke-linecap="round">${wheel}<g transform="matrix(-1 0 0 1 208 0)">${wheel}</g></g><rect x="90" y="58" width="28" height="36" rx="5" fill="${line}"/>
-    <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/>
+    <g fill="none" stroke="${p.fan ? 'var(--frost)' : off}" stroke-width="4" stroke-linecap="round">${wheel}<g transform="translate(64 0)">${wheel}</g></g><rect x="90" y="58" width="16" height="36" rx="5" fill="${line}"/><path d="M104 76H146" stroke="${line}" stroke-width="5"/>
+    <path data-p="housing" d="M110 36H150L186 48V104L150 116H110Z" fill="color-mix(in srgb, var(--text) 6%, transparent)" stroke="${line}" stroke-width="2.5" stroke-linejoin="round"/>
+    <path data-p="intake" d="M150 140V124H118V116" fill="none" stroke="${p.fan ? 'var(--frost)' : line}" stroke-width="7" stroke-linejoin="round"/>
+    <path data-p="exhaust" d="M456 122H232V140" fill="none" stroke="${heat}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M134 131H248M150 136V152M232 136V152" stroke="${line}" stroke-width="7" stroke-linecap="round"/>
+    ${p.fan ? '<path data-p="air" d="M154 47C178 50 178 60 160 63S180 76 163 80S180 92 166 99" fill="none" stroke="var(--frost)" stroke-width="3.5" stroke-linecap="round"/>' : ''}
+    <path d="M186 40H440M186 112H440M186 40V112" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/><path data-p="plate" d="M198 48V104" stroke="${line}" stroke-width="5" stroke-dasharray="8 4"/>
     ${soot > 0.02 ? `<path d="M190 ${44 + soot * 5}H436M190 ${108 - soot * 5}H436" stroke="#0d0a09" stroke-width="${(soot * 11).toFixed(1)}"/>` : ''}
-    ${p.flame ? `<path d="M196 76C${196 + L * 0.25} 44 ${196 + L * 0.6} 50 ${196 + L} 76C${196 + L * 0.6} 102 ${196 + L * 0.25} 108 196 76Z" fill="var(--h4)"/><path d="M200 76C${200 + L * 0.2} 60 ${200 + L * 0.4} 62 ${200 + L * 0.62} 76C${200 + L * 0.4} 90 ${200 + L * 0.2} 92 200 76Z" fill="var(--h3)"/>` : ''}
+    ${p.flame ? `<path d="M204 76C${204 + L * 0.25} 44 ${204 + L * 0.6} 50 ${204 + L} 76C${204 + L * 0.6} 102 ${204 + L * 0.25} 108 204 76Z" fill="var(--h4)"/><path d="M208 76C${208 + L * 0.2} 60 ${208 + L * 0.4} 62 ${208 + L * 0.62} 76C${208 + L * 0.4} 90 ${208 + L * 0.2} 92 208 76Z" fill="var(--h3)"/>` : ''}
     <path d="M212 24V52" stroke="${p.glow > 0.3 ? 'var(--h5)' : line}" stroke-width="7" stroke-linecap="round"/>
-    <g fill="${heat}">${Array.from({ length: 6 }, (_, i) => `<rect x="456" y="${34 + i * 15.2}" width="156" height="8" rx="3"/>`).join('')}<rect x="456" y="34" width="10" height="84" rx="3"/></g>
-    <path d="M184 96H172V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
+    <g fill="${heat}">${Array.from({ length: 6 }, (_, i) => `<rect x="456" y="${34 + i * 15.2}" width="156" height="8" rx="3"/>`).join('')}<rect x="456" y="34" width="10" height="84" rx="3"/><rect x="602" y="34" width="10" height="84" rx="3"/></g>
+    <path d="M196 98H191V146H760V132" fill="none" stroke="${p.pump ? fuel : off}" stroke-width="4" stroke-linejoin="round"/><rect x="404" y="138" width="44" height="16" rx="5" fill="${line}"/>
     <clipPath id="stillTank"><rect x="690" y="22" width="186" height="110" rx="20"/></clipPath>
     <rect x="690" y="${132 - 110 * tank}" width="186" height="${110 * tank}" fill="${u && u.low ? 'var(--h5)' : fuel}" clip-path="url(#stillTank)"/>
     <rect x="690" y="22" width="186" height="110" rx="20" fill="none" stroke="${line}" stroke-width="2"/><rect x="820" y="10" width="34" height="12" rx="4" fill="${line}"/>
-    ${label(40, 'Fan', w.fan)}${label(222, 'Burner', w.burner)}${label(548, 'Exchanger', w.exchanger)}${label(366, 'Fuel pump', w.pump)}${label(180, 'Glow plug', w.plug, 2)}${w.tank ? label(690, 'Fuel', w.tank) : ''}${w.soot ? label(366, 'Soot', w.soot, 2) : ''}`;
+    ${label(40, 'Fan', w.fan)}${label(222, 'Burner', w.burner)}${w.exchanger ? label(548, 'Exchanger', w.exchanger) : ''}${label(366, 'Fuel pump', w.pump)}${label(180, 'Glow plug', w.plug, 2)}${w.tank ? label(690, 'Fuel', w.tank) : ''}${w.soot ? label(366, 'Soot', w.soot, 2) : ''}`;
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-to]');
@@ -2581,6 +2685,12 @@ function notifyEnabled(cat) {
 function apply(snap) {
   if (snap.seq < S.seq) { S.history = []; S.log = []; S.logRendered = 0; $('logBody').innerHTML = ''; }
   const key = snap.device ? snap.device.address : null;
+  if (S.deviceKey && key !== S.deviceKey && !$('modalBackdrop').hidden) dropModal();
+  if (key !== S.deviceKey || snap.link !== 'connected' || !snap.fresh) {
+    clearTimeout(S.targetTimer);
+    S.targetDraft = null;
+    S.drag = null;
+  }
   if (key && key !== S.deviceKey) { S.history = []; S.pending = {}; S.prevAlert = { fault: null, lowV: false, is24v: false, coHigh: false, lowFuel: false, prog: null, link: 'idle' }; }
   if (snap.notice && snap.notice !== S.notice) toast(snap.notice);
   S.notice = snap.notice;
@@ -2595,8 +2705,14 @@ function apply(snap) {
   }
   S.seq = snap.seq;
   S.snap = snap;
+  const choices = $('turboChoices');
+  if (choices && (!Sections.canPickTurbo(snap, choices.dataset.owner) || !isOn(st()))) dropModal();
   useUnits();
   if (S.cfg && snap.last_device != null) {
+    if (snap.last_device !== S.cfg.last_device) {
+      S.cfg.burn_off_on_start = $('cfgBoStart').checked = !!snap.burn_off_on_start;
+      S.cfg.burn_off_on_stop = $('cfgBoStop').checked = !!snap.burn_off_on_stop;
+    }
     S.cfg.last_device = snap.last_device;
     S.cfg.last_device_name = snap.last_device_name || '';
   }
@@ -2606,17 +2722,8 @@ function apply(snap) {
   if (fault && fault !== pa.fault && notifyEnabled('notify_faults')) toast(`Heater fault: ${fault}`, 'error');
   pa.fault = fault;
 
-  const pv = (s && s.voltage != null && s.voltage >= 5.0) ? s.voltage : null;
-  if (pv != null) {
-    if (pv > 16.0) pa.is24v = true;
-    const lo = pa.is24v ? 23.6 : 11.8;
-    const hi = pa.is24v ? 24.4 : 12.2;
-    if (!pa.lowV && pv < lo) {
-      pa.lowV = true;
-      if (notifyEnabled('notify_faults')) toast(`Supply voltage is low (${pv.toFixed(1)} V).`, 'error');
-    } else if (pa.lowV && pv >= hi) {
-      pa.lowV = false;
-    }
+  if (Readings.supplyAlert(pa, s ? s.voltage : null, snap.family, Date.now()) && notifyEnabled('notify_faults')) {
+    toast(`Supply voltage is low (${Readings.supplyText(s.voltage, snap.family)} V).`, 'error');
   }
 
   if (s && s.co_ppm != null) {
@@ -2639,8 +2746,8 @@ function apply(snap) {
   if (pa.link === 'connected' && snap.link === 'reconnecting' && p.program && notifyEnabled('notify_link')) {
     toast(`Connection lost while ${p.program.replace('_', '-')} is running.`, 'error');
   }
-  if (pa.prog && !p.program && pa.left != null && pa.left <= 5 && snap.link === 'connected' && notifyEnabled('notify_programme')) {
-    toast(`${pa.prog === 'turbo' ? 'Turbo' : pa.prog === 'burn_off' ? 'Burn-off' : 'Shutdown'} finished.`);
+  if (pa.prog && !p.program && !p.emergency && pa.left != null && pa.left <= 5 && snap.link === 'connected' && notifyEnabled('notify_programme')) {
+    toast(Readings.finishedText(pa.prog, p.finishing));
   }
   if (p.finishing === 'failed' && pa.finishing !== 'failed' && notifyEnabled('notify_programme')) {
     toast("The heater didn't confirm the end of the programme. It may still be at full power: press Stop or Emergency stop.", 'error');
@@ -2658,10 +2765,11 @@ function apply(snap) {
     if (!p.program) {
       pa.reconnectingProg = false;
       const dismissed = ((S.cfg && S.cfg.hints_dismissed) || '').split(',').map((x) => x.trim());
-      if (!dismissed.includes('programme_ending')) {
+      const why = Readings.endedAway(p);
+      if (why && !dismissed.includes('programme_ending')) {
         openModal({
           title: 'Why did my programme end?',
-          bodyHtml: '<p class="muted">The heater came back in range after the connection dropped, so the app restored your previous setting.</p>',
+          bodyHtml: `<p class="muted">${why}</p>`,
           buttons: [
             {
               label: "Don't show this again",
@@ -2705,6 +2813,11 @@ async function refreshUpdatePanel() {
           chk = $('updateCheckBtn'), dl = $('updateDownloadBtn'), can = $('updateCancelBtn'), inst = $('updateInstallBtn');
     if (!status) return;
     const stName = u.state || 'idle';
+    $('betaUpdates').checked = !!u.beta_requested;
+    $('betaAcknowledged').checked = !!u.beta_acknowledged;
+    $('updateChannel').textContent = u.beta ? 'Beta updates on' : 'Stable updates only';
+    $('betaAcknowledged').disabled = $('betaUpdates').disabled = ['checking', 'downloading'].includes(stName);
+    $('betaWarning').hidden = !(u.current_version || '').includes('-beta.');
     if (stName === 'checking') status.textContent = 'Checking GitHub Releases…';
     else if (stName === 'up_to_date') status.textContent = `You have the latest version (${u.current_version || ''}).`;
     else if (stName === 'available') {
@@ -2738,6 +2851,21 @@ async function refreshUpdatePanel() {
 }
 document.querySelectorAll('.nav-item').forEach((b) =>
   b.addEventListener('click', () => { if (b.dataset.view === 'info') refreshUpdatePanel(); }));
+function changeBetaPreference(e) {
+  const acknowledgement = e.target === $('betaAcknowledged');
+  const other = $(acknowledgement ? 'betaUpdates' : 'betaAcknowledged');
+  const enabled = e.target.checked;
+  e.target.checked = !enabled;
+  const apply = async () => {
+    const result = await bridge.call('set_beta_updates', enabled, acknowledgement);
+    if (!result.ok) toast(result.error || 'Could not change the update channel.', 'error');
+    await refreshUpdatePanel();
+  };
+  if (enabled && other.checked) askFirst('Include beta updates?', 'Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off waits for a newer stable release and does not downgrade the app.', 'Enable beta', apply);
+  else apply();
+}
+$('betaUpdates').addEventListener('change', changeBetaPreference);
+$('betaAcknowledged').addEventListener('change', changeBetaPreference);
 if ($('updateCheckBtn')) {
   $('updateCheckBtn').addEventListener('click', async () => { await bridge.call('check_updates'); refreshUpdatePanel(); });
   $('updateDownloadBtn').addEventListener('click', async () => { await bridge.call('download_update'); refreshUpdatePanel(); });

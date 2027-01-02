@@ -94,6 +94,7 @@ class NeoProtocol(Protocol):
         self._board: Optional[bytes] = None
         self._set_alt: Optional[int] = None  # the altitude setting, from the A5 reply; the status holds the measured one
         self._last_target: Optional[int] = None
+        self._pump_reported = False         # it has sent a pump speed on this connection
         self.saved_timers: Optional[list] = None   # the timers last sent: the heater can't report them
 
     # -- framing ------------------------------------------------------------
@@ -379,6 +380,9 @@ class NeoProtocol(Protocol):
         s.info["Fan speed"] = f"{struct.unpack_from('>H', f, 7)[0]} rpm"
         s.info["Fuel pump"] = f"{f[16] / 10} Hz"
         s.pump_on = f[16] > 0
+        self._pump_reported = self._pump_reported or f[16] > 0
+        if not self._pump_reported and raw in (5, 170):      # some boards send 0 for a whole burn
+            s.info["Fuel pump"], s.pump_on = "Not reported", None
         s.info["Fuel level"] = f"{f[17]} %"
         s.info["Glow plug (raw)"] = "{} / {}".format(*struct.unpack_from(">HH", f, 11))   # scale not known
         s.info["Run state (raw)"] = str(raw)

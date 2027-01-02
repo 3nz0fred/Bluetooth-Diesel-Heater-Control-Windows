@@ -54,6 +54,7 @@ class TimerSpec:
     minute_step: int = 1
     modes: List[str] = field(default_factory=list)
     reported: bool = True                 # False: the heater never says what is set
+    kept: List[str] = field(default_factory=list)   # of modes: only for a timer that already has it
 
 
 @dataclass
@@ -158,6 +159,7 @@ class Protocol(ABC):
 
     family: str = "?"
     toggle_power: bool = False       # start and stop are the same button: never repeat it blindly
+    toggle_waiting: Optional[bool] = None   # for such a heater: its last press is still unanswered
     stepped: Tuple[str, ...] = ()    # "level" / "temperature": changed by up/down presses, one step each
     service_uuid: str = ""
     write_uuid: str = ""
@@ -184,6 +186,14 @@ class Protocol(ABC):
     def stop_only(self) -> Optional[str]:
         """Why nothing but Stop can be used: a fault to clear first, a password to enter."""
         return None
+
+    def supports_programmes(self) -> bool:
+        return "level" in self.capabilities().modes
+
+    def can_auto_burn(self) -> bool:
+        # A relative command needs a known starting step. Never delay Stop to find it.
+        return (not self.stop_only and not self.controls_locked and self.supports_programmes()
+                and (self.capabilities().absolute_level or self.step_value("level") is not None))
 
     def open_modes(self) -> List[str]:
         """The modes that can be chosen right now: the rest are shown, but can't be pressed."""
@@ -313,6 +323,10 @@ class Protocol(ABC):
             raise ValueError("Press Stop first, then choose another mode.")
 
     # -- values that can only be stepped ----------------------------------
+    def step_sequence(self, status_seq: int) -> int:
+        """Controllers with separate setting reports count only those replies."""
+        return status_seq
+
     def step_value(self, kind: str) -> Optional[int]:
         """The reported value in the heater's own unit; None while it isn't in that mode."""
         return None

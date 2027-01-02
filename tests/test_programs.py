@@ -64,6 +64,16 @@ def test_burn_off_on_start_runs_once_per_heating_cycle():
     assert e.tick(st(level=5), T0 + 1000) == [("level", 10)]           # next start: again
 
 
+def test_restricted_heater_skips_both_automatic_burns_but_stops():
+    e = engine(burn_off_on_start=True, burn_off_on_stop=True)
+    s = st(mode="temperature", temp=22)
+    assert e.tick(st(phase="standby"), T0) == []
+    assert e.tick(s, T0 + 1, allow_burn=False) == []
+    assert not e.busy()
+    assert e.tick(s, T0 + 2, allow_burn=True) == []  # no delayed start
+    assert e.request_stop(s, T0 + 3, skip_burn_off=True) == [("power", False)]
+
+
 def test_stop_runs_burn_off_first_when_enabled():
     e = engine(burn_off_on_stop=True, burn_off_minutes=5)
     assert e.request_stop(st(level=3), T0) == [("level", 10)]
@@ -305,3 +315,16 @@ def test_automatic_start_stop_gets_no_automatic_burn_off():
     assert e.tick(st(mode="start_stop"), T0 + 60) == []
     assert e.request_stop(st(mode="start_stop"), T0 + 90) == [("power", False)]
     assert e.tick(st(phase="waiting", mode="start_stop", power=True), T0 + 100) == [("power", False)]   # still armed
+
+
+def test_waiting_for_the_last_press_is_not_a_try():
+    """One start/stop button: no press may go out while the last one is unanswered, and the last press gets its answer too."""
+    e = ProgramEngine(lambda: {})
+    e.emergency_stop(T0)
+    sent = [n for n in range(1, 40) if e.tick(st(), T0 + n, toggle_waiting=n % 6 != 0)]
+    assert sent == [6, 12, 18, 24] and e.status(st(), T0 + 29)["emergency"] == "failed"
+
+    e = ProgramEngine(lambda: {})
+    e.request_stop(st(), T0)
+    sent = [n for n in range(1, 40) if e.tick(st(), T0 + n, toggle_waiting=n % 6 != 0)]
+    assert sent == [6, 12, 18, 24] and e._finishing["state"] == "failed"

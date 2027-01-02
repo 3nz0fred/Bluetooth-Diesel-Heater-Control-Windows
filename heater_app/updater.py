@@ -43,12 +43,18 @@ def parse_version(tag: object) -> Optional[Tuple[int, ...]]:
 
 def is_newer_version(latest: object, current: object) -> bool:
     """Return True when `latest` parses to a strictly higher version than `current`."""
-    lv = parse_version(latest)
-    cv = parse_version(current)
+    def split(value):
+        base, marker, suffix = str(value).strip().partition("-beta.")
+        if marker and not re.fullmatch(r"[1-9][0-9]{0,8}", suffix):
+            return None, 0
+        return parse_version(base), int(suffix) if marker else math.inf
+
+    lv, lb = split(latest)
+    cv, cb = split(current)
     if lv is None or cv is None:
         return False
     width = max(len(lv), len(cv))
-    return lv + (0,) * (width - len(lv)) > cv + (0,) * (width - len(cv))
+    return (lv + (0,) * (width - len(lv)), lb) > (cv + (0,) * (width - len(cv)), cb)
 
 
 def is_allowed_download_url(url: object) -> bool:
@@ -95,6 +101,22 @@ def _select_asset(assets: list, version: str) -> Optional[dict]:
         if _FALLBACK_EXE_RE.match(item["name"]):
             return item
     return None
+
+
+def channel_release(data, current_version, beta):
+    rows = data if beta and isinstance(data, list) else [data]
+    best = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        tag = str(row.get("tag_name", ""))
+        preview = "-beta." in tag
+        if preview != bool(row.get("prerelease")) or (preview and not beta):
+            continue
+        candidate = parse_release(row, best["version"] if best else current_version)
+        if candidate:
+            best = candidate
+    return best
 
 
 def parse_release(data: object, current_version: str) -> Optional[dict]:
@@ -206,6 +228,8 @@ class AppUpdater:
         self._release_url: Optional[str] = None
         self._file_path: Optional[str] = None
         self._error: Optional[str] = None
+        self._beta_requested = (self._updates_dir / "beta.enabled").is_file()
+        self._beta_acknowledged = (self._updates_dir / "beta.acknowledged").is_file()
         self._checked_at: Optional[float] = self._load_last_check()
 
     def _state_file(self) -> Path:
@@ -243,6 +267,9 @@ class AppUpdater:
         with self._lock:
             return {
                 "state": self._state,
+                "beta": self._beta,
+                "beta_requested": self._beta_requested,
+                "beta_acknowledged": self._beta_acknowledged,
                 "current_version": self._current_version,
                 "latest_version": self._latest_version,
                 "asset_name": self._asset_name,
@@ -256,6 +283,35 @@ class AppUpdater:
                 "checked_at": self._checked_at,
                 "blocked_reason": blocked,
             }
+
+    @property
+    def _beta(self):
+        return self._beta_requested and self._beta_acknowledged
+
+    def set_beta(self, enabled, acknowledgement=False):
+        with self._lock:
+            if not isinstance(acknowledgement, bool):
+                return {"ok": False, "error": "Invalid beta preference."}
+            if self._state in ("checking", "downloading") or not isinstance(enabled, bool):
+                return {"ok": False, "error": "Finish the current update check or download first."}
+            flag = self._updates_dir / ("beta.acknowledged" if acknowledgement else "beta.enabled")
+            try:
+                if enabled:
+                    flag.parent.mkdir(parents=True, exist_ok=True)
+                    flag.touch()
+                else:
+                    flag.unlink(missing_ok=True)
+            except OSError:
+                return {"ok": False, "error": "Could not save the update channel."}
+            if acknowledgement:
+                self._beta_acknowledged = enabled
+            else:
+                self._beta_requested = enabled
+            self._op_id += 1
+            self._release = self._file_path = self._latest_version = self._asset_name = None
+            self._notes = ""
+            self._state = "idle"
+            return {"ok": True}
 
     def check(self, silent: bool = False) -> dict:
         """Start an asynchronous check against GitHub Releases."""
@@ -286,7 +342,8 @@ class AppUpdater:
             "Accept": "application/vnd.github+json",
             "User-Agent": f"BluetoothDieselHeaterControl/{self._current_version}",
         }
-        req = urllib.request.Request(RELEASES_API_URL, headers=headers)
+        url = RELEASES_API_URL.removesuffix("/latest") + "?per_page=30" if self._beta else RELEASES_API_URL
+        req = urllib.request.Request(url, headers=headers)
         try:
             opener = self._opener_factory()
             with opener.open(req, timeout=REQUEST_TIMEOUT_S) as resp:
@@ -305,7 +362,7 @@ class AppUpdater:
             return
 
         now = time.time()
-        release = parse_release(data, self._current_version)
+        release = channel_release(data, self._current_version, self._beta)
         with self._lock:
             if op_id != self._op_id or self._cancel_event.is_set():
                 return
