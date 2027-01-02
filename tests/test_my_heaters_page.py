@@ -31,6 +31,7 @@ addEventListener('load', async () => {
     $('modalBody').querySelector('.device').click(); await wait(() => $('modalBackdrop').hidden); out.picked = $('modalBackdrop').hidden;
     await show('turbo'); await wait(() => S.snap.program && S.snap.program.program); $('switchBtn').click(); out.turbo = $('modalBody').innerText; closeModal();
     await show('burnoff'); await wait(() => S.snap.program.program === 'burn_off'); $('switchBtn').click(); out.stops = $('modalBody').innerText;
+    for (const m of ['stopping', 'restoring', 'away']) { closeModal(); await show(m); await wait(() => S.snap.mode === m); $('switchBtn').click(); out[m] = $('modalBody').innerText; }
     await show('other'); out.pickerDropped = await wait(() => $('modalBackdrop').hidden);
     out.fromOther = ($('switchBtn').click(), mine($('modalBody'))); closeModal();
     const pin = () => [$('cfgPin').value, $('detailsFor').textContent];
@@ -93,6 +94,12 @@ def page(tmp_path_factory):
                 kind, then = {"turbo": ("turbo", "restore"), "burnoff": ("burn_off", "stop")}[now["m"]]
                 s["state"] = {**s["state"], "power_on": True, "phase": "running"}
                 s["program"] = {**dict.fromkeys(("reason", "emergency", "finishing", "cooldown")), "then": then, "program": kind, "remaining_s": 900, "total_s": 1800}
+            if now["m"] in ("stopping", "restoring", "away"):
+                s["mode"] = now["m"]
+                s["program"] = {**dict.fromkeys(("reason", "emergency", "then", "remaining_s", "total_s", "cooldown")), "program": None,
+                                "finishing": "stop" if now["m"] == "stopping" else "restore"}
+                if now["m"] == "away":
+                    s["link"] = "reconnecting"
             if now["m"] == "idle":
                 s.update(link="idle", device=None, state=None, caps=None, family=None, family_label=None, fresh=False, devices=near)
             self.out(json.dumps({"get_snapshot": s, "get_config": cfg, "set_config": cfg, "app_info": {"version": "test"}}.get(name, {"ok": True})).encode())
@@ -148,7 +155,10 @@ def test_switching_offers_your_other_heaters(page):
     assert "Fred <b>van</b> carries on" in page["warns"] and "emergency stop" in page["warns"].lower()
     assert page["picked"] and page["calls"] == [[B]]               # by address, never under your name for it
     assert "Turbo ends first" in page["turbo"] and "Turbo" not in page["warns"]
-    assert "Fred <b>van</b> is turned off first" in page["stops"] and "carries on" not in page["stops"]
+    assert "Fred <b>van</b> is turned off first. The switch waits until it confirms that." in page["stops"] and "carries on" not in page["stops"]
+    assert "Fred <b>van</b> hasn’t confirmed that it is off yet. You can switch once it has." in page["stopping"]
+    assert "Fred <b>van</b> hasn’t confirmed its previous setting yet. You can switch once it has." in page["restoring"]
+    assert "Fred <b>van</b> is out of reach with something still to finish, so you may have to reconnect to it before you can switch." in page["away"]
     assert page["pickerDropped"] and page["fromOther"] == [f"Fred <b>van</b> BYD-1 · {A}"]
 
 

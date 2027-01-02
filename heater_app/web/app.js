@@ -2425,12 +2425,16 @@ $('switchBtn').addEventListener('click', () => {
   const dev = S.snap && S.snap.device;
   if (!dev) return;
   const name = heaterName(dev.address, dev.name), p = prog(), ends = { turbo: 'Turbo', burn_off: 'The burn-off' }[p.program];
-  const off = p.emergency === 'sending' || p.finishing === 'stop' || (p.program && (p.then === 'stop' || !isOn(st())));   // as on_exit ends it
+  const stopping = p.emergency === 'sending' || p.finishing === 'stop', off = p.program && (p.then === 'stop' || !isOn(st()));   // as on_exit ends it
+  const first = S.snap.link !== 'connected' && (stopping || p.finishing || p.program) ? `${name} is out of reach with something still to finish, so you may have to reconnect to it before you can switch. `
+    : stopping ? `${name} hasn’t confirmed that it is off yet. You can switch once it has. `
+      : p.finishing === 'restore' ? `${name} hasn’t confirmed its previous setting yet. You can switch once it has. `
+        : off ? `${name} is turned off first. The switch waits until it confirms that. ` : '';
   openModal({ title: 'Switch heater', bodyHtml: '<p class="muted about-heater"></p><ul class="device-list"></ul>',
     buttons: [{ label: 'Cancel', cls: 'btn btn-quiet', onClick: closeModal }] });
   const about = $('modalBody').firstElementChild;
   about.dataset.owner = dev.address;
-  about.textContent = (S.snap.demo ? '' : off ? `${name} is turned off first. ` : (ends ? `${ends} ends first and your setting goes back. ` : '')
+  about.textContent = (S.snap.demo ? '' : first || (ends ? `${ends} ends first and your setting goes back. ` : '')
     + `${name} carries on with what it is doing. `) + 'The app shows and controls one heater at a time, and so does its emergency stop.';
   $('modalBody').lastElementChild.append(...otherHeaters(dev.address).map(heaterRow));
 });
