@@ -5,14 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
-## [3.4.2] - 2027-01-02
+## [3.5.0-beta.3] - 2027-01-02
 
 ### Fixed
-- Pressing Turbo, then Cancel or Switch, then leaving straight away no longer leaves the heater on full power.
-- If a Turbo's start doesn't reach a heater that is off, its level is put back. Before, the heater could stay set to full power for its next start.
-- Cancelling a Turbo while the heater is still starting puts its level back, even if the heater hasn't lit yet.
-- Choosing a level yourself ends a Turbo for good. Before, switching heaters straight afterwards could bring the Turbo back.
-- A Turbo that never reached the heater is forgotten when you leave, so it can't change the level later.
+- The Turbo and burn-off fixes in 3.4.2, listed below.
 
 ## [3.5.0-beta.2] - 2027-01-02
 
@@ -28,6 +24,15 @@ revision it was built from (Settings → About, and the .exe's file properties).
 
 ### Fixed
 - Modes that can't be chosen right now, such as Auto start/stop while the heater runs, are dimmed. Before, they looked as if you could press them.
+
+## [3.4.2] - 2027-01-02
+
+### Fixed
+- Pressing Turbo, then Cancel or Switch, then leaving straight away no longer leaves the heater on full power.
+- If a Turbo's start doesn't reach a heater that is off, its level is put back. Before, the heater could stay set to full power for its next start.
+- Cancelling a Turbo while the heater is still starting puts its level back, even if the heater hasn't lit yet.
+- Choosing a level yourself ends a Turbo for good. Before, switching heaters straight afterwards could bring the Turbo back.
+- A Turbo that never reached the heater is forgotten when you leave, so it can't change the level later.
 
 ## [3.4.1] - 2027-01-02
 
