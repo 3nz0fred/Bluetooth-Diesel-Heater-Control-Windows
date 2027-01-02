@@ -210,11 +210,13 @@ def test_emergency_watches_for_a_start_already_in_flight():
     assert e.tick(st(phase="self_test"), T0 + 4) == [("power", False)]   # the start landed: stop it
 
 
-def test_programme_whose_start_never_happens_is_dropped():
+def test_programme_whose_start_never_happens_is_dropped_and_its_level_put_back():
     e = engine()
-    e.start_burn_off(st(phase="standby"), T0)
-    assert e.tick(st(phase="standby"), T0 + 200) == []
+    before = st(phase="standby")
+    e.start_burn_off(before, T0)
+    assert e.tick(st(phase="standby", level=10), T0 + 200) == [("level", before.set_level), ("power", False)]
     assert e.status(st(phase="standby"), T0 + 200)["program"] is None
+    assert e.tick(st(phase="standby"), T0 + 201) == []
     assert e.busy() is False
 
 

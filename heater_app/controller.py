@@ -68,6 +68,7 @@ NOTIFY_TIMEOUT_S = 10.0         # subscribing to the heater's readings; without 
 CONNECT_TIMEOUT_S = 45.0        # finding the heater (20 s) plus connecting (20 s), see transport.py
 STEP_CONFIRM_S = 3.0            # how long one level/target step may take to show in the readings
 STEP_TIMEOUT_S = 60.0           # a whole change made in confirmed steps
+LEAVE_SEND_S = 2.0               # how long leaving waits for a programme's command still going out
 LEAVE_CONFIRM_S = 2.5           # how long leaving waits for the heater to confirm a stop/restore
 STABLE_LINK_S = 30.0            # a link that lasted this long starts the back-off afresh
 FACTORY_PIN = 1234
@@ -108,6 +109,17 @@ def default_factory(address: Optional[str]):
     return BleTransport()
 
 
+class _Sending:
+    """A programme's command on its way to the heater."""
+
+    def __init__(self, ending: bool, steps: bool) -> None:
+        self.ending, self.steps = ending, steps     # it carries a restore; it changes the level press by press
+        self.start = None                           # the programme it starts, when nothing was running or owed before
+        self.leaving = False                        # the ending sent by leaving itself
+        self.tried = False                          # a frame may have reached the heater
+        self.task: Optional[asyncio.Task] = None
+
+
 class HeaterController:
     def __init__(self, config: dict, transport_factory: Optional[Callable] = None,
                  save_config: Optional[Callable[[dict], None]] = None,
@@ -120,6 +132,9 @@ class HeaterController:
         self._cmd_tasks: set = set()
         self._step_tasks: set = set()    # level/target changes being made step by step
         self._programme_pending = None  # protocol, control and reading before an unconfirmed press
+        self._programme_sends: list = []   # programme commands queued or going out (see _sending)
+        self._ending_unsent = False     # the last restore's command failed part way, so the heater can't have obeyed it
+        self._finish_task: Optional[asyncio.Task] = None
         self._step_unsettled = False     # a step was sent whose effect hasn't been seen
         self._pressed = (0, 0.0)         # reading number and time of the last programme press
         self._emergency_epoch = 0        # bumped by every emergency stop
@@ -510,6 +525,7 @@ class HeaterController:
     def _override(self) -> None:
         with self._lock:
             self.programs.user_override()
+            self._persist_program()        # now: a switch may come before the next reading
 
     def _emergency_busy(self) -> bool:
         with self._lock:
@@ -1046,6 +1062,7 @@ class HeaterController:
             self._reassembler = self._make_reassembler(None)
         self._last_power = None
         self._last_heater_tank = None
+        self._ending_unsent = False      # nothing queued for the old link can go out on this one
         if not same and not resume:  # same heater (e.g. new PIN) or resumed session: programmes carry on
             self.programs = ProgramEngine(lambda: self.config)
             if not demo and self._program_store is not None:
@@ -1330,8 +1347,11 @@ class HeaterController:
                     pending = self._programme_pending
                     waiting = (pending is not None and pending[0] is p
                                and p.step_value(pending[1]) == pending[2] and self._press_open(p))
+                    waiting = waiting or self._ending_unsent        # nor does one from before the restore went out
                     actions = self.programs.tick(p.state, mono, allow_burn=p.can_auto_burn(),
-                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting)
+                                                 confirm_restore=not waiting, toggle_waiting=p.toggle_waiting,
+                                                 going_out=bool(self._programme_sends))
+                    send = self._sending(p, actions) if actions else None
                     auto = self.programs.active if actions else None
                     limits = p.capabilities().level_range if auto else None
                     epoch = self._emergency_epoch
@@ -1360,7 +1380,7 @@ class HeaterController:
             if ok:
                 self._keep_awake(busy)
             if actions:
-                self._spawn(self._run_program_actions(p, actions, "programme", epoch, auto, limits))
+                self._spawn(self._run_program_actions(p, actions, "programme", epoch, auto, limits, send))
             elif ok:
                 self._auto_sync_clock(p, epoch)
             if problem and problem != self._error:
@@ -1590,11 +1610,13 @@ class HeaterController:
         return {"ok": True}
 
     async def _run_command(self, p: Protocol, builder, label: str, epoch: Optional[int] = None,
-                           programme_range=None, programme_actions=(), auto=None) -> None:
+                           programme_range=None, programme_actions=(), auto=None, send: Optional[_Sending] = None) -> None:
         if self._cmd_lock is None:
             self._cmd_lock = asyncio.Lock()
         task = asyncio.current_task()
         self._cmd_tasks.add(task)  # so an emergency stop can cancel it
+        if send is not None:
+            send.task = task
         try:
             async with self._cmd_lock:  # one command's frames never interleave with another's
                 if epoch is not None and epoch != self._emergency_epoch:
@@ -1618,6 +1640,8 @@ class HeaterController:
                     with self._lock:
                         frames = p.cmd_power(False)
                 elif self._relative_action(p, programme_actions):
+                    if send is not None:
+                        send.tried = True
                     frames = await self._relative_programme(p, programme_actions, label, epoch)
                 else:
                     with self._lock:
@@ -1633,11 +1657,17 @@ class HeaterController:
                             or p.capabilities().level_range != programme_range
                         ):
                             raise RuntimeError("Heating controls changed during the programme request.")
+                        with self._lock:
+                            if send is not None and send not in self._programme_sends:
+                                raise RuntimeError("The command was given up.")
+                            if send is not None:
+                                send.tried = True
                         p.note_sending(frame)
                         await self._write(p.write_uuid, frame, label)
                 except BaseException:
                     p.commands_cancelled()
                     raise
+                self._sent(send, True)
             await asyncio.sleep(0.3)
             if self._proto is not p:
                 return
@@ -1647,6 +1677,7 @@ class HeaterController:
                 self._add_log("error", b"", f"Status request after {label} failed: {_desc(e)}")
         finally:
             self._cmd_tasks.discard(task)
+            self._sent(send, False)
 
     async def _wait_status(self, p: Protocol, predicate, start_seq: int, timeout_s: float = 5.0,
                            poll_interval_s: Optional[float] = None) -> bool:
@@ -1985,6 +2016,29 @@ class HeaterController:
         finally:
             p.state = real
 
+    def _sending(self, p: Protocol, actions, before: Optional[dict] = None) -> "_Sending":
+        """Note a programme's command, under the same lock as the decision behind it. Until it has gone out, no
+        reading proves that a restore worked. `before`: the engine before a start the user asked for."""
+        send = _Sending(self.programs.restore_owed(), bool(self._relative_action(p, actions)))
+        if before is not None and before["active"] is None and before["_finishing"] is None:
+            send.start = self.programs.active
+        self._programme_sends.append(send)
+        return send
+
+    def _sent(self, send: Optional[_Sending], ok: bool) -> None:
+        """The command has gone out, or failed. The first call counts."""
+        with self._lock:
+            if send is None or send not in self._programme_sends:
+                return
+            self._programme_sends.remove(send)
+            if send.ending and not send.steps:      # a change made in steps is checked press by press
+                self._ending_unsent = not ok
+            start = send.start
+            if not ok and not send.tried and start is not None and self.programs.active is start \
+                    and start.kind in ("turbo", "burn_off"):
+                self.programs.user_override()             # none of it reached the heater: nothing to end
+                self._persist_program()
+
     def _program_call(self, fn, label: str, *, requires_level: bool = False, stop: bool = False) -> dict:
         with self._lock:
             if self._target_changed():
@@ -2023,6 +2077,7 @@ class HeaterController:
                 self.programs.load_state(saved)  # nothing sent yet, nothing else ran: safe to undo
                 return {"ok": False, "error": STILL_RESPONDING}
             epoch = self._emergency_epoch       # read with the decision, not later
+            send = self._sending(p, actions, saved if requires_level else None) if actions else None
         if not actions:
             return {"ok": True}
         # From here on never roll the engine back: frames may have gone out, and the engine
@@ -2033,19 +2088,23 @@ class HeaterController:
                 raise RuntimeError("The heater connection changed.")
             if self._leaving and not stop:             # its ending may already be on the way: nothing may follow it
                 raise RuntimeError(SWITCHING)
-            await self._run_command(p, lambda _: frames, label, command_epoch, programme_range, actions)
+            await self._run_command(p, lambda _: frames, label, command_epoch, programme_range, actions, send=send)
 
-        res = self._command(None, label, epoch, run=dispatch, timeout_s=STEP_TIMEOUT_S if relative else 0, stop=True)
+        try:
+            res = self._command(None, label, epoch, run=dispatch, timeout_s=STEP_TIMEOUT_S if relative else 0, stop=True)
+        finally:
+            self._sent(send, False)             # refused before it was queued
         if res["ok"] and powers:
             self._last_power = (powers[-1], time.monotonic())
         self._persist_program()
         return res
 
     async def _run_program_actions(self, p: Protocol, actions, label: str,
-                                   epoch: Optional[int] = None, auto=None, limits=None) -> None:
+                                   epoch: Optional[int] = None, auto=None, limits=None,
+                                   send: Optional[_Sending] = None) -> None:
         try:
             await self._run_command(p, lambda proto: self._frames_for(proto, actions), label, epoch,
-                                    limits, actions, auto)
+                                    limits, actions, auto, send)
             powers = [bool(v) for k, v in actions if k == "power"]
             if powers:
                 self._last_power = (powers[-1], time.monotonic())
@@ -2110,17 +2169,37 @@ class HeaterController:
             u = self.usage
             # link down: leave the programme in place so it finishes after reconnect/wake
             can_send = p is not None and link == "connected"
-            actions = self.programs.on_exit(p.state, time.monotonic()) if can_send else []
+            # An ending already on its way isn't sent twice.
+            on_its_way = (self._programme_sends and self.programs.active is None
+                          and not self.programs.emergency_active())
+            actions = self.programs.on_exit(p.state, time.monotonic()) if can_send and not on_its_way else []
             epoch = self._emergency_epoch
+            send = self._sending(p, actions) if actions else None
+            if send is not None:
+                send.leaving = True
         if u is not None:
             u.save()
         if actions:
-            try:
-                await asyncio.wait_for(
-                    self._run_program_actions(p, actions, "finishing programme", epoch), 8)
-            except Exception:
-                pass
+            # A task of its own: a switch or disconnect that replaces the caller can't cut the ending short.
+            self._finish_task = self._spawn(self._run_program_actions(p, actions, "finishing programme", epoch, send=send))
+            self._loop.call_later(8, self._finish_task.cancel)
+        task = self._finish_task
+        if task is not None and not task.done():
+            await asyncio.wait({task})
         self._keep_awake(False)
+
+    async def _let_commands_out(self) -> None:
+        """Leaving: a programme's command half way out would leave the heater on a level nobody asked for. One
+        that is stuck is given up, so what is saved matches what the heater was sent."""
+        deadline = time.monotonic() + LEAVE_SEND_S
+        while any(not s.leaving for s in self._programme_sends) and self._link == "connected" and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        with self._lock:
+            stuck = [s.task for s in self._programme_sends if s.start is not None and s.task is not None]
+        for task in stuck:
+            task.cancel()
+        if stuck:
+            await asyncio.wait(stuck, timeout=1)
 
     async def _await_confirmation(self) -> None:
         """Connected: give the heater a moment to report that the ending just sent took effect."""
@@ -2148,6 +2227,9 @@ class HeaterController:
         if self._device is None and self._link == "idle":
             return  # A second disconnect during shutdown must not clear a saved ending.
         unconfirmed = None
+        if self._has_timed_programme():
+            self._persist_program()        # first, in case the PC goes down while this waits
+        await self._let_commands_out()
         if self._has_timed_programme() and not self._demo:
             self._persist_program()
             self._keep_awake(False)

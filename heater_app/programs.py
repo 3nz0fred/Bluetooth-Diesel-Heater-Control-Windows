@@ -220,14 +220,15 @@ class ProgramEngine:
         return self._start_at is not None
 
     def _finish_tick(self, s: HeaterState, now: float, confirm_restore: bool = True,
-                     toggle_waiting: Optional[bool] = None) -> List[Action]:
+                     toggle_waiting: Optional[bool] = None, going_out: bool = False) -> List[Action]:
         f = self._finishing
-        if not f or f["state"] == "failed":
+        if not f or f["state"] == "failed" or going_out:
             return []
         if f["kind"] == "stop":
             done = not is_heating(s) and not self._start_pending(s, now)
         elif not is_heating(s):
-            done = True  # stopped elsewhere: a restore now could restart some heaters
+            # stopped elsewhere: a restore now could restart some heaters. Not one that is still to light.
+            done = not self._start_pending(s, now)
         else:
             done = confirm_restore and _matches(s, f["action"])
         if done:
@@ -253,8 +254,10 @@ class ProgramEngine:
         return started
 
     def tick(self, s: HeaterState, now: float, *, allow_burn: bool = True,
-             confirm_restore: bool = True, toggle_waiting: Optional[bool] = None) -> List[Action]:
-        """toggle_waiting: None, or for a heater whose start and stop are one button, whether its last press is
+             confirm_restore: bool = True, toggle_waiting: Optional[bool] = None,
+             going_out: bool = False) -> List[Action]:
+        """going_out: a programme's command is still queued or being sent, so no reading says how its ending went.
+        toggle_waiting: None, or for a heater whose start and stop are one button, whether its last press is
         still unanswered. No stop can go out then, so it doesn't use up a try."""
         e = self._emergency
         if e and e["state"] == "sending":
@@ -275,7 +278,7 @@ class ProgramEngine:
             return []
 
         self._start_pending(s, now)
-        actions = self._finish_tick(s, now, confirm_restore, toggle_waiting)
+        actions = self._finish_tick(s, now, confirm_restore, toggle_waiting, going_out)
         self._cool_from = (self._cool_from if self._cool_from is not None else s.case_temp) \
             if s.phase == "cooldown" else None
 
@@ -287,7 +290,11 @@ class ProgramEngine:
             if p.seen_heating and not heating:
                 self.active = p = None  # stopped (panel, fault or shutdown done): nothing to restore
             elif not p.seen_heating and now - p.started_at >= START_TIMEOUT_S:
-                self.active = p = None  # its start never took effect
+                self.active = None      # its start never took effect, but its level may have been set
+                if p.restore:
+                    p.then = "stop"
+                    actions += self._finish(p, now)
+                p = None
             if p is not None:
                 if p.ends_at is None and p.duration_s is not None and s.phase == "running":
                     p.ends_at = now + p.duration_s
