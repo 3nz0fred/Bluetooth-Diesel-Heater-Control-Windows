@@ -351,7 +351,9 @@ class HeaterController:
         if self._program_store is None:
             return
         with self._lock:
-            if self._demo or not self._device or not self.programs.worth_saving():
+            if not self._device:
+                return                   # already left: what was saved then must stay until that heater is back
+            if self._demo or not self.programs.worth_saving():
                 if getattr(self, "_last_prog_sig", None) is not None:
                     self._last_prog_sig = None
                 self._program_store.clear()

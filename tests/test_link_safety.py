@@ -1,9 +1,12 @@
 """The link and the owed stop: what must hold when Bluetooth drops at the worst moment."""
 import asyncio
+import threading
 import time
 
 import pytest
 
+from heater_app import config
+from heater_app.api import Api
 from heater_app.controller import HeaterController
 from heater_app.program_store import ProgramStore
 from heater_app.protocols.aa import build
@@ -544,3 +547,117 @@ def test_shutdown_leaves_no_pending_tasks(ctrl, recwarn):
     assert not [x for x in asyncio.all_tasks(c._loop) if not x.done()]
     assert c._loop.is_closed()
     c.shutdown()  # a second cleanup must not submit work to the closed loop
+
+
+A, B = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
+
+
+class Slow(Heater):
+    """Takes a moment to let go of its link, and to connect."""
+
+    def __init__(self):
+        super().__init__()
+        self.closing = False
+
+    async def connect(self, *a, **k):
+        await asyncio.sleep(1.5)
+        return await super().connect(*a, **k)
+
+    async def disconnect(self):
+        self.closing = True
+        try:
+            await asyncio.sleep(1)
+        finally:
+            self.closing = False
+        await super().disconnect()
+
+
+@pytest.fixture
+def leaving(tmp_path):
+    """Connected to A, with a disconnect that is still closing the link."""
+    made = []
+
+    def _run(turbo):
+        t = {A: Slow(), B: Slow()}
+        conf = {**config.DEFAULTS, **CFG}
+        c = HeaterController(conf, transport_factory=lambda a: t[a], usage_path=tmp_path / "usage.json",
+                             program_store=ProgramStore(tmp_path / "programme.json"))
+        made.append(c)
+        assert c.connect(A, "BYD-1")["ok"] and wait_for(lambda: c.snapshot()["fresh"], 15)
+        if turbo:
+            assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
+        threading.Thread(target=c.disconnect).start()
+        assert wait_for(lambda: t[A].closing)
+        return c, t, Api(c, conf, save=lambda d: None, export_dir=tmp_path)
+    yield _run
+    for c in made:
+        c.shutdown()
+
+
+def owned(c, address):
+    return wait_for(lambda: (s := c.snapshot())["link"] == "connected" and s["fresh"]
+                    and (s["device"] or {}).get("address") == address, 15)
+
+
+@pytest.mark.parametrize("turbo", (False, True))
+def test_new_details_saved_while_disconnecting_do_not_connect_again(leaving, turbo):
+    c, t, api = leaving(turbo)
+    api.set_config({"neo_password": "112233"})
+    assert wait_for(lambda: c.snapshot()["link"] == "idle")
+    time.sleep(2)
+    assert c.snapshot()["link"] == "idle" and not t[A].connected
+    assert bool(c._program_store.load()) == turbo          # a Turbo is still saved, so it ends on the next connect
+
+
+@pytest.mark.parametrize("turbo", (False, True))
+def test_connecting_again_while_disconnecting_keeps_the_heater_and_its_turbo(leaving, turbo):
+    c, t, api = leaving(turbo)
+    assert api.connect(A, "BYD-1")["ok"] and wait_for(lambda: not t[A].connected) and owned(c, A)
+    time.sleep(.5)
+    assert c.snapshot()["device"]["address"] == A
+    t[A].connected = False
+    c._loop.call_soon_threadsafe(t[A].on_disconnect)
+    assert wait_for(lambda: not c.snapshot()["fresh"]) and owned(c, A)     # a dropped link is repaired
+    if turbo:
+        assert c._program_store.load()["address"] == A
+        assert c.cancel_program()["ok"] and wait_for(lambda: t[A].level == 5)
+    assert c.stop_heater()["ok"] and wait_for(lambda: not t[A].on)
+
+
+def test_picking_another_heater_while_disconnecting_keeps_the_turbo_that_still_has_to_end(leaving):
+    c, t, api = leaving(True)
+    api.connect(B, "BYD-1")
+    assert wait_for(lambda: c.snapshot()["link"] == "idle" and c.snapshot()["error"])
+    time.sleep(1)
+    assert c._program_store.load()["address"] == A and not t[B].connected
+
+
+def test_picking_another_heater_while_disconnecting_leaves_it_in_your_hands(leaving):
+    c, t, api = leaving(False)
+    assert api.connect(B, "BYD-1")["ok"] and owned(c, B)
+    time.sleep(.5)
+    assert c.snapshot()["device"]["address"] == B
+    assert c.stop_heater()["ok"] and wait_for(lambda: not t[B].on)
+
+
+@pytest.mark.parametrize("leave", ("disconnect", "shutdown"))
+def test_leaving_just_after_pressing_turbo_keeps_its_ending(tmp_path, leave):
+    t = Heater()
+    store = ProgramStore(tmp_path / "programme.json")
+    c = HeaterController(dict(CFG), transport_factory=lambda a: t, program_store=store)
+    try:
+        connected(c)
+        pressed = threading.Thread(target=c.turbo, args=(10,))
+        pressed.start()
+        assert wait_for(lambda: t.level == 10) and pressed.is_alive()
+        getattr(c, leave)()
+        pressed.join(5)
+        assert t.level == 10 and store.load()["address"] == ADDR
+    finally:
+        c.shutdown()
+    again = HeaterController(dict(CFG), transport_factory=lambda a: t, program_store=store)
+    try:
+        connected(again)
+        assert again.cancel_program()["ok"] and wait_for(lambda: t.level == 5)
+    finally:
+        again.shutdown()
