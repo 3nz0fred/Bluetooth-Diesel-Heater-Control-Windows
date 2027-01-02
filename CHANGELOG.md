@@ -16,6 +16,30 @@ revision it was built from (Settings → About, and the .exe's file properties).
 - The demo heater works when you have set a PIN of your own. Before, it never answered.
 - Modes that can't be chosen right now, such as Auto start/stop while the heater runs, are dimmed. Before, they looked as if you could press them.
 
+## [3.4.0] - 2027-01-02
+
+Everything from the 3.4.0 previews, listed in full under each beta below.
+
+### Added
+- **Include beta updates** in the Info tab, for anyone who wants to try new versions early. It is off unless you turn on both switches and confirm. Turning either off waits for a newer stable version.
+- **Support report** in Diagnostics: a short text to send to whoever is helping you. You see it before you share it, and it leaves out names, Bluetooth addresses, serial numbers, PINs and passwords.
+
+### Changed
+- The heater picture follows a real burner, with an air intake and exhaust port, the burner fan in its own housing and air winding into the flame.
+
+### Fixed
+- **Turbo and burn-off on HeaterCC, FDIK and older Hcalory heaters** could leave the heater on a high level if one step was missed.
+- **Emergency stop** on heaters with one start/stop button makes up to five real attempts if Bluetooth fails to send the press. It no longer says the fuel is off before the heater confirms it.
+- A stop or a setting still to be put back stays with its own heater if you disconnect or switch heaters, and a command meant for one heater can't reach another.
+- Reconnecting no longer hangs if Windows never finishes signing up for the heater's readings. A waiting emergency stop now goes out.
+- Heating time follows the burn instead of the connection, so it carries on after you close the app or lose the link.
+- The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Rates you set yourself, or that your refills have corrected, stay as they are. Soot builds up the same on every fuel.
+- False low-voltage alerts on HeaterCC and FDIK heaters, and after an impossible voltage reading.
+- Modes, levels and readings your heater doesn't have are no longer offered or shown.
+- The page fits narrow and short windows and large text, and Emergency stop stays on screen.
+- A copied log hides the PIN, Bluetooth address and serial number, as an exported one does.
+- The demo heater works when you have set a PIN of your own. Before, it never answered.
+
 ## [3.4.0-beta.13] - 2027-01-01
 
 ### Fixed

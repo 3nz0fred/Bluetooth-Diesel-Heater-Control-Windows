@@ -190,3 +190,20 @@ def test_the_automatic_clock_sync_waits_until_priming_ends():
         assert wait_for(synced)
     finally:
         c.shutdown()
+
+
+def test_the_demo_heater_works_whatever_pin_was_set():
+    import time
+    from heater_app import config
+    from heater_app.controller import HeaterController
+    from heater_app.simulator import SimTransport
+    c = HeaterController({**config.DEFAULTS, "pin": 4321}, transport_factory=lambda a: SimTransport(time_scale=30))
+    try:
+        c.start_demo()
+        end = time.monotonic() + 8
+        while not c.snapshot()["fresh"] and time.monotonic() < end:
+            time.sleep(0.05)
+        assert c.snapshot()["fresh"]
+        assert c.config["pin"] == 4321                # the PIN set for a real heater stays
+    finally:
+        c.shutdown()
