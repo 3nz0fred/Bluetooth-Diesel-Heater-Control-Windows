@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 uses [Semantic Versioning](https://semver.org/). Each release build also carries the git
 revision it was built from (Settings → About, and the .exe's file properties).
 
-## [Unreleased]
+## [3.4.2] - 2027-01-02
 
 ### Fixed
 - Pressing Turbo, then Cancel or Switch, then leaving straight away no longer leaves the heater on full power.
