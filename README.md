@@ -60,15 +60,15 @@ The pictures show the built-in demo heater, which has the features of every supp
 - **Units and clock:** metric, imperial or US, and 12-hour or 24-hour times, for everything the app shows
 - **Heater settings:** units, language, pump type, sensor offset and more, where the heater supports them
 - **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
-- **Diagnostics:** a live log of every Bluetooth message, which you can export
+- **Diagnostics:** a live log of every Bluetooth message, which you can export, and a **Support report** to share that leaves out names, addresses, serial numbers and PINs
 - **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
 - **Demo heater** built in, with the features of every supported make, so you can try everything without one. Your own heater may show fewer
 
 ## Download and install
 You need Windows 10 or 11 and Bluetooth 4.0 or newer (Bluetooth LE). Get either file from the [latest release](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/latest):
 
-- **Installer:** `BluetoothDieselHeaterControl-3.3.3-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
-- **Portable:** `BluetoothDieselHeaterControl-3.3.3-win64.exe` is a single file that runs without installing
+- **Installer:** `BluetoothDieselHeaterControl-3.4.0-win64-setup.exe` installs to `%LOCALAPPDATA%\Programs\BluetoothDieselHeaterControl`, with Start menu and desktop shortcuts and an uninstaller
+- **Portable:** `BluetoothDieselHeaterControl-3.4.0-win64.exe` is a single file that runs without installing
 
 ## Using it
 1. **Close the phone app** (or turn off the phone's Bluetooth). The heater accepts
@@ -101,7 +101,7 @@ displays a value the heater hasn't reported.
 | **Auto start/stop** | HeatGenie boards that have it: the heater stops when the room is warm and lights by itself when it cools. Elsewhere it is a switch in the heater's settings. |
 | **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer that repeats every day; give it a run time, because some never start without one. A Neo heater can't report its timers, so the app shows the ones it sent. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby only, with a live countdown and Stop priming). Any fault other than a flame-out or failed ignition must be cleared first. |
-| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). **Add fuel** has two buttons: "Filled to the top" (the amount is optional and calibrates the estimate) and "Added this much". Low-fuel warning at 15 % by default. |
+| **Heating time, fuel left, weight, soot & time left** | Estimates while connected, from the pump's own speed where the heater sends it, otherwise from heat output (0.13 to 0.40 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). **Add fuel** has two buttons: "Filled to the top" (the amount is optional and calibrates the estimate) and "Added this much". Low-fuel warning at 15 % by default. |
 
 While a programme runs, the PC is kept awake. Disconnecting or closing the app during a timed **Turbo** or **Burn-off** keeps the timer running on wall-clock time and computes the exact remaining delta when you reconnect; untimed "Until changed" turbo and shutdown sequences still end safely on disconnect. On heaters without a Bluetooth priming command, use the heater's own panel.
 
@@ -145,7 +145,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 
 ## Troubleshooting
 - **Can't connect:** close the phone app, check that the heater has power, and move the PC within a few metres.
-- **Connected but "Heater not recognised":** check the PIN in Settings (factory 1234), then export the diagnostics log.
+- **Connected but "Heater not recognised":** check the PIN in Settings (factory 1234), then make a **Support report** in Diagnostics or export the log.
 - **Sunster V2.1 heaters** encrypt with their Bluetooth address. If Windows reports a
   different address, enter the real one under Settings → Advanced.
 
