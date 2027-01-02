@@ -17,8 +17,11 @@ CFG = {"poll_interval_s": 0.05, "reconnect_min_s": 0.05, "pin": 1234}
 def wait_for(pred, timeout=5.0):
     end = time.time() + timeout
     while time.time() < end:
-        if pred():
-            return True
+        try:
+            if pred():
+                return True
+        except PermissionError:        # Windows refuses to read a file just while the app is replacing it
+            pass
         time.sleep(0.02)
     return False
 
