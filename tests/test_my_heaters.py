@@ -1,5 +1,7 @@
 """Your own name for each heater, and two heaters with the same Bluetooth name that must never be mixed up."""
+import asyncio
 import json
+import threading
 import time
 
 import pytest
@@ -252,7 +254,7 @@ def test_the_demo_heater_works_whatever_pin_was_set(tmp_path):
 
 
 def moved(c, address):
-    return wait_for(lambda: (s := c.snapshot())["device"]["address"] == address and s["link"] == "connected" and s["fresh"], 15)
+    return wait_for(lambda: ((s := c.snapshot())["device"] or {}).get("address") == address and s["link"] == "connected" and s["fresh"], 15)
 
 
 class Starting(Heater):
@@ -341,3 +343,88 @@ def test_turbo_right_after_switching_never_leaves_the_old_heater_at_full_power(t
         time.sleep(wait)
         c.turbo(10)
         assert moved(c, B) and t[A].level == 5, wait
+
+
+class Slow(Heater):
+    """Takes a moment to let go of its link, or to connect."""
+
+    def __init__(self, closing=0.0, opening=0.0):
+        super().__init__()
+        self.closing, self.opening, self.busy_closing = closing, opening, False
+
+    async def connect(self, *a, **k):
+        await asyncio.sleep(self.opening)
+        return await super().connect(*a, **k)
+
+    async def disconnect(self):
+        self.busy_closing = True
+        try:
+            await asyncio.sleep(self.closing)
+        finally:
+            self.busy_closing = False
+        await super().disconnect()
+
+
+def leave_slowly(c, heater):
+    threading.Thread(target=c.disconnect).start()
+    assert wait_for(lambda: heater.busy_closing)
+
+
+def test_switching_while_disconnecting_keeps_the_turbo_that_still_has_to_end(two):
+    c, t, api = two()
+    t[A] = Slow(closing=1)
+    go(c, A)
+    assert c.turbo(10)["ok"] and wait_for(lambda: t[A].level == 10)
+    leave_slowly(c, t[A])
+    api.connect(B)
+    assert wait_for(lambda: c.snapshot()["link"] == "idle" and "Van" in (c.snapshot()["error"] or ""), 15)
+    assert c._program_store.load()["address"] == A and t[B].connects == 0
+    go(c, A)
+    assert c.programs.active.kind == "turbo"                               # picked up again, so it will end
+    assert c.cancel_program()["ok"] and wait_for(lambda: t[A].level == 5)
+
+
+def test_switching_while_disconnecting_leaves_the_next_heater_in_your_hands(two):
+    c, t, api = two()
+    t.update({A: Slow(closing=1), B: Slow(opening=1.5)})
+    go(c, A)
+    leave_slowly(c, t[A])
+    assert api.connect(B)["ok"] and moved(c, B)
+    time.sleep(1)
+    assert c.snapshot()["device"]["address"] == B and c.snapshot()["link"] == "connected"
+    t[B].connected = False
+    c._loop.call_soon_threadsafe(t[B].on_disconnect)
+    assert wait_for(lambda: t[B].connects == 2 and c.snapshot()["fresh"], 15)
+    assert api.heater_action(B, "stop_heater", [])["ok"] and wait_for(lambda: not t[B].on)
+
+
+def test_a_stop_pressed_while_switching_twice_still_reaches_the_first_heater(two):
+    c, t, api = two()
+    t[A] = Slow(closing=1)
+    go(c, A)
+    assert api.connect(B)["ok"] and wait_for(lambda: t[A].busy_closing)
+    cancel = c._cancel_connect
+
+    async def pressed_just_then():                     # as the second switch takes over from the first
+        await cancel()
+        c.programs.emergency_stop(time.monotonic())
+    c._cancel_connect = pressed_just_then
+    assert api.connect(B)["ok"]
+    assert wait_for(lambda: not t[A].on, 15)
+    assert c.snapshot()["device"]["address"] == A and t[A].connects == 2 and t[B].connects == 0
+
+
+def test_a_heater_is_not_left_while_its_pin_is_being_changed(two):
+    c, t, api = two()
+    go(c, A)
+    c._quiet = True
+    res = api.connect(B)
+    assert not res["ok"] and "PIN" in res["error"] and "Van" in res["error"]
+    c._quiet = False
+    old = c._proto
+    go(c, B)
+    n = len(t[B].writes)
+    old.try_pin, old.pin_answer = lambda pin: [b"\x01old"], None
+    with pytest.raises(RuntimeError, match="connection changed"):
+        c._submit(c._ask_pin(old, 1234)).result(5)
+    assert b"\x01old" not in [bytes(w) for w in t[B].writes[n:]]

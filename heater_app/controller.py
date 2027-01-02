@@ -169,6 +169,7 @@ class HeaterController:
         self._bg: set = set()
         self._wlock: Optional[asyncio.Lock] = None
         self._cmd_lock: Optional[asyncio.Lock] = None
+        self._link_lock: Optional[asyncio.Lock] = None     # a disconnect finishes before the next connect starts
         self._notice: Optional[str] = None     # about a programme saved by an earlier session
         self._quiet = False            # no questions while the heater's PIN is being changed
         self._loop = asyncio.new_event_loop()
@@ -967,14 +968,17 @@ class HeaterController:
     async def _begin_connect(self, address: str, name: str, demo: bool, resume: bool = False,
                              retry: bool = False) -> None:
         """Single-flight: a new connect supersedes (and cleans up) any in progress."""
-        warning = self._switch_warning(address)
-        if warning:
-            self._leaving = False
-            self._set_error(warning)
-            return
-        await self._cancel_connect()
-        self._gen += 1
-        self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume, retry=retry))
+        if self._link_lock is None:
+            self._link_lock = asyncio.Lock()
+        async with self._link_lock:
+            warning = self._switch_warning(address)
+            if warning:
+                self._leaving = False
+                self._set_error(warning)
+                return
+            await self._cancel_connect()
+            self._gen += 1
+            self._connect_task = self._spawn(self._connect(self._gen, address, name, demo, resume=resume, retry=retry))
 
     async def _cancel_connect(self) -> None:
         task = self._connect_task
@@ -1004,9 +1008,17 @@ class HeaterController:
             warning = self._switch_warning(address, ended=True)
             if warning:
                 self._leaving = False
+                if self._device is None:       # nothing of ours to save: what the store holds is the other heater's
+                    self._set_error(warning)
+                    return
                 self._persist_program()
                 self._set_error(warning)
-                return
+                if not self._user_disconnect:
+                    return
+                # An earlier switch had already closed the link: go back to the heater that is owed an ending.
+                address, name = self._device["address"], self._device["name"]
+                same, demo, retry = True, False, True
+                self._info("Switch cancelled. Reconnecting to the original heater to confirm the programme ending.")
         elif self.usage is not None:
             self.usage.save()
         await self._teardown()
@@ -2119,6 +2131,12 @@ class HeaterController:
                     and p.duration_s is not None and not self.programs.emergency_active())
 
     async def _disconnect(self, why: str) -> None:
+        if self._link_lock is None:
+            self._link_lock = asyncio.Lock()
+        async with self._link_lock:
+            await self._leave(why)
+
+    async def _leave(self, why: str) -> None:
         self._gen += 1                 # supersede any connect in progress
         await self._cancel_connect()
         self._leaving = False
